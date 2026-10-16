@@ -9,6 +9,8 @@ import "./index.css";
 
 import App from "./App";
 
+import "./firebase";
+
 import { TableProvider } from "./context/TableContext";
 import { SettingsProvider } from "./context/SettingsContext";
 import { MenuProvider } from "./context/MenuContext";
@@ -18,9 +20,11 @@ import { OrderProvider } from "./context/OrderContext";
 import { ReservationProvider } from "./context/ReservationContext";
 import { QueueProvider } from "./context/QueueContext";
 import { LuckyDrawProvider } from "./context/LuckyDrawContext";
+import { AuthProvider } from "./context/AuthContext";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
+    <AuthProvider>
     <TableProvider>
       <SettingsProvider>
         <MenuProvider>
@@ -40,5 +44,6 @@ createRoot(document.getElementById("root")!).render(
         </MenuProvider>
       </SettingsProvider>
     </TableProvider>
+    </AuthProvider>
   </StrictMode>,
 );

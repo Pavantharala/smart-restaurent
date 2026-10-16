@@ -1,52 +1,14 @@
 
 //
-// =========================================================
 // SMART CAFE - APPLICATION ROUTER
-// =========================================================
+// Phase 24 - Authentication & Role-Based Access Control
 //
-// Central routing configuration.
+// CUSTOMER ROUTES: Public
+// STAFF ROUTES: Active staff or admin only
+// ADMIN ROUTES: Active admin only
 //
-// CUSTOMER
-// /
-// /menu
-// /menu/:itemId
-// /cart
-// /orders
-// /orders/:orderId
-// /checkout
-// /order-success/:orderId
-// /waiting-lounge
-// /games
-// /games/single
-// /games/multiplayer
-// /reserve-table
-// /reservation-success/:reservationId
-// /reservations
-//
-// STAFF
-// /staff
-// /staff/kitchen
-// /staff/tables
-// /staff/queue
-// /staff/reservations
-//
-// ADMIN
-// /admin
-// /admin/menu
-// /admin/menu/add
-// /admin/menu/edit/:itemId
-// /admin/orders
-// /admin/orders/:orderId
-// /admin/tables
-// /admin/reservations
-// /admin/gaming
-// /admin/queue
-// /admin/customers
-// /admin/settings
-//
-// Authentication/authorization will be added later.
-//
-// =========================================================
+
+import type { ReactNode } from "react";
 
 import {
   BrowserRouter,
@@ -55,6 +17,7 @@ import {
   Routes,
 } from "react-router-dom";
 
+import { useAuth, type UserRole } from "./context/AuthContext";
 
 // =========================================================
 // LAYOUTS
@@ -63,7 +26,6 @@ import {
 import CustomerLayout from "./layouts/CustomerLayout";
 import StaffLayout from "./layouts/StaffLayout";
 import AdminLayout from "./layouts/AdminLayout";
-
 
 // =========================================================
 // CUSTOMER PAGES
@@ -80,31 +42,15 @@ import OrderDetailsPage from "./pages/customer/OrderDetailsPage";
 import WaitingLoungePage from "./pages/customer/WaitingLoungePage";
 import GamingPage from "./pages/customer/GamingPage";
 import LuckyDrawPage from "./pages/customer/LuckyDrawPage";
-
-
-// =========================================================
-// GAMING PAGES
-// =========================================================
-//
-// Phase 19.1
-//
-// These pages validate the gaming session before allowing
-// access to the individual game areas.
-//
-// =========================================================
+import LoginPage from "./pages/customer/LoginPage";
+import RegisterPage from "./pages/customer/RegisterPage";
 
 import SinglePlayerGamePage from "./pages/customer/SinglePlayerGamePage";
 import MultiplayerGamePage from "./pages/customer/MultiplayerGamePage";
 
-
-// =========================================================
-// RESERVATION CUSTOMER PAGES
-// =========================================================
-
 import TableReservationPage from "./pages/customer/TableReservationPage";
 import ReservationSuccessPage from "./pages/customer/ReservationSuccessPage";
 import MyReservationsPage from "./pages/customer/MyReservationsPage";
-
 
 // =========================================================
 // STAFF PAGES
@@ -114,26 +60,7 @@ import StaffDashboardPage from "./pages/staff/StaffDashboardPage";
 import KitchenPage from "./pages/staff/KitchenPage";
 import TablesPage from "./pages/staff/TablesPage";
 import QueueManagementPage from "./pages/staff/QueueManagementPage";
-
-
-// ---------------------------------------------------------
-// STAFF RESERVATION MANAGEMENT
-// ---------------------------------------------------------
-//
-// Phase 14.5.3
-//
-// Staff can:
-//
-// - View reservations
-// - Check in customers
-// - Send customers to Waiting Lounge when the table
-//   is not physically ready
-// - Cancel reservations
-//
-// ---------------------------------------------------------
-
 import StaffReservationsPage from "./pages/staff/StaffReservationsPage";
-
 
 // =========================================================
 // ADMIN PAGES
@@ -153,13 +80,100 @@ import AdminCustomersPage from "./pages/admin/AdminCustomersPage";
 import AdminSettingsPage from "./pages/admin/AdminSettingsPage";
 import AdminLuckyDrawPage from "./pages/admin/AdminLuckyDrawPage";
 
-
 // =========================================================
 // GLOBAL STYLES
 // =========================================================
 
 import "./App.css";
 
+// =========================================================
+// PROTECTED ROUTE
+// =========================================================
+
+interface ProtectedRouteProps {
+  allowedRoles: UserRole[];
+  children: ReactNode;
+}
+
+function ProtectedRoute({
+  allowedRoles,
+  children,
+}: ProtectedRouteProps) {
+  const { user, role, active, loading } = useAuth();
+
+  // Wait until Firebase finishes checking the user's role.
+  if (loading) {
+    return (
+      <main
+        role="status"
+        aria-live="polite"
+        style={{
+          padding: "24px",
+          textAlign: "center",
+        }}
+      >
+        Verifying account permissions...
+      </main>
+    );
+  }
+
+  // A signed-out user must log in.
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  // TEMPORARY DIAGNOSTIC:
+  // Explain why a signed-in user cannot open this route.
+  if (!active || !role || !allowedRoles.includes(role)) {
+    return (
+      <main
+        style={{
+          maxWidth: "600px",
+          margin: "40px auto",
+          padding: "24px",
+          fontFamily: "Arial, sans-serif",
+          lineHeight: 1.8,
+        }}
+      >
+        <h2>Account Permission Check</h2>
+
+        <p>
+          <strong>Signed-in email:</strong>{" "}
+          {user.email ?? "No email available"}
+        </p>
+
+        <p>
+          <strong>Verified role:</strong>{" "}
+          {role ?? "No role detected"}
+        </p>
+
+        <p>
+          <strong>Account active:</strong>{" "}
+          {active ? "Yes" : "No"}
+        </p>
+
+        <p>
+          <strong>Required role:</strong>{" "}
+          {allowedRoles.join(" or ")}
+        </p>
+
+        <p>
+          Your account has not passed the permission check.
+        </p>
+
+        <button
+          type="button"
+          onClick={() => window.location.assign("/")}
+        >
+          Return to Home
+        </button>
+      </main>
+    );
+  }
+
+  // Render the protected page only after authorization succeeds.
+  return <>{children}</>;
+}
 
 // =========================================================
 // APPLICATION
@@ -168,525 +182,147 @@ import "./App.css";
 function App() {
   return (
     <BrowserRouter>
-
       <Routes>
-
-        {/* ==================================================
-            CUSTOMER ROUTES
-        ================================================== */}
+        {/* CUSTOMER ROUTES - PUBLIC */}
 
         <Route element={<CustomerLayout />}>
+          <Route path="/" element={<HomePage />} />
 
-          {/* ==================================================
-              HOME
-          ================================================== */}
-
-          <Route
-            path="/"
-            element={<HomePage />}
-          />
-
-
-          {/* ==================================================
-              MENU
-          ================================================== */}
-
-          <Route
-            path="/menu"
-            element={<MenuPage />}
-          />
-
-
-          {/* ==================================================
-              MENU ITEM DETAILS
-          ================================================== */}
-
+          <Route path="/menu" element={<MenuPage />} />
           <Route
             path="/menu/:itemId"
             element={<ProductDetailsPage />}
           />
 
-
-          {/* ==================================================
-              CART
-          ================================================== */}
-
-          <Route
-            path="/cart"
-            element={<CartPage />}
-          />
-
-
-          {/* ==================================================
-              ORDERS
-          ================================================== */}
-
-          <Route
-            path="/orders"
-            element={<OrdersPage />}
-          />
-
-
-          {/* ==================================================
-              ORDER DETAILS
-          ================================================== */}
-
+          <Route path="/cart" element={<CartPage />} />
+          <Route path="/orders" element={<OrdersPage />} />
           <Route
             path="/orders/:orderId"
             element={<OrderDetailsPage />}
           />
-
-
-          {/* ==================================================
-              CHECKOUT
-          ================================================== */}
-
-          <Route
-            path="/checkout"
-            element={<CheckoutPage />}
-          />
-
-
-          {/* ==================================================
-              ORDER SUCCESS
-          ================================================== */}
-
+          <Route path="/checkout" element={<CheckoutPage />} />
           <Route
             path="/order-success/:orderId"
             element={<OrderSuccessPage />}
           />
-
-
-          {/* ==================================================
-              WAITING LOUNGE
-          ================================================== */}
 
           <Route
             path="/waiting-lounge"
             element={<WaitingLoungePage />}
           />
 
-          {/* PHASE 20 - CUSTOMER LUCKY DRAW */}
           <Route
             path="/lucky-draw"
             element={<LuckyDrawPage />}
           />
 
-          {/* ==================================================
-              GAMING ZONE
-          ================================================== */}
-
-          <Route
-            path="/games"
-            element={<GamingPage />}
-          />
-
-
-          {/* ==================================================
-              SINGLE PLAYER GAME
-          ==================================================
-          
-          Phase 19.1
-          
-          Access format:
-          
-          /games/single?session=GAMING_SESSION_ID
-          
-          The page validates:
-          
-          - Gaming session
-          - Related order
-          - Session/order relationship
-          - Order type
-          - Session status
-          
-          ================================================== */}
-
+          <Route path="/games" element={<GamingPage />} />
           <Route
             path="/games/single"
             element={<SinglePlayerGamePage />}
           />
-
-
-          {/* ==================================================
-              MULTIPLAYER GAME
-          ==================================================
-          
-          Phase 19.1
-          
-          Access format:
-          
-          /games/multiplayer?session=GAMING_SESSION_ID
-          
-          The page validates:
-          
-          - Gaming session
-          - Related order
-          - Session/order relationship
-          - Order type
-          - Session status
-          
-          ================================================== */}
-
           <Route
             path="/games/multiplayer"
             element={<MultiplayerGamePage />}
           />
 
-
-          {/* ==================================================
-              TABLE RESERVATION
-          ================================================== */}
-
-          {/*
-          
-          Customer can:
-          
-          - Select date
-          - Select custom start time
-          - Select reservation duration
-          - Select party size
-          - Select available table
-          - Enter customer contact information
-          - Choose reservation payment option
-          
-          Reservation availability is controlled by
-          ReservationContext.
-          
-          Example:
-          
-          /reserve-table
-          
-          ==================================================
-          */}
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
 
           <Route
             path="/reserve-table"
             element={<TableReservationPage />}
           />
-
-
-          {/* ==================================================
-              RESERVATION SUCCESS
-          ================================================== */}
-
-          {/*
-          
-          Example:
-          
-          /reservation-success/reservation-id
-          
-          The reservation ID is taken from the URL and used
-          to load the correct reservation from
-          ReservationContext.
-          
-          ==================================================
-          */}
-
           <Route
             path="/reservation-success/:reservationId"
             element={<ReservationSuccessPage />}
           />
-
-
-          {/* ==================================================
-              MY RESERVATIONS
-          ================================================== */}
-
-          {/*
-          
-          Displays reservations created in this browser.
-          
-          Authentication/customer accounts will be added
-          later.
-          
-          ==================================================
-          */}
-
           <Route
             path="/reservations"
             element={<MyReservationsPage />}
           />
-
         </Route>
 
-
-        {/* ==================================================
-            STAFF ROUTES
-        ================================================== */}
+        {/* STAFF ROUTES - STAFF OR ADMIN */}
 
         <Route
           path="/staff"
-          element={<StaffLayout />}
+          element={
+            <ProtectedRoute allowedRoles={["staff", "admin"]}>
+              <StaffLayout />
+            </ProtectedRoute>
+          }
         >
-
-          {/* ==================================================
-              STAFF DASHBOARD
-          ================================================== */}
-
-          <Route
-            index
-            element={<StaffDashboardPage />}
-          />
-
-
-          {/* ==================================================
-              KITCHEN
-          ================================================== */}
-
-          <Route
-            path="kitchen"
-            element={<KitchenPage />}
-          />
-
-
-          {/* ==================================================
-              TABLES
-          ================================================== */}
-
-          <Route
-            path="tables"
-            element={<TablesPage />}
-          />
-
-
-          {/* ==================================================
-              WAITING QUEUE
-          ================================================== */}
-
-          <Route
-            path="queue"
-            element={<QueueManagementPage />}
-          />
-
-
-          {/* ==================================================
-              STAFF RESERVATIONS
-          ==================================================
-          
-          Phase 14.5.3
-          
-          Staff can:
-          
-          - View reservations
-          - Check in customers
-          - Mark a customer as waiting
-          - Cancel reservations
-          
-          Check-in flow:
-          
-          Customer arrives
-                  ↓
-          Is table physically ready?
-             /           \
-           YES            NO
-            ↓              ↓
-        Check In      Send to Waiting
-            ↓
-        Table Occupied
-          
-          ==================================================
-          */}
-
+          <Route index element={<StaffDashboardPage />} />
+          <Route path="kitchen" element={<KitchenPage />} />
+          <Route path="tables" element={<TablesPage />} />
+          <Route path="queue" element={<QueueManagementPage />} />
           <Route
             path="reservations"
             element={<StaffReservationsPage />}
           />
-
         </Route>
 
-
-        {/* ==================================================
-            ADMIN ROUTES
-        ================================================== */}
+        {/* ADMIN ROUTES - ADMIN ONLY */}
 
         <Route
           path="/admin"
-          element={<AdminLayout />}
+          element={
+            <ProtectedRoute allowedRoles={["admin"]}>
+              <AdminLayout />
+            </ProtectedRoute>
+          }
         >
+          <Route index element={<AdminDashboardPage />} />
 
-          {/* ==================================================
-              ADMIN DASHBOARD
-          ================================================== */}
-
-          <Route
-            index
-            element={<AdminDashboardPage />}
-          />
-
-
-          {/* ==================================================
-              MENU MANAGEMENT
-          ================================================== */}
-
-          <Route
-            path="menu"
-            element={<AdminMenuPage />}
-          />
-
-
-          {/* ==================================================
-              ADD MENU ITEM
-          ================================================== */}
-
-          <Route
-            path="menu/add"
-            element={<AddMenuItemPage />}
-          />
-
-
-          {/* ==================================================
-              EDIT MENU ITEM
-          ================================================== */}
-
+          <Route path="menu" element={<AdminMenuPage />} />
+          <Route path="menu/add" element={<AddMenuItemPage />} />
           <Route
             path="menu/edit/:itemId"
             element={<EditMenuItemPage />}
           />
 
-
-          {/* ==================================================
-              ORDER MANAGEMENT
-          ================================================== */}
-
-          <Route
-            path="orders"
-            element={<AdminOrdersPage />}
-          />
-
-
-          {/* ==================================================
-              ADMIN ORDER DETAILS
-          ================================================== */}
-
+          <Route path="orders" element={<AdminOrdersPage />} />
           <Route
             path="orders/:orderId"
             element={<AdminOrderDetailsPage />}
           />
 
-
-          {/* ==================================================
-              TABLE MANAGEMENT
-          ================================================== */}
+          <Route path="tables" element={<AdminTablesPage />} />
 
           <Route
-            path="tables"
-            element={<AdminTablesPage />}
+            path="lucky-draw"
+            element={<AdminLuckyDrawPage />}
           />
-
-          {/* Reservation */}
-
-          <Route
-           path="lucky-draw"
-           element={<AdminLuckyDrawPage />}
-           />
-
-
-          {/* ==================================================
-              RESERVATION MANAGEMENT
-          ==================================================
-          
-          Admin can:
-          
-          - View reservations
-          - Confirm reservations
-          - Cancel reservations
-          - Filter reservations
-          - View reservation date
-          - View reservation time
-          - View customer contact
-          - View payment status
-          - View payment amount
-          - View physical table status
-          
-          IMPORTANT:
-          
-          Reservation status and physical table status
-          are separate systems.
-          
-          ==================================================
-          */}
 
           <Route
             path="reservations"
             element={<AdminReservationsPage />}
           />
 
-
-          {/* ==================================================
-              GAMING MANAGEMENT
-          ================================================== */}
-
-          <Route
-            path="gaming"
-            element={<AdminGamingPage />}
-          />
-
-
-          {/* ==================================================
-              QUEUE MANAGEMENT
-          ================================================== */}
-
-          <Route
-            path="queue"
-            element={<AdminQueuePage />}
-          />
-
-
-          {/* ==================================================
-              CUSTOMER MANAGEMENT
-          ================================================== */}
+          <Route path="gaming" element={<AdminGamingPage />} />
+          <Route path="queue" element={<AdminQueuePage />} />
 
           <Route
             path="customers"
             element={<AdminCustomersPage />}
           />
 
-
-          {/* ==================================================
-              SETTINGS
-          ================================================== */}
-
           <Route
             path="settings"
             element={<AdminSettingsPage />}
           />
-
         </Route>
 
-
-        {/* ==================================================
-            UNKNOWN URL
-        ==================================================
-        
-        Any unknown URL is redirected to the customer home
-        page.
-        
-        Example:
-        
-        /something-that-does-not-exist
-                    ↓
-        /
-        
-        ==================================================
-        */}
+        {/* UNKNOWN URL */}
 
         <Route
           path="*"
-          element={
-            <Navigate
-              to="/"
-              replace
-            />
-          }
+          element={<Navigate to="/" replace />}
         />
-
       </Routes>
-
     </BrowserRouter>
   );
 }
 
-
 export default App;
-
