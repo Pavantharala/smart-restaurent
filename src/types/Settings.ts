@@ -1,13 +1,18 @@
-
- // =========================================================
+// =========================================================
 // SMART CAFE - SETTINGS TYPES
 // =========================================================
 
 export interface CafeSettings {
-  // Restaurant
+  // Restaurant information
   restaurantName: string;
   restaurantPhone: string;
   restaurantAddress: string;
+
+  // Restaurant operating controls
+  restaurantOpen: boolean;
+  restaurantOpeningTime: string;
+  restaurantClosingTime: string;
+  reservationsEnabled: boolean;
 
   // Gaming
   gamingDurationMinutes: number;
@@ -17,8 +22,17 @@ export interface CafeSettings {
   queueWaitTimePerPositionMinutes: number;
   queueProjectedUsageMinutes: number;
 
-  // Reservations
+  // Reservation operating hours (24-hour format)
+  lunchStartTime: string;
+  lunchEndTime: string;
+  dinnerStartTime: string;
+  dinnerEndTime: string;
+  reservationSlotIntervalMinutes: number;
+
+  // Reservation rules
   reservationTurnoverBufferMinutes: number;
+  reservationBookingWindowDays: number;
+  defaultReservationDurationMinutes: number;
 
   // Reservation Payment
   reservationAmount: number;
@@ -30,6 +44,5 @@ export interface CafeSettings {
   reservationNotificationsEnabled: boolean;
 
   // Lucky Draw
-  // The admin can enable or disable Lucky Draw.
   luckyDrawEnabled: boolean;
 }

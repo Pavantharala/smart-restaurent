@@ -1,22 +1,3 @@
-// =========================================================
-// SMART CAFE - QUEUE CONTEXT
-// =========================================================
-//
-// Handles the restaurant Waiting Lounge queue.
-//
-// Responsibilities:
-// - Add and cancel queue entries
-// - Prevent duplicate queue/order/reservation references
-// - Generate tokens and calculate wait times
-// - Assign and change tables
-// - Seat customers and complete queue entries
-// - Persist and synchronize queue across browser tabs
-// - Synchronize queue with order lifecycle
-// - Protect tables owned by orders
-//
-// Payment is independent of queue and kitchen workflows.
-//
-// =========================================================
 
 import {
   createContext,
@@ -27,11 +8,7 @@ import {
   type ReactNode,
 } from "react";
 
-import type {
-  QueueEntry,
-  QueueStatus,
-} from "../types/Queue";
-
+import type { QueueEntry, QueueStatus } from "../types/Queue";
 import { useTable } from "./TableContext";
 import { useReservation } from "./ReservationContext";
 import { useSettings } from "./SettingsContext";
@@ -41,21 +18,12 @@ import {
   validateQueueOrderReference,
   validateQueueReservationReference,
 } from "../utils/queueIntegrity";
-
-// =========================================================
-// STORAGE AND EVENTS
-// =========================================================
+import { recordStaffHistoryEvent } from "../utils/staffHistory";
 
 const QUEUE_STORAGE_KEY = "smart-cafe-queue";
 const ORDERS_STORAGE_KEY = "smart-cafe-orders";
-const ORDER_LIFECYCLE_EVENT =
-  "smart-cafe-order-lifecycle";
-
+const ORDER_LIFECYCLE_EVENT = "smart-cafe-order-lifecycle";
 const QUEUE_TOKEN_PREFIX = "WL";
-
-// =========================================================
-// CONTEXT TYPE
-// =========================================================
 
 interface QueueContextType {
   queue: QueueEntry[];
@@ -68,56 +36,30 @@ interface QueueContextType {
     notifyWhenReady?: boolean;
   }) => QueueEntry;
 
-  getQueueEntryById: (
-    queueEntryId: string,
-  ) => QueueEntry | undefined;
-
-  getQueueEntryByOrderId: (
-    orderId: string,
-  ) => QueueEntry | undefined;
-
-  getQueueEntryByToken: (
-    queueToken: string,
-  ) => QueueEntry | undefined;
+  getQueueEntryById: (queueEntryId: string) => QueueEntry | undefined;
+  getQueueEntryByOrderId: (orderId: string) => QueueEntry | undefined;
+  getQueueEntryByToken: (queueToken: string) => QueueEntry | undefined;
 
   updateQueueStatus: (
     queueEntryId: string,
     status: QueueStatus,
-  ) => void;
+  ) => boolean;
 
-  assignTable: (
-    queueEntryId: string,
-    tableId: string,
-  ) => void;
+  assignTable: (queueEntryId: string, tableId: string) => boolean;
 
   changeAssignedTable: (
     queueEntryId: string,
     newTableId: string,
-  ) => void;
+  ) => boolean;
 
-  markAsSeated: (
-    queueEntryId: string,
-  ) => void;
-
-  cancelQueueEntry: (
-    queueEntryId: string,
-  ) => void;
-
+  markAsSeated: (queueEntryId: string) => boolean;
+  cancelQueueEntry: (queueEntryId: string) => boolean;
   getWaitingEntries: () => QueueEntry[];
 }
 
-const QueueContext =
-  createContext<QueueContextType | undefined>(
-    undefined,
-  );
+const QueueContext = createContext<QueueContextType | undefined>(undefined);
 
-// =========================================================
-// NORMALIZATION
-// =========================================================
-
-function normalizeQueueStatus(
-  value: unknown,
-): QueueStatus {
+function normalizeQueueStatus(value: unknown): QueueStatus {
   if (
     value === "waiting" ||
     value === "table-ready" ||
@@ -131,12 +73,8 @@ function normalizeQueueStatus(
   return "waiting";
 }
 
-function normalizeQueue(
-  value: unknown,
-): QueueEntry[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
+function normalizeQueue(value: unknown): QueueEntry[] {
+  if (!Array.isArray(value)) return [];
 
   return value.map((rawEntry, index) => {
     const entry =
@@ -144,69 +82,51 @@ function normalizeQueue(
         ? (rawEntry as Record<string, unknown>)
         : {};
 
-    const rawPartySize = Number(entry.partySize);
-    const rawPosition = Number(entry.position);
-    const rawWait = Number(
-      entry.estimatedWaitMinutes,
-    );
+    const partySize = Number(entry.partySize);
+    const position = Number(entry.position);
+    const wait = Number(entry.estimatedWaitMinutes);
 
     return {
       ...entry,
-
       id:
         typeof entry.id === "string"
           ? entry.id
           : `Q${Date.now()}-${index}`,
-
       queueToken:
         typeof entry.queueToken === "string"
           ? entry.queueToken
           : `${QUEUE_TOKEN_PREFIX}-${Date.now()}-${index}`,
-
       customerId:
         typeof entry.customerId === "string"
           ? entry.customerId
           : `guest-${index}`,
-
       orderId:
         typeof entry.orderId === "string"
           ? entry.orderId
           : undefined,
-
       reservationId:
         typeof entry.reservationId === "string"
           ? entry.reservationId
           : undefined,
-
       partySize:
-        Number.isFinite(rawPartySize) &&
-        rawPartySize > 0
-          ? rawPartySize
+        Number.isFinite(partySize) && partySize > 0
+          ? partySize
           : 1,
-
       position:
-        Number.isFinite(rawPosition) &&
-        rawPosition >= 0
-          ? rawPosition
+        Number.isFinite(position) && position >= 0
+          ? position
           : 0,
-
       estimatedWaitMinutes:
-        Number.isFinite(rawWait) && rawWait >= 0
-          ? rawWait
-          : 0,
-
+        Number.isFinite(wait) && wait >= 0 ? wait : 0,
       joinedAt:
         typeof entry.joinedAt === "string"
           ? entry.joinedAt
           : new Date().toISOString(),
-
       status: normalizeQueueStatus(entry.status),
-
       assignedTableId:
         typeof entry.assignedTableId === "string"
           ? entry.assignedTableId
           : undefined,
-
       notifyWhenReady:
         typeof entry.notifyWhenReady === "boolean"
           ? entry.notifyWhenReady
@@ -214,10 +134,6 @@ function normalizeQueue(
     } as QueueEntry;
   });
 }
-
-// =========================================================
-// DATE HELPERS
-// =========================================================
 
 function padNumber(value: number): string {
   return String(value).padStart(2, "0");
@@ -238,17 +154,11 @@ function getLocalTimeKey(date: Date): string {
   ].join(":");
 }
 
-// =========================================================
-// QUEUE STATUS TRANSITIONS
-// =========================================================
-
 function isValidQueueStatusTransition(
   currentStatus: QueueStatus,
   nextStatus: QueueStatus,
 ): boolean {
-  if (currentStatus === nextStatus) {
-    return true;
-  }
+  if (currentStatus === nextStatus) return true;
 
   if (currentStatus === "waiting") {
     return (
@@ -265,15 +175,14 @@ function isValidQueueStatusTransition(
   }
 
   if (currentStatus === "seated") {
-    return nextStatus === "completed";
+    return (
+      nextStatus === "completed" ||
+      nextStatus === "cancelled"
+    );
   }
 
   return false;
 }
-
-// =========================================================
-// ORDER → QUEUE STATUS MAPPING
-// =========================================================
 
 function getQueueStatusForOrderStatus(
   currentQueueStatus: QueueStatus,
@@ -282,77 +191,51 @@ function getQueueStatusForOrderStatus(
   if (orderStatus === "cancelled") {
     if (
       currentQueueStatus === "waiting" ||
-      currentQueueStatus === "table-ready"
+      currentQueueStatus === "table-ready" ||
+      currentQueueStatus === "seated"
     ) {
       return "cancelled";
     }
 
-    // Never release a seated customer's physical table here.
     return null;
   }
 
-  if (orderStatus === "completed") {
-    return currentQueueStatus === "seated"
-      ? "completed"
-      : null;
+  if (
+    orderStatus === "completed" &&
+    currentQueueStatus === "seated"
+  ) {
+    return "completed";
   }
 
   return null;
 }
 
-// =========================================================
-// PROVIDER
-// =========================================================
-
-export function QueueProvider({
-  children,
-}: {
-  children: ReactNode;
-}) {
+export function QueueProvider({ children }: { children: ReactNode }) {
   const { settings } = useSettings();
 
   const {
     tables,
     updateTableStatus,
     setTableOrder,
+    clearTableOrder,
+    getTableById,
   } = useTable();
 
   const {
     reservations,
-    isTableAvailableForReservation,
+    hasConflictingReservationForTable,
     checkInReservation,
   } = useReservation();
 
-  // -------------------------------------------------------
-  // LOAD SAVED QUEUE
-  // -------------------------------------------------------
-
-  const [queue, setQueue] = useState<QueueEntry[]>(
-    () => {
-      try {
-        const savedQueue = localStorage.getItem(
-          QUEUE_STORAGE_KEY,
-        );
-
-        if (!savedQueue) {
-          return [];
-        }
-
-        return normalizeQueue(JSON.parse(savedQueue));
-      } catch (error) {
-        console.error(
-          "Failed to load Smart Cafe queue:",
-          error,
-        );
-
-        return [];
-      }
-    },
-  );
-
-  // -------------------------------------------------------
-  // SAVE QUEUE
-  // -------------------------------------------------------
+  const [queue, setQueue] = useState<QueueEntry[]>(() => {
+    try {
+      const saved = localStorage.getItem(QUEUE_STORAGE_KEY);
+      return saved ? normalizeQueue(JSON.parse(saved)) : [];
+    } catch (error) {
+      console.error("Failed to load Smart Cafe queue:", error);
+      return [];
+    }
+  });
 
   const saveQueue = (updatedQueue: QueueEntry[]) => {
     try {
@@ -361,72 +244,74 @@ export function QueueProvider({
         JSON.stringify(updatedQueue),
       );
     } catch (error) {
-      console.error(
-        "Failed to save Smart Cafe queue:",
-        error,
-      );
+      console.error("Failed to save Smart Cafe queue:", error);
     }
   };
 
-  // =======================================================
-  // SAFE QUEUE TABLE RELEASE
-  // =======================================================
-  //
-  // Only release a table when it is still a temporary queue
-  // hold: status "reserved", with no orderId.
-  //
-  // This does not replace TableContext's order lifecycle.
-  // =======================================================
+  const recordQueueStatusChange = (
+    entry: QueueEntry,
+    nextStatus: QueueStatus,
+  ) => {
+    if (entry.status === nextStatus) return;
 
-  const safelyReleaseQueueTable = (
-    tableId: string,
-  ): boolean => {
-    const table = tables.find(
-      (currentTable) => currentTable.id === tableId,
-    );
+    recordStaffHistoryEvent({
+      dedupeKey: `queue-status-${entry.id}-${entry.status}-${nextStatus}`,
+      category: "queue",
+      title: "Queue Status Updated",
+      description: `Queue token ${entry.queueToken} changed from ${entry.status} to ${nextStatus}.`,
+      entityId: entry.id,
+    });
+  };
+
+  // Release only a reserved table that has no active order.
+  const safelyReleaseQueueTable = (tableId: string): boolean => {
+    const table = getTableById(tableId);
 
     if (!table) {
-      console.warn(
-        `Queue could not release table ${tableId}: table not found.`,
-      );
-
+      console.warn(`Queue could not release table ${tableId}: not found.`);
       return false;
     }
 
     if (table.orderId) {
       console.warn(
-        `Queue refused to release table ${tableId}: owned by order ${table.orderId}.`,
+        `Queue refused to release ${tableId}: owned by ${table.orderId}.`,
       );
-
       return false;
     }
 
     if (table.status !== "reserved") {
       console.warn(
-        `Queue refused to release table ${tableId}: status is ${table.status}.`,
+        `Queue refused to release ${tableId}: status is ${table.status}.`,
       );
-
       return false;
     }
 
-    // A temporary queue hold is not an order-cleaning
-    // lifecycle. Do not call TableContext.releaseTable().
     updateTableStatus(tableId, "available");
 
-    return true;
+    return getTableById(tableId)?.status === "available";
   };
 
-  // =======================================================
-  // CROSS-TAB QUEUE SYNCHRONIZATION
-  // =======================================================
+  const releaseTableForCancellation = (tableId: string): void => {
+    const table = getTableById(tableId);
 
+    if (
+      table &&
+      table.status === "reserved" &&
+      !table.orderId
+    ) {
+      updateTableStatus(tableId, "available");
+      return;
+    }
+
+    console.warn(
+      `Queue did not release table ${tableId} because it is missing, changed, or order-owned.`,
+    );
+  };
+
+  // Synchronize queue changes made in another browser tab.
   useEffect(() => {
-    const handleStorageChange = (
-      event: StorageEvent,
-    ) => {
-      if (event.key !== QUEUE_STORAGE_KEY) {
-        return;
-      }
+    const handleStorageChange = (event: StorageEvent) => {
+      if (event.key !== QUEUE_STORAGE_KEY) return;
 
       if (!event.newValue) {
         setQueue([]);
@@ -434,46 +319,27 @@ export function QueueProvider({
       }
 
       try {
-        setQueue(
-          normalizeQueue(JSON.parse(event.newValue)),
-        );
+        setQueue(normalizeQueue(JSON.parse(event.newValue)));
       } catch (error) {
-        console.error(
-          "Failed to synchronize Smart Cafe queue:",
-          error,
-        );
+        console.error("Failed to synchronize Smart Cafe queue:", error);
       }
     };
 
-    window.addEventListener(
-      "storage",
-      handleStorageChange,
-    );
+    window.addEventListener("storage", handleStorageChange);
 
     return () => {
-      window.removeEventListener(
-        "storage",
-        handleStorageChange,
-      );
+      window.removeEventListener("storage", handleStorageChange);
     };
   }, []);
 
-  // =======================================================
-  // GENERATE QUEUE TOKEN
-  // =======================================================
-
-  const generateQueueToken = (orderId?: string) => {
+  const generateQueueToken = (orderId?: string): string => {
     if (orderId) {
       const numericPart = orderId.replace(/\D/g, "");
 
       if (numericPart) {
         const token = `${QUEUE_TOKEN_PREFIX}-${numericPart}`;
 
-        if (
-          !queue.some(
-            (entry) => entry.queueToken === token,
-          )
-        ) {
+        if (!queue.some((entry) => entry.queueToken === token)) {
           return token;
         }
       }
@@ -484,17 +350,16 @@ export function QueueProvider({
       .slice(2, 6)}`;
   };
 
-  // =======================================================
-  // PROJECTED QUEUE SLOT
-  // =======================================================
-
   const createProjectedQueueSlot = () => {
     const start = new Date();
-
     const end = new Date(
       start.getTime() +
         settings.queueProjectedUsageMinutes * 60 * 1000,
     );
+
+    if (getLocalDateKey(start) !== getLocalDateKey(end)) {
+      return null;
+    }
 
     return {
       date: getLocalDateKey(start),
@@ -503,21 +368,17 @@ export function QueueProvider({
     };
   };
 
-  // =======================================================
-  // RECALCULATE QUEUE POSITIONS AND WAIT TIMES
-  // =======================================================
-
   const recalculateQueue = (
     currentQueue: QueueEntry[],
   ): QueueEntry[] => {
     let activePosition = 0;
 
     return currentQueue.map((entry) => {
-      const isActive =
+      const active =
         entry.status === "waiting" ||
         entry.status === "table-ready";
 
-      if (!isActive) {
+      if (!active) {
         return {
           ...entry,
           position: 0,
@@ -531,92 +392,72 @@ export function QueueProvider({
         ...entry,
         position: activePosition,
         estimatedWaitMinutes:
-          activePosition *
-          settings.queueWaitTimePerPositionMinutes,
+          activePosition * settings.queueWaitTimePerPositionMinutes,
       };
     });
   };
 
-  // =======================================================
-  // ORDER → QUEUE LIFECYCLE SYNCHRONIZATION
-  // =======================================================
-
+  // Synchronize queue status with order lifecycle changes.
   useEffect(() => {
     const handleOrderLifecycle = (event: Event) => {
-      const customEvent = event as CustomEvent<{
-        orderId?: string;
-        status?: string;
-        queueEntryId?: string;
-      }>;
+      const detail = (
+        event as CustomEvent<{
+          orderId?: string;
+          status?: string;
+          queueEntryId?: string;
+        }>
+      ).detail;
 
-      const detail = customEvent.detail;
+      if (!detail) return;
 
-      if (!detail) {
-        return;
-      }
-
-      const queueEntry = detail.queueEntryId
-        ? queue.find(
-            (entry) => entry.id === detail.queueEntryId,
-          )
+      const entry = detail.queueEntryId
+        ? queue.find((item) => item.id === detail.queueEntryId)
         : detail.orderId
-          ? queue.find(
-              (entry) => entry.orderId === detail.orderId,
-            )
+          ? queue.find((item) => item.orderId === detail.orderId)
           : undefined;
 
-      if (!queueEntry) {
-        return;
-      }
+      if (!entry) return;
 
-      const nextQueueStatus =
-        getQueueStatusForOrderStatus(
-          queueEntry.status,
-          detail.status ?? "",
-        );
-
-      if (!nextQueueStatus) {
-        return;
-      }
-
-      // Only a table-ready queue entry has a temporary
-      // queue hold that cancellation may release.
       if (
-        nextQueueStatus === "cancelled" &&
-        queueEntry.status === "table-ready" &&
-        queueEntry.assignedTableId
+        detail.orderId &&
+        entry.orderId &&
+        detail.orderId !== entry.orderId
       ) {
-        safelyReleaseQueueTable(
-          queueEntry.assignedTableId,
+        console.warn(
+          "Queue lifecycle event ignored because the order IDs do not match.",
         );
+        return;
       }
 
-      const queueWithUpdatedStatus = queue.map(
-        (entry) =>
-          entry.id === queueEntry.id
-            ? {
-                ...entry,
-                status: nextQueueStatus,
-                assignedTableId:
-                  nextQueueStatus === "cancelled"
-                    ? undefined
-                    : entry.assignedTableId,
-              }
-            : entry,
+      const nextStatus = getQueueStatusForOrderStatus(
+        entry.status,
+        detail.status ?? "",
       );
 
+      if (!nextStatus) return;
+
+      if (
+        nextStatus === "cancelled" &&
+        entry.status === "table-ready" &&
+        entry.assignedTableId
+      ) {
+        releaseTableForCancellation(entry.assignedTableId);
+      }
+
       const updatedQueue = recalculateQueue(
-        queueWithUpdatedStatus,
+        queue.map((item) =>
+          item.id === entry.id
+            ? { ...item, status: nextStatus }
+            : item,
+        ),
       );
 
       setQueue(updatedQueue);
       saveQueue(updatedQueue);
+      recordQueueStatusChange(entry, nextStatus);
     };
 
-    window.addEventListener(
-      ORDER_LIFECYCLE_EVENT,
-      handleOrderLifecycle,
-    );
+    window.addEventListener(ORDER_LIFECYCLE_EVENT, handleOrderLifecycle);
 
     return () => {
       window.removeEventListener(
@@ -624,99 +465,81 @@ export function QueueProvider({
         handleOrderLifecycle,
       );
     };
-  }, [
-    queue,
-    settings,
-    tables,
-    updateTableStatus,
-  ]);
+  }, [queue, settings, tables, updateTableStatus]);
 
-  // =======================================================
-  // CROSS-TAB ORDER → QUEUE SYNCHRONIZATION
-  // =======================================================
-
+  // Synchronize order changes made in another browser tab.
   useEffect(() => {
-    const handleOrderStorageChange = (
-      event: StorageEvent,
-    ) => {
-      if (
-        event.key !== ORDERS_STORAGE_KEY ||
-        !event.newValue
-      ) {
-        return;
-      }
+    const handleOrderStorageChange = (event: StorageEvent) => {
+      if (event.key !== ORDERS_STORAGE_KEY || !event.newValue) return;
 
       try {
-        const storedOrders = JSON.parse(event.newValue);
+        const storedOrders: unknown = JSON.parse(event.newValue);
 
-        if (!Array.isArray(storedOrders)) {
-          return;
-        }
+        if (!Array.isArray(storedOrders)) return;
 
         let hasChanges = false;
         const tablesToRelease = new Set<string>();
+        const changedEntries: {
+          entry: QueueEntry;
+          nextStatus: QueueStatus;
+        }[] = [];
 
-        const updatedQueue = queue.map((queueEntry) => {
-          const relatedOrder = storedOrders.find(
-            (order: {
+        const updatedQueue = queue.map((entry) => {
+          const order = storedOrders.find(
+            (item: {
               id?: string;
               queueEntryId?: string;
               status?: string;
             }) =>
-              (queueEntry.orderId &&
-                order.id === queueEntry.orderId) ||
-              queueEntry.id === order.queueEntryId,
+              (entry.orderId && item.id === entry.orderId) ||
+              entry.id === item.queueEntryId,
           );
 
-          if (!relatedOrder) {
-            return queueEntry;
-          }
-
-          const nextQueueStatus =
-            getQueueStatusForOrderStatus(
-              queueEntry.status,
-              relatedOrder.status ?? "",
-            );
+          if (!order) return entry;
 
           if (
-            !nextQueueStatus ||
-            nextQueueStatus === queueEntry.status
+            entry.orderId &&
+            order.id &&
+            entry.orderId !== order.id
           ) {
-            return queueEntry;
+            return entry;
+          }
+
+          const nextStatus = getQueueStatusForOrderStatus(
+            entry.status,
+            order.status ?? "",
+          );
+
+          if (!nextStatus || nextStatus === entry.status) {
+            return entry;
+          }
+
+          if (
+            nextStatus === "cancelled" &&
+            entry.status === "table-ready" &&
+            entry.assignedTableId
+          ) {
+            tablesToRelease.add(entry.assignedTableId);
           }
 
           hasChanges = true;
+          changedEntries.push({ entry, nextStatus });
 
-          if (
-            nextQueueStatus === "cancelled" &&
-            queueEntry.status === "table-ready" &&
-            queueEntry.assignedTableId
-          ) {
-            tablesToRelease.add(
-              queueEntry.assignedTableId,
-            );
-          }
-
-          return {
-            ...queueEntry,
-            status: nextQueueStatus,
-            assignedTableId:
-              nextQueueStatus === "cancelled"
-                ? undefined
-                : queueEntry.assignedTableId,
-          };
+          return { ...entry, status: nextStatus };
         });
 
-        tablesToRelease.forEach((tableId) => {
-          safelyReleaseQueueTable(tableId);
-        });
+        for (const tableId of tablesToRelease) {
+          releaseTableForCancellation(tableId);
+        }
 
         if (hasChanges) {
-          const recalculatedQueue =
-            recalculateQueue(updatedQueue);
+          const recalculated = recalculateQueue(updatedQueue);
+          setQueue(recalculated);
+          saveQueue(recalculated);
 
-          setQueue(recalculatedQueue);
-          saveQueue(recalculatedQueue);
+          changedEntries.forEach(({ entry, nextStatus }) => {
+            recordQueueStatusChange(entry, nextStatus);
+          });
         }
       } catch (error) {
         console.error(
@@ -726,27 +549,12 @@ export function QueueProvider({
       }
     };
 
-    window.addEventListener(
-      "storage",
-      handleOrderStorageChange,
-    );
+    window.addEventListener("storage", handleOrderStorageChange);
 
     return () => {
-      window.removeEventListener(
-        "storage",
-        handleOrderStorageChange,
-      );
+      window.removeEventListener("storage", handleOrderStorageChange);
     };
-  }, [
-    queue,
-    settings,
-    tables,
-    updateTableStatus,
-  ]);
-
-  // =======================================================
-  // ADD CUSTOMER TO QUEUE
-  // =======================================================
+  }, [queue, settings, tables, updateTableStatus]);
 
   const addToQueue = (input: {
     customerId: string;
@@ -755,59 +563,39 @@ export function QueueProvider({
     partySize: number;
     notifyWhenReady?: boolean;
   }): QueueEntry => {
-    if (
-      !Number.isInteger(input.partySize) ||
-      input.partySize <= 0
-    ) {
-      throw new Error(
-        "Party size must be a positive number.",
-      );
+    if (!Number.isInteger(input.partySize) || input.partySize <= 0) {
+      throw new Error("Party size must be a positive number.");
     }
 
-    const orderValidationError =
-      validateQueueOrderReference(
-        queue,
-        input.orderId,
-      );
+    const orderError = validateQueueOrderReference(queue, input.orderId);
 
-    if (orderValidationError) {
-      console.warn(
-        "Smart Cafe: Queue order validation failed:",
-        orderValidationError,
-      );
-
-      throw new Error(orderValidationError);
+    if (orderError) {
+      console.warn("Smart Cafe: Queue order validation failed:", orderError);
+      throw new Error(orderError);
     }
 
-    const reservationValidationError =
-      validateQueueReservationReference(
-        queue,
-        input.reservationId,
-      );
+    const reservationError = validateQueueReservationReference(
+      queue,
+      input.reservationId,
+    );
 
-    if (reservationValidationError) {
+    if (reservationError) {
       console.warn(
         "Smart Cafe: Queue reservation validation failed:",
-        reservationValidationError,
+        reservationError,
       );
-
-      throw new Error(reservationValidationError);
+      throw new Error(reservationError);
     }
 
     const queueId = `Q${Date.now()}-${Math.random()
       .toString(36)
       .slice(2, 8)}`;
 
-    const queueIdValidationError =
-      validateQueueEntryId(queue, queueId);
+    const idError = validateQueueEntryId(queue, queueId);
 
-    if (queueIdValidationError) {
-      console.error(
-        "Smart Cafe: Queue ID validation failed:",
-        queueIdValidationError,
-      );
-
-      throw new Error(queueIdValidationError);
+    if (idError) {
+      console.error("Smart Cafe: Queue ID validation failed:", idError);
+      throw new Error(idError);
     }
 
     const newEntry: QueueEntry = {
@@ -824,473 +612,424 @@ export function QueueProvider({
       notifyWhenReady: input.notifyWhenReady ?? true,
     };
 
-    const updatedQueue = recalculateQueue([
-      ...queue,
-      newEntry,
-    ]);
+    const updatedQueue = recalculateQueue([...queue, newEntry]);
 
     setQueue(updatedQueue);
     saveQueue(updatedQueue);
 
+    recordStaffHistoryEvent({
+      dedupeKey: `queue-created-${newEntry.id}`,
+      category: "queue",
+      title: "Queue Entry Created",
+      description: `Queue token ${newEntry.queueToken} was added for a party of ${newEntry.partySize}.`,
+      entityId: newEntry.id,
+    });
+
     return (
-      updatedQueue.find(
-        (entry) => entry.id === newEntry.id,
-      ) ?? newEntry
+      updatedQueue.find((entry) => entry.id === newEntry.id) ??
+      newEntry
     );
   };
 
-  // =======================================================
-  // FIND QUEUE ENTRIES
-  // =======================================================
+  const getQueueEntryById = (id: string) =>
+    queue.find((entry) => entry.id === id);
 
-  const getQueueEntryById = (
-    queueEntryId: string,
-  ) => queue.find((entry) => entry.id === queueEntryId);
+  const getQueueEntryByOrderId = (orderId: string) =>
+    queue.find((entry) => entry.orderId === orderId);
 
-  const getQueueEntryByOrderId = (
-    orderId: string,
-  ) => queue.find((entry) => entry.orderId === orderId);
-
-  const getQueueEntryByToken = (
-    queueToken: string,
-  ) => queue.find(
-    (entry) => entry.queueToken === queueToken,
-  );
-
-  // =======================================================
-  // UPDATE QUEUE STATUS
-  // =======================================================
+  const getQueueEntryByToken = (token: string) =>
+    queue.find((entry) => entry.queueToken === token);
 
   const updateQueueStatus = (
     queueEntryId: string,
     status: QueueStatus,
-  ) => {
-    const queueEntry = queue.find(
-      (entry) => entry.id === queueEntryId,
-    );
+  ): boolean => {
+    const entry = queue.find((item) => item.id === queueEntryId);
 
-    if (!queueEntry) {
-      console.warn(
-        `Queue entry ${queueEntryId} was not found.`,
-      );
-
-      return;
+    if (!entry) {
+      console.warn(`Queue entry ${queueEntryId} was not found.`);
+      return false;
     }
 
-    if (
-      !isValidQueueStatusTransition(
-        queueEntry.status,
-        status,
-      )
-    ) {
+    if (!isValidQueueStatusTransition(entry.status, status)) {
       console.warn(
-        `Invalid queue status transition: ${queueEntry.status} -> ${status}`,
+        `Invalid queue status transition: ${entry.status} -> ${status}`,
       );
-
-      return;
+      return false;
     }
 
-    if (
-      status === "table-ready" &&
-      !queueEntry.assignedTableId
-    ) {
-      console.warn(
-        "A queue customer cannot become table-ready without an assigned table.",
-      );
-
-      return;
+    if (status === "table-ready" && !entry.assignedTableId) {
+      console.warn("A queue customer needs an assigned table first.");
+      return false;
     }
 
-    if (
-      status === "seated" &&
-      !queueEntry.assignedTableId
-    ) {
-      console.warn(
-        "A queue customer cannot become seated without an assigned table.",
-      );
-
-      return;
+    if (status === "seated" && !entry.assignedTableId) {
+      console.warn("A seated queue customer needs an assigned table.");
+      return false;
     }
 
     if (
       status === "cancelled" &&
-      queueEntry.status === "table-ready" &&
-      queueEntry.assignedTableId
+      entry.status === "table-ready" &&
+      entry.assignedTableId
     ) {
-      safelyReleaseQueueTable(
-        queueEntry.assignedTableId,
-      );
+      releaseTableForCancellation(entry.assignedTableId);
     }
 
-    const queueWithUpdatedStatus = queue.map(
-      (entry) =>
-        entry.id === queueEntryId
-          ? {
-              ...entry,
-              status,
-              assignedTableId:
-                status === "cancelled"
-                  ? undefined
-                  : entry.assignedTableId,
-            }
-          : entry,
-    );
-
     const updatedQueue = recalculateQueue(
-      queueWithUpdatedStatus,
+      queue.map((item) =>
+        item.id === queueEntryId
+          ? { ...item, status }
+          : item,
+      ),
     );
 
     setQueue(updatedQueue);
     saveQueue(updatedQueue);
+    recordQueueStatusChange(entry, status);
+
+    return true;
   };
 
-  // =======================================================
-  // RESERVATION CONFLICT CHECK
-  // =======================================================
-
-  const isTableProtectedByReservation = (
-    tableId: string,
-  ): boolean => {
+  const isTableProtectedByReservation = (tableId: string): boolean => {
     const projectedSlot = createProjectedQueueSlot();
 
-    return !isTableAvailableForReservation(
+    if (!projectedSlot) return true;
+
+    return hasConflictingReservationForTable(
       tableId,
       projectedSlot,
     );
   };
 
-  // =======================================================
-  // ASSIGN TABLE
-  // =======================================================
-
   const assignTable = (
     queueEntryId: string,
     tableId: string,
-  ) => {
-    const queueEntry = queue.find(
-      (entry) => entry.id === queueEntryId,
-    );
+  ): boolean => {
+    const entry = queue.find((item) => item.id === queueEntryId);
 
-    if (!queueEntry) {
-      console.warn(
-        `Queue entry ${queueEntryId} was not found.`,
-      );
-
-      return;
+    if (!entry) {
+      console.warn(`Queue entry ${queueEntryId} was not found.`);
+      return false;
     }
 
-    if (queueEntry.status !== "waiting") {
-      console.warn(
-        "Only waiting customers can be assigned a table.",
-      );
-
-      return;
+    if (entry.status !== "waiting") {
+      console.warn("Only waiting customers can be assigned a table.");
+      return false;
     }
 
-    const selectedTable = tables.find(
-      (table) => table.id === tableId,
-    );
+    const table = getTableById(tableId);
 
-    if (!selectedTable) {
+    if (!table) {
       console.warn(`Table ${tableId} was not found.`);
-      return;
+      return false;
     }
 
-    if (selectedTable.status !== "available") {
-      console.warn(
-        `Table ${tableId} is not physically available.`,
-      );
-
-      return;
+    if (table.status !== "available" || table.orderId) {
+      console.warn(`Table ${tableId} is not available.`);
+      return false;
     }
 
-    if (selectedTable.orderId) {
-      console.warn(
-        `Table ${tableId} is already owned by order ${selectedTable.orderId}.`,
-      );
-
-      return;
-    }
-
-    if (selectedTable.capacity < queueEntry.partySize) {
-      console.warn(
-        `Table ${tableId} does not have enough capacity.`,
-      );
-
-      return;
+    if (table.capacity < entry.partySize) {
+      console.warn(`Table ${tableId} does not have enough capacity.`);
+      return false;
     }
 
     if (isTableProtectedByReservation(tableId)) {
-      console.warn(
-        `Table ${tableId} conflicts with a reservation.`,
-      );
-
-      return;
+      console.warn(`Table ${tableId} conflicts with a reservation.`);
+      return false;
     }
 
-    // Temporary queue hold; no order owns this table yet.
     updateTableStatus(tableId, "reserved");
 
+    const reservedTable = getTableById(tableId);
+
+    if (
+      !reservedTable ||
+      reservedTable.status !== "reserved" ||
+      reservedTable.orderId
+    ) {
+      console.warn("Table assignment stopped because reserving the table failed.");
+      return false;
+    }
+
     const updatedQueue = recalculateQueue(
-      queue.map((entry) =>
-        entry.id === queueEntryId
+      queue.map((item) =>
+        item.id === queueEntryId
           ? {
-              ...entry,
+              ...item,
               status: "table-ready" as QueueStatus,
               assignedTableId: tableId,
             }
-          : entry,
+          : item,
       ),
     );
 
     setQueue(updatedQueue);
     saveQueue(updatedQueue);
-  };
 
-  // =======================================================
-  // CHANGE ASSIGNED TABLE
-  // =======================================================
+    recordStaffHistoryEvent({
+      dedupeKey: `queue-table-assigned-${queueEntryId}-${tableId}`,
+      category: "queue",
+      title: "Table Assigned",
+      description: `Queue token ${entry.queueToken} was assigned a table.`,
+      entityId: queueEntryId,
+    });
+
+    recordQueueStatusChange(entry, "table-ready");
+
+    return true;
+  };
 
   const changeAssignedTable = (
     queueEntryId: string,
     newTableId: string,
-  ) => {
-    const queueEntry = queue.find(
-      (entry) => entry.id === queueEntryId,
-    );
+  ): boolean => {
+    const entry = queue.find((item) => item.id === queueEntryId);
 
-    if (!queueEntry) {
-      console.warn(
-        `Queue entry ${queueEntryId} was not found.`,
-      );
-
-      return;
+    if (!entry) {
+      console.warn(`Queue entry ${queueEntryId} was not found.`);
+      return false;
     }
 
-    if (queueEntry.status !== "table-ready") {
-      console.warn(
-        "Only a table-ready queue entry can change its assigned table.",
-      );
-
-      return;
+    if (entry.status !== "table-ready") {
+      console.warn("Only table-ready queue entries can change tables.");
+      return false;
     }
 
-    const currentTableId = queueEntry.assignedTableId;
+    const oldTableId = entry.assignedTableId;
 
-    if (!currentTableId) {
-      console.warn(
-        "Cannot change table because no current table is assigned.",
-      );
-
-      return;
+    if (!oldTableId) {
+      console.warn("No current table is assigned.");
+      return false;
     }
 
-    if (currentTableId === newTableId) {
-      console.warn(
-        "The selected table is already assigned.",
-      );
-
-      return;
+    if (oldTableId === newTableId) {
+      console.warn("The selected table is already assigned.");
+      return false;
     }
 
-    const newTable = tables.find(
-      (table) => table.id === newTableId,
-    );
+    const newTable = getTableById(newTableId);
 
     if (!newTable) {
       console.warn(`Table ${newTableId} was not found.`);
-      return;
+      return false;
     }
 
-    if (newTable.status !== "available") {
-      console.warn(
-        `Table ${newTableId} is not physically available.`,
-      );
-
-      return;
+    if (newTable.status !== "available" || newTable.orderId) {
+      console.warn(`Table ${newTableId} is not available.`);
+      return false;
     }
 
-    if (newTable.orderId) {
-      console.warn(
-        `Table ${newTableId} is already owned by order ${newTable.orderId}.`,
-      );
-
-      return;
-    }
-
-    if (newTable.capacity < queueEntry.partySize) {
-      console.warn(
-        `Table ${newTableId} does not have enough capacity.`,
-      );
-
-      return;
+    if (newTable.capacity < entry.partySize) {
+      console.warn(`Table ${newTableId} does not have enough capacity.`);
+      return false;
     }
 
     if (isTableProtectedByReservation(newTableId)) {
-      console.warn(
-        `Table ${newTableId} conflicts with a reservation.`,
-      );
-
-      return;
+      console.warn(`Table ${newTableId} conflicts with a reservation.`);
+      return false;
     }
 
-    // Reserve the replacement table first.
     updateTableStatus(newTableId, "reserved");
 
-    // The safety check prevents releasing an order-owned
-    // table if ownership changed since the queue assignment.
-    safelyReleaseQueueTable(currentTableId);
+    const reservedNewTable = getTableById(newTableId);
+
+    if (
+      !reservedNewTable ||
+      reservedNewTable.status !== "reserved" ||
+      reservedNewTable.orderId
+    ) {
+      console.warn("Table reassignment stopped because the new table could not be reserved.");
+      return false;
+    }
+
+    if (!safelyReleaseQueueTable(oldTableId)) {
+      if (getTableById(newTableId)?.status === "reserved") {
+        updateTableStatus(newTableId, "available");
+      }
+
+      console.warn(
+        "Table reassignment cancelled: previous table could not be released.",
+      );
+
+      return false;
+    }
 
     const updatedQueue = recalculateQueue(
-      queue.map((entry) =>
-        entry.id === queueEntryId
+      queue.map((item) =>
+        item.id === queueEntryId
           ? {
-              ...entry,
+              ...item,
               status: "table-ready" as QueueStatus,
               assignedTableId: newTableId,
             }
-          : entry,
+          : item,
       ),
     );
 
     setQueue(updatedQueue);
     saveQueue(updatedQueue);
+
+    recordStaffHistoryEvent({
+      dedupeKey: `queue-table-changed-${queueEntryId}-${oldTableId}-${newTableId}`,
+      category: "queue",
+      title: "Queue Table Changed",
+      description: `Queue token ${entry.queueToken} was moved from one table to another.`,
+      entityId: queueEntryId,
+    });
+
+    return true;
   };
 
-  // =======================================================
-  // MARK CUSTOMER AS SEATED
-  // =======================================================
+  // Seat the customer only after validating table ownership.
+  const markAsSeated = (queueEntryId: string): boolean => {
+    const entry = queue.find((item) => item.id === queueEntryId);
 
-  const markAsSeated = (
-    queueEntryId: string,
-  ) => {
-    const queueEntry = queue.find(
-      (entry) => entry.id === queueEntryId,
-    );
-
-    if (!queueEntry) {
-      console.warn(
-        `Queue entry ${queueEntryId} was not found.`,
-      );
-
-      return;
+    if (!entry) {
+      console.warn(`Queue entry ${queueEntryId} was not found.`);
+      return false;
     }
 
-    if (queueEntry.status !== "table-ready") {
-      console.warn(
-        "Only table-ready customers can be marked as seated.",
-      );
-
-      return;
+    if (entry.status !== "table-ready") {
+      console.warn("Only table-ready customers can be marked as seated.");
+      return false;
     }
 
-    if (!queueEntry.assignedTableId) {
-      console.warn(
-        "Cannot seat customer because no table is assigned.",
-      );
+    const tableId = entry.assignedTableId;
 
-      return;
+    if (!tableId) {
+      console.warn("Cannot seat customer without an assigned table.");
+      return false;
     }
 
-    const tableId = queueEntry.assignedTableId;
+    const table = getTableById(tableId);
 
-    const currentTable = tables.find(
-      (table) => table.id === tableId,
-    );
-
-    if (!currentTable) {
+    if (!table || table.status !== "reserved" || table.orderId) {
       console.warn(
-        `Table ${tableId} no longer exists.`,
+        "Seating blocked: assigned table is missing, no longer reserved, or already order-owned.",
+        { queueEntryId, tableId },
       );
-
-      return;
+      return false;
     }
 
-    if (
-      currentTable.orderId &&
-      currentTable.orderId !== queueEntry.orderId
-    ) {
-      console.warn(
-        `Table ${tableId} is already owned by another order.`,
+    let reservationId: string | undefined;
+
+    if (entry.reservationId) {
+      const reservation = reservations.find(
+        (item) => item.id === entry.reservationId,
       );
 
-      return;
-    }
-
-    if (queueEntry.orderId) {
-      const assigned = setTableOrder(
-        tableId,
-        queueEntry.orderId,
-      );
-
-      if (!assigned) {
+      if (
+        !reservation ||
+        reservation.tableId !== tableId ||
+        !["pending", "confirmed", "waiting"].includes(
+          reservation.status,
+        )
+      ) {
         console.warn(
-          `Failed to connect table ${tableId} to order ${queueEntry.orderId}.`,
+          "Seating blocked: linked reservation is missing, belongs to another table, or cannot be checked in.",
+          { queueEntryId, reservationId: entry.reservationId },
         );
-
-        return;
+        return false;
       }
+
+      reservationId = reservation.id;
+    }
+
+    let tableTransitioned = false;
+
+    if (entry.orderId) {
+      tableTransitioned = setTableOrder(
+        tableId,
+        entry.orderId,
+        undefined,
+        true,
+      );
     } else {
       updateTableStatus(tableId, "occupied");
+
+      const occupiedTable = getTableById(tableId);
+
+      tableTransitioned =
+        occupiedTable?.status === "occupied" &&
+        !occupiedTable.orderId;
     }
 
-    if (queueEntry.reservationId) {
-      checkInReservation(queueEntry.reservationId);
+    if (!tableTransitioned) {
+      console.warn(
+        "Seating stopped because the table transition failed.",
+        { queueEntryId, tableId },
+      );
+      return false;
+    }
+
+    if (reservationId && !checkInReservation(reservationId)) {
+      if (entry.orderId) {
+        clearTableOrder(tableId, entry.orderId);
+
+        const currentTable = getTableById(tableId);
+
+        if (currentTable && !currentTable.orderId) {
+          updateTableStatus(tableId, "reserved");
+        }
+      } else {
+        const currentTable = getTableById(tableId);
+
+        if (currentTable && !currentTable.orderId) {
+          updateTableStatus(tableId, "reserved");
+        }
+      }
+
+      console.warn(
+        "Seating stopped because reservation check-in failed.",
+        { queueEntryId, reservationId },
+      );
+      return false;
     }
 
     const updatedQueue = recalculateQueue(
-      queue.map((entry) =>
-        entry.id === queueEntryId
-          ? {
-              ...entry,
-              status: "seated" as QueueStatus,
-            }
-          : entry,
+      queue.map((item) =>
+        item.id === queueEntryId
+          ? { ...item, status: "seated" as QueueStatus }
+          : item,
       ),
     );
 
     setQueue(updatedQueue);
     saveQueue(updatedQueue);
+
+    recordQueueStatusChange(entry, "seated");
+
+    recordStaffHistoryEvent({
+      dedupeKey: `queue-seated-${queueEntryId}`,
+      category: "queue",
+      title: "Customer Seated",
+      description: `Queue token ${entry.queueToken} was marked as seated.`,
+      entityId: queueEntryId,
+    });
+
+    return true;
   };
 
-  // =======================================================
-  // CANCEL QUEUE ENTRY
-  // =======================================================
+  const cancelQueueEntry = (queueEntryId: string): boolean => {
+    const entry = queue.find((item) => item.id === queueEntryId);
 
-  const cancelQueueEntry = (
-    queueEntryId: string,
-  ) => {
-    const queueEntry = queue.find(
-      (entry) => entry.id === queueEntryId,
-    );
-
-    if (!queueEntry) {
-      console.warn(
-        `Queue entry ${queueEntryId} was not found.`,
-      );
-
-      return;
+    if (!entry) {
+      console.warn(`Queue entry ${queueEntryId} was not found.`);
+      return false;
     }
 
     if (
-      queueEntry.status === "cancelled" ||
-      queueEntry.status === "completed"
+      entry.status === "cancelled" ||
+      entry.status === "completed"
     ) {
-      console.warn(
-        "This queue entry is already in a terminal state.",
-      );
-
-      return;
+      console.warn("This queue entry is already in a terminal state.");
+      return false;
     }
 
-    // updateQueueStatus owns the cancellation and safe
-    // temporary-table release behavior.
-    updateQueueStatus(queueEntryId, "cancelled");
+    return updateQueueStatus(queueEntryId, "cancelled");
   };
-
-  // =======================================================
-  // GET ACTIVE WAITING CUSTOMERS
-  // =======================================================
 
   const getWaitingEntries = () =>
     queue.filter(
@@ -1298,10 +1037,6 @@ export function QueueProvider({
         entry.status === "waiting" ||
         entry.status === "table-ready",
     );
-
-  // =======================================================
-  // CONTEXT VALUE
-  // =======================================================
 
   const value = useMemo<QueueContextType>(
     () => ({
@@ -1321,11 +1056,13 @@ export function QueueProvider({
       queue,
       tables,
       reservations,
-      isTableAvailableForReservation,
+      hasConflictingReservationForTable,
       checkInReservation,
       settings,
       updateTableStatus,
       setTableOrder,
+      clearTableOrder,
+      getTableById,
     ],
   );
 
@@ -1336,17 +1073,11 @@ export function QueueProvider({
   );
 }
 
-// =========================================================
-// USE QUEUE HOOK
-// =========================================================
-
 export function useQueue() {
   const context = useContext(QueueContext);
 
   if (!context) {
-    throw new Error(
-      "useQueue must be used inside QueueProvider",
-    );
+    throw new Error("useQueue must be used inside QueueProvider");
   }
 
   return context;

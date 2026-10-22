@@ -1,17 +1,10 @@
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { useSettings } from "../../context/SettingsContext";
 import type { CafeSettings } from "../../types/Settings";
 
-// =========================================================
-// SMART CAFE - ADMIN SETTINGS PAGE
-// =========================================================
-//
-// The admin edits a draft first. Changes are applied to
-// SettingsContext only after Save Changes is clicked.
-//
-// =========================================================
+import "./AdminSettingsPage.css";
 
 type NumericSettingKey =
   | "gamingDurationMinutes"
@@ -20,17 +13,22 @@ type NumericSettingKey =
   | "queueProjectedUsageMinutes"
   | "reservationTurnoverBufferMinutes"
   | "reservationAmount"
-  | "reservationPartialPaymentAmount";
+  | "reservationPartialPaymentAmount"
+  | "reservationBookingWindowDays"
+  | "defaultReservationDurationMinutes"
+  | "reservationSlotIntervalMinutes";
+
+type MealTimeKey =
+  | "lunchStartTime"
+  | "lunchEndTime"
+  | "dinnerStartTime"
+  | "dinnerEndTime";
 
 export default function AdminSettingsPage() {
-  const {
-    settings,
-    updateSettings,
-    resetSettings,
-  } = useSettings();
+  const { settings, updateSettings, resetSettings } = useSettings();
 
   const [draftSettings, setDraftSettings] =
-    useState<CafeSettings>(settings);
+    useState<CafeSettings>(() => ({ ...settings }));
 
   const [numberInputs, setNumberInputs] =
     useState<Partial<Record<NumericSettingKey, string>>>({});
@@ -39,80 +37,95 @@ export default function AdminSettingsPage() {
   const [hasChanges, setHasChanges] = useState(false);
   const [validationError, setValidationError] = useState("");
 
-  // Synchronize the draft when the saved settings change.
-  useEffect(() => {
-    setDraftSettings(settings);
-    setNumberInputs({});
-    setHasChanges(false);
-    setValidationError("");
-  }, [settings]);
-
-  // Update the draft without saving it immediately.
+  // Update only the local draft. Settings are persisted on Save.
   function updateDraft(updates: Partial<CafeSettings>) {
-    setDraftSettings((current) => ({
-      ...current,
-      ...updates,
-    }));
-
+    setDraftSettings((current) => ({ ...current, ...updates }));
     setHasChanges(true);
     setSaved(false);
     setValidationError("");
   }
 
   function getNumberInputValue(key: NumericSettingKey) {
-    const temporaryValue = numberInputs[key];
-
-    return temporaryValue !== undefined
-      ? temporaryValue
+    return numberInputs[key] !== undefined
+      ? numberInputs[key]!
       : String(draftSettings[key]);
   }
 
-  // Allow temporary empty values while typing.
-  function handleNumberChange(
-    key: NumericSettingKey,
-    value: string,
-  ) {
-    if (value !== "" && !/^\d*\.?\d*$/.test(value)) {
-      return;
-    }
+  function handleNumberChange(key: NumericSettingKey, value: string) {
+    if (value !== "" && !/^\d*\.?\d*$/.test(value)) return;
 
-    setNumberInputs((current) => ({
-      ...current,
-      [key]: value,
-    }));
-
+    setNumberInputs((current) => ({ ...current, [key]: value }));
     setHasChanges(true);
     setSaved(false);
     setValidationError("");
   }
 
-  // Copy a valid typed number into the draft.
-  function handleNumberBlur(key: NumericSettingKey) {
-    const rawValue = numberInputs[key];
+  function timeToMinutes(value: string): number | null {
+    if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) return null;
 
-    if (rawValue === undefined || rawValue === "") {
-      return;
-    }
-
-    const numberValue = Number(rawValue);
-
-    if (!Number.isFinite(numberValue)) {
-      return;
-    }
-
-    setDraftSettings((current) => ({
-      ...current,
-      [key]: numberValue,
-    }));
-
-    setNumberInputs((current) => {
-      const updated = { ...current };
-      delete updated[key];
-      return updated;
-    });
+    const [hours, minutes] = value.split(":").map(Number);
+    return hours * 60 + minutes;
   }
 
   function validateSettings(values: CafeSettings): string {
+    if (!values.restaurantName.trim()) {
+      return "Restaurant name is required.";
+    }
+
+    const opening = timeToMinutes(values.restaurantOpeningTime);
+    const closing = timeToMinutes(values.restaurantClosingTime);
+
+    if (opening === null || closing === null) {
+      return "Enter valid restaurant opening and closing times.";
+    }
+
+    if (opening >= closing) {
+      return "Restaurant closing time must be later than opening time.";
+    }
+
+    const lunchStart = timeToMinutes(values.lunchStartTime);
+    const lunchEnd = timeToMinutes(values.lunchEndTime);
+    const dinnerStart = timeToMinutes(values.dinnerStartTime);
+    const dinnerEnd = timeToMinutes(values.dinnerEndTime);
+
+    if (
+      lunchStart === null ||
+      lunchEnd === null ||
+      dinnerStart === null ||
+      dinnerEnd === null
+    ) {
+      return "Enter valid lunch and dinner times.";
+    }
+
+    if (lunchStart >= lunchEnd) {
+      return "Lunch end time must be later than lunch start time.";
+    }
+
+    if (dinnerStart >= dinnerEnd) {
+      return "Dinner end time must be later than dinner start time.";
+    }
+
+    if (lunchEnd > dinnerStart) {
+      return "Lunch must finish before or when dinner starts.";
+    }
+
+    if (
+      lunchStart < opening ||
+      lunchEnd > closing ||
+      dinnerStart < opening ||
+      dinnerEnd > closing
+    ) {
+      return "Lunch and dinner timings must fall within restaurant operating hours.";
+    }
+
+    if (
+      !Number.isInteger(values.reservationSlotIntervalMinutes) ||
+      values.reservationSlotIntervalMinutes < 5 ||
+      values.reservationSlotIntervalMinutes > 120
+    ) {
+      return "Slot interval must be a whole number between 5 and 120 minutes.";
+    }
+
     if (
       values.gamingDurationMinutes < 5 ||
       values.gamingDurationMinutes > 1440
@@ -122,16 +135,10 @@ export default function AdminSettingsPage() {
 
     if (
       values.gamingClosingCountdownMinutes < 0 ||
-      values.gamingClosingCountdownMinutes > 60
+      values.gamingClosingCountdownMinutes > 60 ||
+      values.gamingClosingCountdownMinutes > values.gamingDurationMinutes
     ) {
-      return "Gaming closing countdown must be between 0 and 60 minutes.";
-    }
-
-    if (
-      values.gamingClosingCountdownMinutes >
-      values.gamingDurationMinutes
-    ) {
-      return "Gaming closing countdown cannot be greater than the gaming duration.";
+      return "Gaming countdown must be between 0 and 60 minutes and cannot exceed gaming duration.";
     }
 
     if (
@@ -152,32 +159,41 @@ export default function AdminSettingsPage() {
       values.reservationTurnoverBufferMinutes < 0 ||
       values.reservationTurnoverBufferMinutes > 120
     ) {
-      return "Reservation turnover buffer must be between 0 and 120 minutes.";
-    }
-
-    if (values.reservationAmount < 0) {
-      return "Reservation amount cannot be negative.";
-    }
-
-    if (values.reservationPartialPaymentAmount < 0) {
-      return "Reservation partial payment cannot be negative.";
+      return "Turnover buffer must be between 0 and 120 minutes.";
     }
 
     if (
-      values.reservationPartialPaymentAmount >
-      values.reservationAmount
+      !Number.isInteger(values.reservationBookingWindowDays) ||
+      values.reservationBookingWindowDays < 1 ||
+      values.reservationBookingWindowDays > 365
     ) {
-      return "Reservation partial payment cannot be greater than the reservation amount.";
+      return "Booking window must be a whole number between 1 and 365 days.";
+    }
+
+    if (
+      !Number.isInteger(values.defaultReservationDurationMinutes) ||
+      values.defaultReservationDurationMinutes < 15 ||
+      values.defaultReservationDurationMinutes > 480
+    ) {
+      return "Reservation duration must be a whole number between 15 and 480 minutes.";
+    }
+
+    if (
+      values.reservationAmount < 0 ||
+      values.reservationPartialPaymentAmount < 0
+    ) {
+      return "Reservation amounts cannot be negative.";
+    }
+
+    if (values.reservationPartialPaymentAmount > values.reservationAmount) {
+      return "Partial payment cannot exceed the reservation amount.";
     }
 
     return "";
   }
 
-  // Save all draft values after validation.
   function handleSave() {
-    const cleanedSettings: CafeSettings = {
-      ...draftSettings,
-    };
+    const cleanedSettings: CafeSettings = { ...draftSettings };
 
     const numericKeys: NumericSettingKey[] = [
       "gamingDurationMinutes",
@@ -187,17 +203,16 @@ export default function AdminSettingsPage() {
       "reservationTurnoverBufferMinutes",
       "reservationAmount",
       "reservationPartialPaymentAmount",
+      "reservationBookingWindowDays",
+      "defaultReservationDurationMinutes",
+      "reservationSlotIntervalMinutes",
     ];
 
     for (const key of numericKeys) {
       const rawValue = numberInputs[key];
 
-      // An empty number field must not silently save an
-      // old value while displaying an empty input.
       if (rawValue === "") {
-        setValidationError(
-          "Please enter a number in every numeric field.",
-        );
+        setValidationError("Please fill in every numeric field.");
         setSaved(false);
         return;
       }
@@ -206,9 +221,7 @@ export default function AdminSettingsPage() {
         const numberValue = Number(rawValue);
 
         if (!Number.isFinite(numberValue)) {
-          setValidationError(
-            "Please enter valid numbers in the settings.",
-          );
+          setValidationError("Please enter valid numeric values.");
           setSaved(false);
           return;
         }
@@ -234,22 +247,16 @@ export default function AdminSettingsPage() {
   }
 
   function handleReset() {
-    const confirmed = window.confirm(
-      "Reset all Smart Cafe settings to their default values?",
-    );
-
-    if (!confirmed) {
+    if (!window.confirm("Reset all Smart Cafe settings to their default values?")) {
       return;
     }
 
     resetSettings();
-    setNumberInputs({});
-    setHasChanges(false);
-    setValidationError("");
-    setSaved(true);
+
+    // Read the restored defaults from the context on the next page load.
+    window.location.reload();
   }
 
-  // Reusable numeric field to keep the page consistent.
   function numberField(
     key: NumericSettingKey,
     label: string,
@@ -260,425 +267,230 @@ export default function AdminSettingsPage() {
     return (
       <label className="admin-settings-field" key={key}>
         <span>{label}</span>
-
         <input
           type="number"
           min={min}
           max={max}
-          value={getNumberInputValue(key)}
-          onChange={(event) =>
-            handleNumberChange(key, event.target.value)
+          step={
+            key === "reservationAmount" ||
+            key === "reservationPartialPaymentAmount"
+              ? "0.01"
+              : "1"
           }
-          onBlur={() => handleNumberBlur(key)}
+          value={getNumberInputValue(key)}
+          onChange={(event) => handleNumberChange(key, event.target.value)}
+          onBlur={() => {
+            const raw = numberInputs[key];
+            if (raw !== undefined && raw !== "" && Number.isFinite(Number(raw))) {
+              updateDraft({ [key]: Number(raw) });
+              setNumberInputs((current) => {
+                const next = { ...current };
+                delete next[key];
+                return next;
+              });
+            }
+          }}
         />
-
         {help && <small>{help}</small>}
       </label>
     );
   }
 
+  function timeField(key: MealTimeKey, label: string, help: string) {
+    return (
+      <label className="admin-settings-field" key={key}>
+        <span>{label}</span>
+        <input
+          type="time"
+          value={draftSettings[key]}
+          onChange={(event) => updateDraft({ [key]: event.target.value })}
+          required
+        />
+        <small>{help}</small>
+      </label>
+    );
+  }
+
+  function toggleField(
+    title: string,
+    description: string,
+    checked: boolean,
+    onChange: (checked: boolean) => void,
+    ariaLabel: string,
+  ) {
+    return (
+      <div className="admin-settings-toggle">
+        <div className="admin-settings-toggle-copy">
+          <strong>{title}</strong>
+          <p>{description}</p>
+        </div>
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={(event) => onChange(event.target.checked)}
+          aria-label={ariaLabel}
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="admin-settings-page">
-      {/* Page header and primary save button */}
-      <div className="admin-page-header">
+    <main className="admin-settings-page">
+      <header className="admin-settings-page-header">
         <div>
+          <span className="admin-settings-eyebrow">CONTROL PANEL</span>
           <h1>Admin Settings</h1>
-          <p>
-            Manage Smart Cafe business rules and application
-            configuration.
-          </p>
+          <p>Configure restaurant operations, reservations and gaming.</p>
         </div>
 
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "12px",
-            flexWrap: "wrap",
-          }}
-        >
-          {saved && (
-            <div
-              style={{
-                padding: "10px 14px",
-                borderRadius: "8px",
-                background: "#dcfce7",
-                color: "#166534",
-                fontWeight: 600,
-                border: "1px solid #bbf7d0",
-              }}
-              role="status"
-            >
-              ✓ Settings saved successfully
-            </div>
-          )}
-
+        <div className="admin-settings-header-actions">
+          {saved && <span className="admin-settings-success" role="status">✓ Settings saved</span>}
           <button
+            className="admin-settings-button admin-settings-button-primary"
             type="button"
             onClick={handleSave}
             disabled={!hasChanges}
-            style={{
-              padding: "11px 20px",
-              borderRadius: "9px",
-              border: "none",
-              background: hasChanges ? "#2563eb" : "#9ca3af",
-              color: "#fff",
-              cursor: hasChanges ? "pointer" : "not-allowed",
-              fontWeight: 700,
-              fontSize: "14px",
-            }}
           >
             Save Changes
           </button>
         </div>
-      </div>
+      </header>
 
-      {/* Validation message */}
+      {hasChanges && (
+        <div className="admin-settings-notice">
+          You have unsaved changes. Save your settings to apply them.
+        </div>
+      )}
+
       {validationError && (
         <div className="admin-settings-error" role="alert">
-          <strong>Unable to save settings:</strong>
-          <div>{validationError}</div>
+          <strong>Unable to save settings</strong>
+          <p>{validationError}</p>
         </div>
       )}
 
-      {/* Unsaved changes warning */}
-      {hasChanges && (
-        <div
-          style={{
-            marginBottom: "20px",
-            padding: "12px 16px",
-            borderRadius: "10px",
-            background: "#fff7ed",
-            border: "1px solid #fed7aa",
-            color: "#9a3412",
-          }}
-        >
-          You have unsaved changes. Click
-          <strong> Save Changes </strong>
-          to apply them.
-        </div>
-      )}
-
-      {/* Restaurant information */}
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Restaurant Information</h2>
-          <p>
-            Basic information displayed throughout Smart Cafe.
-          </p>
+          <p>Restaurant details and opening hours.</p>
         </div>
 
         <div className="admin-settings-grid">
           <label className="admin-settings-field">
             <span>Restaurant Name</span>
-            <input
-              type="text"
-              value={draftSettings.restaurantName}
-              onChange={(event) =>
-                updateDraft({
-                  restaurantName: event.target.value,
-                })
-              }
-            />
+            <input value={draftSettings.restaurantName} onChange={(e) => updateDraft({ restaurantName: e.target.value })} />
           </label>
 
           <label className="admin-settings-field">
             <span>Phone Number</span>
-            <input
-              type="text"
-              value={draftSettings.restaurantPhone}
-              onChange={(event) =>
-                updateDraft({
-                  restaurantPhone: event.target.value,
-                })
-              }
-            />
+            <input value={draftSettings.restaurantPhone} onChange={(e) => updateDraft({ restaurantPhone: e.target.value })} />
           </label>
 
           <label className="admin-settings-field admin-settings-full">
             <span>Address</span>
-            <textarea
-              value={draftSettings.restaurantAddress}
-              onChange={(event) =>
-                updateDraft({
-                  restaurantAddress: event.target.value,
-                })
-              }
-              rows={3}
-            />
+            <textarea rows={3} value={draftSettings.restaurantAddress} onChange={(e) => updateDraft({ restaurantAddress: e.target.value })} />
           </label>
+
+          <label className="admin-settings-field">
+            <span>Restaurant Opening Time</span>
+            <input type="time" value={draftSettings.restaurantOpeningTime} onChange={(e) => updateDraft({ restaurantOpeningTime: e.target.value })} />
+          </label>
+
+          <label className="admin-settings-field">
+            <span>Restaurant Closing Time</span>
+            <input type="time" value={draftSettings.restaurantClosingTime} onChange={(e) => updateDraft({ restaurantClosingTime: e.target.value })} />
+          </label>
+        </div>
+
+        {toggleField("Restaurant Open", draftSettings.restaurantOpen ? "The restaurant is marked open." : "The restaurant is marked closed.", draftSettings.restaurantOpen, (checked) => updateDraft({ restaurantOpen: checked }), "Restaurant open")}
+      </section>
+
+      <section className="admin-settings-card">
+        <div className="admin-settings-card-header">
+          <h2>Reservation Meal Timings</h2>
+          <p>These times are editable. Change them here, then select Save Changes.</p>
+        </div>
+
+        <div className="admin-settings-grid">
+          {timeField("lunchStartTime", "Lunch Start Time", "Initial default: 12:00 PM")}
+          {timeField("lunchEndTime", "Lunch End Time", "Initial default: 6:00 PM")}
+          {timeField("dinnerStartTime", "Dinner Start Time", "Initial default: 6:00 PM")}
+          {timeField("dinnerEndTime", "Dinner End Time", "Initial default: 10:00 PM")}
+
+          {numberField("reservationSlotIntervalMinutes", "Time Between Slots (minutes)", 5, 120, "Choose 5–120 minutes. Example: 12:00, 12:30, 1:00.")}
         </div>
       </section>
 
-      {/* Gaming settings */}
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Gaming</h2>
-          <p>
-            Control gaming session duration and the closing
-            countdown.
-          </p>
+          <p>Session duration and closing countdown.</p>
         </div>
-
         <div className="admin-settings-grid">
-          {numberField(
-            "gamingDurationMinutes",
-            "Gaming Duration (minutes)",
-            5,
-            1440,
-            "Default: 60 minutes per order.",
-          )}
-
-          {numberField(
-            "gamingClosingCountdownMinutes",
-            "Closing Countdown (minutes)",
-            0,
-            60,
-            "Default: 5 minutes before gaming ends.",
-          )}
+          {numberField("gamingDurationMinutes", "Gaming Duration (minutes)", 5, 1440, "Default: 60 minutes.")}
+          {numberField("gamingClosingCountdownMinutes", "Closing Countdown (minutes)", 0, 60, "Default: 5 minutes.")}
         </div>
       </section>
 
-      {/* Waiting lounge and queue settings */}
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Waiting Lounge & Queue</h2>
-          <p>
-            Configure estimated waiting times and projected
-            table usage.
-          </p>
+          <p>Configure queue waiting estimates.</p>
         </div>
-
         <div className="admin-settings-grid">
-          {numberField(
-            "queueWaitTimePerPositionMinutes",
-            "Wait Time Per Position (minutes)",
-            1,
-            120,
-            "Default: 10 minutes per queue position.",
-          )}
-
-          {numberField(
-            "queueProjectedUsageMinutes",
-            "Projected Table Usage (minutes)",
-            5,
-            1440,
-            "Used when estimating future table availability.",
-          )}
+          {numberField("queueWaitTimePerPositionMinutes", "Wait Time Per Position (minutes)", 1, 120, "Default: 10 minutes.")}
+          {numberField("queueProjectedUsageMinutes", "Projected Table Usage (minutes)", 5, 1440)}
         </div>
-
-        <div className="admin-settings-toggle">
-          <div>
-            <strong>Queue Notifications</strong>
-            <p>
-              Enable customer notifications related to the
-              Waiting Lounge queue.
-            </p>
-          </div>
-
-          <input
-            type="checkbox"
-            checked={draftSettings.queueNotificationsEnabled}
-            onChange={(event) =>
-              updateDraft({
-                queueNotificationsEnabled: event.target.checked,
-              })
-            }
-            aria-label="Enable queue notifications"
-          />
-        </div>
+        {toggleField("Queue Notifications", "Enable queue notifications.", draftSettings.queueNotificationsEnabled, (checked) => updateDraft({ queueNotificationsEnabled: checked }), "Enable queue notifications")}
       </section>
 
-      {/* Reservation settings */}
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Reservations</h2>
-          <p>
-            Configure reservation protection and payment
-            behaviour.
-          </p>
+          <p>Booking rules, duration and payment settings.</p>
         </div>
+
+        {toggleField("Accept New Reservations", draftSettings.reservationsEnabled ? "Customers can create new reservations." : "New reservations are disabled.", draftSettings.reservationsEnabled, (checked) => updateDraft({ reservationsEnabled: checked }), "Accept new reservations")}
 
         <div className="admin-settings-grid">
-          {numberField(
-            "reservationTurnoverBufferMinutes",
-            "Turnover Buffer (minutes)",
-            0,
-            120,
-            "Default: 10 minutes after a reservation ends.",
-          )}
-
-          {numberField(
-            "reservationAmount",
-            "Reservation Amount (₹)",
-            0,
-            undefined,
-            "Reservation amount configured by the admin.",
-          )}
-
-          {numberField(
-            "reservationPartialPaymentAmount",
-            "Partial Payment Amount (₹)",
-            0,
-            undefined,
-            "Cannot be greater than the reservation amount.",
-          )}
+          {numberField("reservationBookingWindowDays", "Booking Window (days)", 1, 365, "Default: 30 days ahead.")}
+          {numberField("defaultReservationDurationMinutes", "Reservation Duration (minutes)", 15, 480, "Default: 60 minutes.")}
+          {numberField("reservationTurnoverBufferMinutes", "Turnover Buffer (minutes)", 0, 120, "Default: 10 minutes.")}
+          {numberField("reservationAmount", "Reservation Amount (₹)", 0)}
+          {numberField("reservationPartialPaymentAmount", "Partial Payment Amount (₹)", 0)}
         </div>
 
-        <div className="admin-settings-toggle">
-          <div>
-            <strong>Require Reservation Payment</strong>
-            <p>
-              When disabled, customers can reserve without
-              paying an advance.
-            </p>
-          </div>
-
-          <input
-            type="checkbox"
-            checked={draftSettings.reservationPaymentRequired}
-            onChange={(event) =>
-              updateDraft({
-                reservationPaymentRequired: event.target.checked,
-              })
-            }
-            aria-label="Require reservation payment"
-          />
-        </div>
-
-        <div className="admin-settings-toggle">
-          <div>
-            <strong>Reservation Notifications</strong>
-            <p>
-              Enable customer notifications related to
-              reservations.
-            </p>
-          </div>
-
-          <input
-            type="checkbox"
-            checked={
-              draftSettings.reservationNotificationsEnabled
-            }
-            onChange={(event) =>
-              updateDraft({
-                reservationNotificationsEnabled:
-                  event.target.checked,
-              })
-            }
-            aria-label="Enable reservation notifications"
-          />
-        </div>
+        {toggleField("Require Reservation Payment", "Require payment according to the configured reservation workflow.", draftSettings.reservationPaymentRequired, (checked) => updateDraft({ reservationPaymentRequired: checked }), "Require reservation payment")}
+        {toggleField("Reservation Notifications", "Enable reservation notifications.", draftSettings.reservationNotificationsEnabled, (checked) => updateDraft({ reservationNotificationsEnabled: checked }), "Enable reservation notifications")}
       </section>
 
-      {/* Lucky Draw settings */}
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Lucky Draw</h2>
-          <p>
-            Control whether the Smart Cafe Lucky Draw feature
-            is available to customers.
-          </p>
+          <p>Control whether Lucky Draw is available to customers.</p>
         </div>
-
-        <div className="admin-settings-toggle">
-          <div>
-            <strong>Enable Lucky Draw</strong>
-            <p>
-              When enabled, customers can access the Lucky Draw
-              feature once the customer-facing page is
-              implemented. Save changes to apply this setting.
-            </p>
-          </div>
-
-          <input
-            type="checkbox"
-            checked={draftSettings.luckyDrawEnabled}
-            onChange={(event) =>
-              updateDraft({
-                luckyDrawEnabled: event.target.checked,
-              })
-            }
-            aria-label="Enable Lucky Draw"
-          />
-        </div>
+        {toggleField("Enable Lucky Draw", "Enable or disable Lucky Draw.", draftSettings.luckyDrawEnabled, (checked) => updateDraft({ luckyDrawEnabled: checked }), "Enable Lucky Draw")}
       </section>
 
-      {/* Bottom save action */}
-      <section
-        className="admin-settings-card"
-        style={{
-          position: "sticky",
-          bottom: "16px",
-          zIndex: 10,
-          boxShadow: "0 4px 20px rgba(0, 0, 0, 0.08)",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "16px",
-            flexWrap: "wrap",
-          }}
-        >
-          <div>
-            <h2 style={{ marginBottom: "6px" }}>
-              Save Settings
-            </h2>
-            <p style={{ margin: 0, color: "#6b7280" }}>
-              Review your changes and save them when ready.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleSave}
-            disabled={!hasChanges}
-            style={{
-              padding: "12px 24px",
-              borderRadius: "9px",
-              border: "none",
-              background: hasChanges ? "#2563eb" : "#9ca3af",
-              color: "#fff",
-              cursor: hasChanges ? "pointer" : "not-allowed",
-              fontWeight: 700,
-              fontSize: "15px",
-              minWidth: "150px",
-            }}
-          >
-            Save Changes
-          </button>
+      <footer className="admin-settings-footer">
+        <div>
+          <h2>Save Settings</h2>
+          <p>Changes apply after validation and saving.</p>
         </div>
-      </section>
+        <button className="admin-settings-button admin-settings-button-primary" type="button" onClick={handleSave} disabled={!hasChanges}>
+          Save Changes
+        </button>
+      </footer>
 
-      {/* Reset settings */}
-      <section className="admin-settings-card">
-        <div className="admin-settings-card-header">
+      <section className="admin-settings-card admin-settings-reset-card">
+        <div>
           <h2>Reset Settings</h2>
-          <p>
-            Restore all settings to the original Smart Cafe
-            defaults.
-          </p>
+          <p>Restore all settings to their original default values.</p>
         </div>
-
-        <button
-          type="button"
-          onClick={handleReset}
-          style={{
-            padding: "10px 16px",
-            borderRadius: "8px",
-            border: "1px solid #dc2626",
-            background: "#fff",
-            color: "#dc2626",
-            cursor: "pointer",
-            fontWeight: 600,
-          }}
-        >
+        <button className="admin-settings-button admin-settings-button-danger" type="button" onClick={handleReset}>
           Reset to Defaults
         </button>
       </section>
-    </div>
+    </main>
   );
 }

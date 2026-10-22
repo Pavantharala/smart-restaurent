@@ -1,6 +1,11 @@
 
+ // =========================================================
+ // SMART CAFE - SETTINGS CONTEXT
+ // =========================================================
+
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -10,17 +15,6 @@ import {
 
 import type { CafeSettings } from "../types/Settings";
 
-// =========================================================
-// SMART CAFE - SETTINGS CONTEXT
-// =========================================================
-//
-// Stores configurable business settings.
-//
-// Settings are saved in localStorage so they remain
-// available after the browser is refreshed.
-//
-// =========================================================
-
 const SETTINGS_STORAGE_KEY = "smart-cafe-settings";
 
 // =========================================================
@@ -28,33 +22,39 @@ const SETTINGS_STORAGE_KEY = "smart-cafe-settings";
 // =========================================================
 
 const DEFAULT_SETTINGS: CafeSettings = {
-  // Restaurant
   restaurantName: "Smart Cafe",
   restaurantPhone: "",
   restaurantAddress: "",
 
-  // Gaming
+  restaurantOpen: true,
+  restaurantOpeningTime: "09:00",
+  restaurantClosingTime: "22:00",
+  reservationsEnabled: true,
+
   gamingDurationMinutes: 60,
   gamingClosingCountdownMinutes: 5,
 
-  // Waiting Lounge / Queue
   queueWaitTimePerPositionMinutes: 10,
   queueProjectedUsageMinutes: 60,
 
-  // Reservations
-  reservationTurnoverBufferMinutes: 10,
+  // Admin-configurable meal periods
+  lunchStartTime: "12:00",
+  lunchEndTime: "18:00",
+  dinnerStartTime: "18:00",
+  dinnerEndTime: "22:00",
+  reservationSlotIntervalMinutes: 30,
 
-  // Reservation Payment
+  reservationTurnoverBufferMinutes: 10,
+  reservationBookingWindowDays: 30,
+  defaultReservationDurationMinutes: 60,
+
   reservationAmount: 200,
   reservationPartialPaymentAmount: 100,
   reservationPaymentRequired: false,
 
-  // Notifications
   queueNotificationsEnabled: true,
   reservationNotificationsEnabled: true,
 
-  // Lucky Draw
-  // Disabled until the admin enables it.
   luckyDrawEnabled: false,
 };
 
@@ -68,21 +68,58 @@ interface SettingsContextType {
   resetSettings: () => void;
 }
 
-// =========================================================
-// CREATE CONTEXT
-// =========================================================
-
-const SettingsContext = createContext<
-  SettingsContextType | undefined
->(undefined);
+const SettingsContext =
+  createContext<SettingsContextType | undefined>(undefined);
 
 // =========================================================
-// NORMALIZE SETTINGS
+// VALIDATION HELPERS
 // =========================================================
-//
-// Merges saved settings with defaults. This also supports
-// older localStorage data that has no Lucky Draw setting.
-//
+
+function normalizeTime(value: unknown, fallback: string): string {
+  if (typeof value !== "string") {
+    return fallback;
+  }
+
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) {
+    return fallback;
+  }
+
+  return value;
+}
+
+function safeNumber(
+  value: unknown,
+  fallback: number,
+  minimum: number,
+  maximum: number,
+): number {
+  const number = Number(value);
+
+  if (!Number.isFinite(number)) {
+    return fallback;
+  }
+
+  return Math.max(minimum, Math.min(maximum, number));
+}
+
+function safeInteger(
+  value: unknown,
+  fallback: number,
+  minimum: number,
+  maximum: number,
+): number {
+  const number = Number(value);
+
+  if (!Number.isInteger(number)) {
+    return fallback;
+  }
+
+  return Math.max(minimum, Math.min(maximum, number));
+}
+
+// =========================================================
+// NORMALIZE SAVED SETTINGS
+// Older saved settings receive the new defaults.
 // =========================================================
 
 function normalizeSettings(
@@ -93,10 +130,23 @@ function normalizeSettings(
     ...value,
   };
 
+  const reservationAmount = safeNumber(
+    merged.reservationAmount,
+    DEFAULT_SETTINGS.reservationAmount,
+    0,
+    10000000,
+  );
+
+  const partialPaymentAmount = safeNumber(
+    merged.reservationPartialPaymentAmount,
+    DEFAULT_SETTINGS.reservationPartialPaymentAmount,
+    0,
+    reservationAmount,
+  );
+
   return {
     ...merged,
 
-    // Restaurant
     restaurantName:
       typeof merged.restaurantName === "string"
         ? merged.restaurantName
@@ -112,72 +162,123 @@ function normalizeSettings(
         ? merged.restaurantAddress
         : DEFAULT_SETTINGS.restaurantAddress,
 
-    // Gaming
-    gamingDurationMinutes: Math.max(
+    restaurantOpen:
+      typeof merged.restaurantOpen === "boolean"
+        ? merged.restaurantOpen
+        : DEFAULT_SETTINGS.restaurantOpen,
+
+    restaurantOpeningTime: normalizeTime(
+      merged.restaurantOpeningTime,
+      DEFAULT_SETTINGS.restaurantOpeningTime,
+    ),
+
+    restaurantClosingTime: normalizeTime(
+      merged.restaurantClosingTime,
+      DEFAULT_SETTINGS.restaurantClosingTime,
+    ),
+
+    reservationsEnabled:
+      typeof merged.reservationsEnabled === "boolean"
+        ? merged.reservationsEnabled
+        : DEFAULT_SETTINGS.reservationsEnabled,
+
+    gamingDurationMinutes: safeNumber(
+      merged.gamingDurationMinutes,
+      DEFAULT_SETTINGS.gamingDurationMinutes,
       5,
-      Math.min(
-        1440,
-        Number(merged.gamingDurationMinutes) || 60,
-      ),
+      1440,
     ),
 
-    gamingClosingCountdownMinutes: Math.max(
+    gamingClosingCountdownMinutes: safeNumber(
+      merged.gamingClosingCountdownMinutes,
+      DEFAULT_SETTINGS.gamingClosingCountdownMinutes,
       0,
-      Math.min(
-        60,
-        Number(merged.gamingClosingCountdownMinutes) || 0,
-      ),
+      60,
     ),
 
-    // Queue
-    queueWaitTimePerPositionMinutes: Math.max(
+    queueWaitTimePerPositionMinutes: safeNumber(
+      merged.queueWaitTimePerPositionMinutes,
+      DEFAULT_SETTINGS.queueWaitTimePerPositionMinutes,
       1,
-      Math.min(
-        120,
-        Number(merged.queueWaitTimePerPositionMinutes) || 10,
-      ),
+      120,
     ),
 
-    queueProjectedUsageMinutes: Math.max(
+    queueProjectedUsageMinutes: safeNumber(
+      merged.queueProjectedUsageMinutes,
+      DEFAULT_SETTINGS.queueProjectedUsageMinutes,
       5,
-      Math.min(
-        1440,
-        Number(merged.queueProjectedUsageMinutes) || 60,
-      ),
+      1440,
     ),
 
-    // Reservations
-    reservationTurnoverBufferMinutes: Math.max(
+    // Meal timings
+    lunchStartTime: normalizeTime(
+      merged.lunchStartTime,
+      DEFAULT_SETTINGS.lunchStartTime,
+    ),
+
+    lunchEndTime: normalizeTime(
+      merged.lunchEndTime,
+      DEFAULT_SETTINGS.lunchEndTime,
+    ),
+
+    dinnerStartTime: normalizeTime(
+      merged.dinnerStartTime,
+      DEFAULT_SETTINGS.dinnerStartTime,
+    ),
+
+    dinnerEndTime: normalizeTime(
+      merged.dinnerEndTime,
+      DEFAULT_SETTINGS.dinnerEndTime,
+    ),
+
+    reservationSlotIntervalMinutes: safeInteger(
+      merged.reservationSlotIntervalMinutes,
+      DEFAULT_SETTINGS.reservationSlotIntervalMinutes,
+      5,
+      120,
+    ),
+
+    // Reservation rules
+    reservationTurnoverBufferMinutes: safeNumber(
+      merged.reservationTurnoverBufferMinutes,
+      DEFAULT_SETTINGS.reservationTurnoverBufferMinutes,
       0,
-      Math.min(
-        120,
-        Number(merged.reservationTurnoverBufferMinutes) || 0,
-      ),
+      120,
+    ),
+
+    reservationBookingWindowDays: safeInteger(
+      merged.reservationBookingWindowDays,
+      DEFAULT_SETTINGS.reservationBookingWindowDays,
+      1,
+      365,
+    ),
+
+    defaultReservationDurationMinutes: safeInteger(
+      merged.defaultReservationDurationMinutes,
+      DEFAULT_SETTINGS.defaultReservationDurationMinutes,
+      15,
+      480,
     ),
 
     // Reservation payment
-    reservationAmount: Math.max(
-      0,
-      Number(merged.reservationAmount) || 0,
+    reservationAmount,
+    reservationPartialPaymentAmount: Math.min(
+      reservationAmount,
+      partialPaymentAmount,
     ),
 
-    reservationPartialPaymentAmount: Math.max(
-      0,
-      Math.min(
-        Number(merged.reservationAmount) || 0,
-        Number(merged.reservationPartialPaymentAmount) || 0,
-      ),
+    reservationPaymentRequired: Boolean(
+      merged.reservationPaymentRequired,
     ),
-
-    reservationPaymentRequired:
-      Boolean(merged.reservationPaymentRequired),
 
     // Notifications
-    queueNotificationsEnabled:
-      Boolean(merged.queueNotificationsEnabled),
+    queueNotificationsEnabled: Boolean(
+      merged.queueNotificationsEnabled,
+    ),
 
-    reservationNotificationsEnabled:
-      Boolean(merged.reservationNotificationsEnabled),
+    reservationNotificationsEnabled: Boolean(
+      merged.reservationNotificationsEnabled,
+    ),
 
     // Lucky Draw
     luckyDrawEnabled:
@@ -185,6 +286,50 @@ function normalizeSettings(
         ? merged.luckyDrawEnabled
         : DEFAULT_SETTINGS.luckyDrawEnabled,
   };
+}
+
+// =========================================================
+// LOAD SETTINGS FROM LOCAL STORAGE
+// =========================================================
+
+function loadSettings(): CafeSettings {
+  try {
+    const stored = localStorage.getItem(SETTINGS_STORAGE_KEY);
+
+    if (!stored) {
+      return { ...DEFAULT_SETTINGS };
+    }
+
+    const parsed: unknown = JSON.parse(stored);
+
+    if (
+      typeof parsed !== "object" ||
+      parsed === null ||
+      Array.isArray(parsed)
+    ) {
+      return { ...DEFAULT_SETTINGS };
+    }
+
+    return normalizeSettings(parsed as Partial<CafeSettings>);
+  } catch (error) {
+    console.error("Failed to load Smart Cafe settings:", error);
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+// =========================================================
+// SAVE SETTINGS TO LOCAL STORAGE
+// =========================================================
+
+function persistSettings(settings: CafeSettings): void {
+  try {
+    localStorage.setItem(
+      SETTINGS_STORAGE_KEY,
+      JSON.stringify(settings),
+    );
+  } catch (error) {
+    console.error("Failed to save Smart Cafe settings:", error);
+  }
 }
 
 // =========================================================
@@ -196,71 +341,40 @@ export function SettingsProvider({
 }: {
   children: ReactNode;
 }) {
-  // Load and validate saved settings.
-  const [settings, setSettings] = useState<CafeSettings>(() => {
-    try {
-      const stored = localStorage.getItem(
-        SETTINGS_STORAGE_KEY,
-      );
+  const [settings, setSettings] = useState<CafeSettings>(
+    loadSettings,
+  );
 
-      if (!stored) {
-        return DEFAULT_SETTINGS;
-      }
-
-      const parsed: unknown = JSON.parse(stored);
-
-      if (
-        typeof parsed !== "object" ||
-        parsed === null ||
-        Array.isArray(parsed)
-      ) {
-        return DEFAULT_SETTINGS;
-      }
-
-      return normalizeSettings(
-        parsed as Partial<CafeSettings>,
-      );
-    } catch (error) {
-      console.error(
-        "Failed to load Smart Cafe settings:",
-        error,
-      );
-
-      return DEFAULT_SETTINGS;
-    }
-  });
-
-  // Save settings whenever they change.
+  // Keep local storage synchronized with React state.
+  // This is also a safeguard for updates made elsewhere.
   useEffect(() => {
-    try {
-      localStorage.setItem(
-        SETTINGS_STORAGE_KEY,
-        JSON.stringify(settings),
-      );
-    } catch (error) {
-      console.error(
-        "Failed to save Smart Cafe settings:",
-        error,
-      );
-    }
+    persistSettings(settings);
   }, [settings]);
 
-  // Update selected settings while preserving the rest.
-  const updateSettings = (
-    updates: Partial<CafeSettings>,
-  ) => {
-    setSettings((currentSettings) =>
-      normalizeSettings({
-        ...currentSettings,
+  // Update settings and persist them immediately.
+  const updateSettings = useCallback(
+    (updates: Partial<CafeSettings>) => {
+      const nextSettings = normalizeSettings({
+        ...settings,
         ...updates,
-      }),
-    );
-  };
+      });
 
-  // Restore all settings to their defaults.
-  const resetSettings = () => {
-    setSettings({ ...DEFAULT_SETTINGS });
-  };
+      // Save before the user can refresh the page.
+      persistSettings(nextSettings);
+
+      // Update the UI and all components using this context.
+      setSettings(nextSettings);
+    },
+    [settings],
+  );
+
+  // Reset settings both in the UI and in local storage.
+  const resetSettings = useCallback(() => {
+    const defaultSettings = { ...DEFAULT_SETTINGS };
+
+    persistSettings(defaultSettings);
+    setSettings(defaultSettings);
+  }, []);
 
   const value = useMemo(
     () => ({
@@ -268,7 +382,7 @@ export function SettingsProvider({
       updateSettings,
       resetSettings,
     }),
-    [settings],
+    [settings, updateSettings, resetSettings],
   );
 
   return (

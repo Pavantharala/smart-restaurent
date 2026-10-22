@@ -184,4 +184,8 @@ export interface CafeTable {
 
   // Optional gaming station.
   gamingStationId?: string;
+
+   // Controls whether the table accepts new bookings/orders.
+  // Existing saved tables default to enabled until normalized.
+  isEnabled?: boolean;
 }

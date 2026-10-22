@@ -7,6 +7,35 @@ import { useQueue } from "../../context/QueueContext";
 
 import "./StaffReservationsPage.css";
 
+type ReservationFilter =
+  | "today"
+  | "upcoming"
+  | "active"
+  | "waiting"
+  | "checked-in"
+  | "history";
+
+function getLocalDateKey(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
+const ACTIVE_STATUSES = [
+  "pending",
+  "confirmed",
+  "waiting",
+  "checked-in",
+];
+
+const HISTORY_STATUSES = [
+  "cancelled",
+  "completed",
+  "no-show",
+];
+
 export default function StaffReservationsPage() {
   const {
     reservations,
@@ -16,12 +45,18 @@ export default function StaffReservationsPage() {
     cancelReservation,
   } = useReservation();
 
-  const { tables, updateTableStatus } = useTable();
-  const { addToQueue } = useQueue();
+  const { tables } = useTable();
 
-  const [filter, setFilter] = useState<
-    "all" | "active" | "waiting" | "checked-in" | "no-show"
-  >("all");
+  const {
+    queue,
+    addToQueue,
+    cancelQueueEntry,
+  } = useQueue();
+
+  const [filter, setFilter] =
+    useState<ReservationFilter>("today");
+
+  const today = getLocalDateKey(new Date());
 
   // Sort reservations by date and start time.
   const sortedReservations = useMemo(() => {
@@ -33,53 +68,116 @@ export default function StaffReservationsPage() {
     });
   }, [reservations]);
 
-  // Filter reservations by their current status.
+  // Keep operational reservations separate from history.
   const filteredReservations = useMemo(() => {
-    if (filter === "all") {
-      return sortedReservations;
+    switch (filter) {
+      case "today":
+        return sortedReservations.filter(
+          (reservation) =>
+            reservation.slot.date === today &&
+            ACTIVE_STATUSES.includes(reservation.status),
+        );
+
+      case "upcoming":
+        return sortedReservations.filter(
+          (reservation) =>
+            reservation.slot.date > today &&
+            ["pending", "confirmed"].includes(
+              reservation.status,
+            ),
+        );
+
+      case "active":
+        return sortedReservations.filter(
+          (reservation) =>
+            ACTIVE_STATUSES.includes(reservation.status),
+        );
+
+      case "waiting":
+        return sortedReservations.filter(
+          (reservation) =>
+            reservation.status === "waiting",
+        );
+
+      case "checked-in":
+        return sortedReservations.filter(
+          (reservation) =>
+            reservation.status === "checked-in",
+        );
+
+      case "history":
+        return sortedReservations
+          .filter(
+            (reservation) =>
+              HISTORY_STATUSES.includes(reservation.status) ||
+              reservation.slot.date < today,
+          )
+          .reverse();
+
+      default:
+        return sortedReservations;
     }
+  }, [sortedReservations, filter, today]);
 
-    if (filter === "active") {
-      return sortedReservations.filter(
-        (reservation) =>
-          reservation.status === "pending" ||
-          reservation.status === "confirmed",
-      );
-    }
-
-    return sortedReservations.filter(
-      (reservation) => reservation.status === filter,
-    );
-  }, [sortedReservations, filter]);
-
-  // Summary statistics.
+  // Summary cards provide a quick operational overview.
   const summary = useMemo(() => {
+    const todaysReservations = reservations.filter(
+      (reservation) =>
+        reservation.slot.date === today &&
+        ACTIVE_STATUSES.includes(reservation.status),
+    );
+
     return {
-      total: reservations.length,
+      today: todaysReservations.length,
 
       active: reservations.filter(
         (reservation) =>
-          reservation.status === "pending" ||
-          reservation.status === "confirmed",
+          ["pending", "confirmed"].includes(
+            reservation.status,
+          ),
       ).length,
 
       waiting: reservations.filter(
-        (reservation) => reservation.status === "waiting",
+        (reservation) =>
+          reservation.status === "waiting",
       ).length,
 
       checkedIn: reservations.filter(
-        (reservation) => reservation.status === "checked-in",
+        (reservation) =>
+          reservation.status === "checked-in",
       ).length,
 
-      noShow: reservations.filter(
-        (reservation) => reservation.status === "no-show",
+      history: reservations.filter(
+        (reservation) =>
+          HISTORY_STATUSES.includes(reservation.status) ||
+          reservation.slot.date < today,
       ).length,
     };
-  }, [reservations]);
+  }, [reservations, today]);
 
-  // Find the physical table assigned to a reservation.
-  const getReservationTable = (tableId: string) => {
-    return tables.find((table) => table.id === tableId);
+  const getReservationTable = (tableId: string) =>
+    tables.find((table) => table.id === tableId);
+
+  // Find a queue entry linked to a reservation that is still active.
+  const getActiveQueueEntry = (reservationId: string) =>
+    queue.find(
+      (entry) =>
+        entry.reservationId === reservationId &&
+        ["waiting", "table-ready"].includes(entry.status),
+    );
+
+  // Do not change reservation status if its active queue entry
+  // cannot be cancelled.
+  const cancelLinkedQueueEntry = (
+    reservationId: string,
+  ): boolean => {
+    const entry = getActiveQueueEntry(reservationId);
+
+    if (!entry) {
+      return true;
+    }
+
+    return cancelQueueEntry(entry.id);
   };
 
   // ----------------------------------------------------------
@@ -92,6 +190,24 @@ export default function StaffReservationsPage() {
     );
 
     if (!reservation) {
+      window.alert("Reservation could not be found.");
+      return;
+    }
+
+    // Queue Management owns seating for waiting customers.
+    if (reservation.status === "waiting") {
+      window.alert(
+        "This customer is in the Waiting Lounge. Confirm seating from Queue Management.",
+      );
+      return;
+    }
+
+    if (
+      !["pending", "confirmed"].includes(reservation.status)
+    ) {
+      window.alert(
+        "Only pending or confirmed reservations can be checked in here.",
+      );
       return;
     }
 
@@ -103,22 +219,28 @@ export default function StaffReservationsPage() {
     }
 
     if (
-      table.status === "occupied" ||
-      table.status === "cleaning"
+      table.status !== "available" &&
+      table.status !== "reserved"
     ) {
       window.alert(
-        `Table ${table.number} is not ready yet.\n\nSend the customer to Waiting Lounge instead.`,
+        `Table ${table.number} is not ready. Send the customer to the Waiting Lounge.`,
       );
-
       return;
     }
 
-    updateTableStatus(table.id, "occupied");
-    checkInReservation(reservation.id);
+    // Update reservation status only. The table/order lifecycle
+    // remains responsible for physical table occupancy.
+    const success = checkInReservation(reservation.id);
+
+    if (!success) {
+      window.alert(
+        "Check-in failed. The reservation may have changed. Refresh and try again.",
+      );
+    }
   };
 
   // ----------------------------------------------------------
-  // SEND RESERVATION TO WAITING LOUNGE
+  // SEND TO WAITING LOUNGE
   // ----------------------------------------------------------
 
   const handleSendToWaiting = (reservationId: string) => {
@@ -127,11 +249,34 @@ export default function StaffReservationsPage() {
     );
 
     if (!reservation) {
+      window.alert("Reservation could not be found.");
       return;
     }
 
+    if (
+      !["pending", "confirmed"].includes(reservation.status)
+    ) {
+      window.alert(
+        "Only pending or confirmed reservations can be sent to the Waiting Lounge.",
+      );
+      return;
+    }
+
+    // Prevent duplicate active queue entries.
+    if (getActiveQueueEntry(reservation.id)) {
+      window.alert(
+        "This reservation already has an active Waiting Lounge entry.",
+      );
+      return;
+    }
+
+    let createdQueueEntry:
+      | ReturnType<typeof addToQueue>
+      | undefined;
+
     try {
-      addToQueue({
+      // Create the queue entry first.
+      createdQueueEntry = addToQueue({
         customerId: reservation.id,
         orderId: reservation.orderId,
         reservationId: reservation.id,
@@ -139,7 +284,37 @@ export default function StaffReservationsPage() {
         notifyWhenReady: true,
       });
 
-      sendReservationToWaiting(reservation.id);
+      // The context now returns false if this transition is invalid.
+      const reservationUpdated = sendReservationToWaiting(
+        reservation.id,
+      );
+
+      if (!reservationUpdated) {
+        // Roll back the queue entry to avoid a queue/reservation mismatch.
+        const rollbackSucceeded = cancelQueueEntry(
+          createdQueueEntry.id,
+        );
+
+        if (!rollbackSucceeded) {
+          console.error(
+            "Reservation transition failed and queue rollback was unsuccessful.",
+            {
+              reservationId: reservation.id,
+              queueEntryId: createdQueueEntry.id,
+            },
+          );
+
+          window.alert(
+            "The reservation could not be updated, and its queue entry could not be cancelled. Open Queue Management and verify this entry before retrying.",
+          );
+          return;
+        }
+
+        window.alert(
+          "The reservation status changed before it could be moved to the Waiting Lounge. The new queue entry was cancelled. Refresh and try again.",
+        );
+        return;
+      }
 
       window.alert(
         `Reservation ${reservation.id} has been moved to the Waiting Lounge.`,
@@ -150,8 +325,22 @@ export default function StaffReservationsPage() {
         error,
       );
 
+      // If a queue entry was already created, attempt to cancel it.
+      if (createdQueueEntry) {
+        const rollbackSucceeded = cancelQueueEntry(
+          createdQueueEntry.id,
+        );
+
+        if (!rollbackSucceeded) {
+          window.alert(
+            "The operation failed and the queue entry could not be cancelled. Open Queue Management and verify the entry before retrying.",
+          );
+          return;
+        }
+      }
+
       window.alert(
-        "Could not move the reservation to Waiting Lounge.",
+        "Could not move the reservation to the Waiting Lounge. Check the reservation and queue before retrying.",
       );
     }
   };
@@ -166,6 +355,16 @@ export default function StaffReservationsPage() {
     );
 
     if (!reservation) {
+      window.alert("Reservation could not be found.");
+      return;
+    }
+
+    if (
+      !["pending", "confirmed"].includes(reservation.status)
+    ) {
+      window.alert(
+        "Only pending or confirmed reservations can be marked as no-show here.",
+      );
       return;
     }
 
@@ -175,10 +374,17 @@ export default function StaffReservationsPage() {
       `Mark reservation ${reservation.id} as NO-SHOW?\n\n` +
         `Customer: ${reservation.customerName}\n` +
         `Table: ${table?.number ?? "-"}\n\n` +
-        "This should only be used when the customer has not arrived.",
+        "Only do this when the customer has not arrived.",
     );
 
     if (!confirmed) {
+      return;
+    }
+
+    if (!cancelLinkedQueueEntry(reservation.id)) {
+      window.alert(
+        "The queue entry could not be cancelled. The reservation was not changed.",
+      );
       return;
     }
 
@@ -190,6 +396,26 @@ export default function StaffReservationsPage() {
   // ----------------------------------------------------------
 
   const handleCancel = (reservationId: string) => {
+    const reservation = reservations.find(
+      (item) => item.id === reservationId,
+    );
+
+    if (!reservation) {
+      window.alert("Reservation could not be found.");
+      return;
+    }
+
+    if (
+      !["pending", "confirmed", "waiting"].includes(
+        reservation.status,
+      )
+    ) {
+      window.alert(
+        "This reservation can no longer be cancelled from this page.",
+      );
+      return;
+    }
+
     const confirmed = window.confirm(
       "Are you sure you want to cancel this reservation?",
     );
@@ -198,7 +424,14 @@ export default function StaffReservationsPage() {
       return;
     }
 
-    cancelReservation(reservationId);
+    if (!cancelLinkedQueueEntry(reservation.id)) {
+      window.alert(
+        "The queue entry could not be cancelled. The reservation was not changed.",
+      );
+      return;
+    }
+
+    cancelReservation(reservation.id);
   };
 
   // ----------------------------------------------------------
@@ -209,16 +442,12 @@ export default function StaffReservationsPage() {
     switch (status) {
       case "not-paid":
         return "Not Paid";
-
       case "partially-paid":
         return "Partially Paid";
-
       case "fully-paid":
         return "Fully Paid";
-
       case "refunded":
         return "Refunded";
-
       default:
         return status;
     }
@@ -231,38 +460,42 @@ export default function StaffReservationsPage() {
   return (
     <section className="staff-reservations-page">
       <header className="reservations-header">
-        <p className="reservations-eyebrow">STAFF OPERATIONS</p>
+        <p className="reservations-eyebrow">
+          STAFF OPERATIONS
+        </p>
 
         <h1>Reservation Management</h1>
 
         <p className="reservations-subtitle">
-          Manage arrivals, late customers, waiting customers and no-shows.
+          Today's arrivals, upcoming bookings and customer waiting status.
         </p>
       </header>
 
-      {/* SUMMARY CARDS */}
-
       <div className="reservations-summary">
-        <SummaryCard label="Total" value={summary.total} />
-        <SummaryCard label="Active" value={summary.active} />
+        <SummaryCard label="Today's Active" value={summary.today} />
+        <SummaryCard label="Pending / Confirmed" value={summary.active} />
         <SummaryCard label="Waiting" value={summary.waiting} />
         <SummaryCard label="Checked In" value={summary.checkedIn} />
-        <SummaryCard label="No-show" value={summary.noShow} />
+        <SummaryCard label="History" value={summary.history} />
       </div>
-
-      {/* FILTERS */}
 
       <div className="reservations-filters">
         <FilterButton
-          active={filter === "all"}
-          onClick={() => setFilter("all")}
-          label="All"
+          active={filter === "today"}
+          onClick={() => setFilter("today")}
+          label="Today"
+        />
+
+        <FilterButton
+          active={filter === "upcoming"}
+          onClick={() => setFilter("upcoming")}
+          label="Upcoming"
         />
 
         <FilterButton
           active={filter === "active"}
           onClick={() => setFilter("active")}
-          label="Active"
+          label="All Active"
         />
 
         <FilterButton
@@ -278,21 +511,16 @@ export default function StaffReservationsPage() {
         />
 
         <FilterButton
-          active={filter === "no-show"}
-          onClick={() => setFilter("no-show")}
-          label="No-show"
+          active={filter === "history"}
+          onClick={() => setFilter("history")}
+          label="History"
         />
       </div>
-
-      {/* RESERVATION LIST */}
 
       {filteredReservations.length === 0 ? (
         <div className="reservations-empty">
           <h3>No reservations found</h3>
-
-          <p>
-            There are no reservations matching this filter.
-          </p>
+          <p>There are no reservations in this view.</p>
         </div>
       ) : (
         <div className="reservations-list">
@@ -306,23 +534,29 @@ export default function StaffReservationsPage() {
               (table?.status === "available" ||
                 table?.status === "reserved");
 
+            const isOperational = ACTIVE_STATUSES.includes(
+              reservation.status,
+            );
+
             const canCheckIn =
-              reservation.status === "pending" ||
-              reservation.status === "confirmed" ||
-              reservation.status === "waiting";
+              ["pending", "confirmed"].includes(
+                reservation.status,
+              );
 
             const canSendToWaiting =
-              reservation.status === "pending" ||
-              reservation.status === "confirmed";
+              ["pending", "confirmed"].includes(
+                reservation.status,
+              );
 
             const canMarkNoShow =
-              reservation.status === "pending" ||
-              reservation.status === "confirmed";
+              ["pending", "confirmed"].includes(
+                reservation.status,
+              );
 
             const canCancel =
-              reservation.status === "pending" ||
-              reservation.status === "confirmed" ||
-              reservation.status === "waiting";
+              ["pending", "confirmed", "waiting"].includes(
+                reservation.status,
+              );
 
             const remainingAmount = Math.max(
               reservation.payment.amountDue -
@@ -335,12 +569,9 @@ export default function StaffReservationsPage() {
                 className="reservation-card"
                 key={reservation.id}
               >
-                {/* CARD HEADER */}
-
                 <div className="reservation-card-header">
                   <div className="reservation-customer">
                     <h2>{reservation.customerName}</h2>
-
                     <p>
                       Reservation ID: {reservation.id}
                     </p>
@@ -348,8 +579,6 @@ export default function StaffReservationsPage() {
 
                   <StatusBadge status={reservation.status} />
                 </div>
-
-                {/* RESERVATION DETAILS */}
 
                 <div className="reservation-details">
                   <InfoItem
@@ -416,90 +645,78 @@ export default function StaffReservationsPage() {
                   )}
                 </div>
 
-                {/* TABLE NOT READY NOTICE */}
-
-                {canCheckIn &&
-                  !tableReady &&
-                  table &&
-                  (table.status === "occupied" ||
-                    table.status === "cleaning") && (
-                    <div className="reservation-notice reservation-notice-warning">
-                      <strong>Table not ready</strong>
-
-                      <p>
-                        Table {table.number} is currently{" "}
-                        {table.status}. The customer can wait in
-                        the Waiting Lounge.
-                      </p>
-                    </div>
-                  )}
-
-                {/* WAITING LOUNGE NOTICE */}
-
-                {reservation.status === "waiting" && (
-                  <div className="reservation-notice reservation-notice-info">
-                    <strong>Waiting Lounge</strong>
-
+                {isOperational && !tableReady && table && (
+                  <div className="reservation-notice reservation-notice-warning">
+                    <strong>Table not ready</strong>
                     <p>
-                      This reservation is connected to the
-                      Waiting Lounge queue. Staff can assign an
-                      available table from the Queue Management
-                      page.
+                      Table {table.number} is currently{" "}
+                      {table.status}. The customer can wait in
+                      the Waiting Lounge.
                     </p>
                   </div>
                 )}
 
-                {/* ACTION BUTTONS */}
+                {reservation.status === "waiting" && (
+                  <div className="reservation-notice reservation-notice-info">
+                    <strong>Waiting Lounge</strong>
+                    <p>
+                      Manage table assignment and seating from
+                      the Queue Management page.
+                    </p>
+                  </div>
+                )}
 
-                <div className="reservation-actions">
-                  {canCheckIn && tableReady && (
-                    <button
-                      type="button"
-                      className="reservation-button reservation-button-primary"
-                      onClick={() =>
-                        handleCheckIn(reservation.id)
-                      }
-                    >
-                      Check In
-                    </button>
-                  )}
+                {isOperational && (
+                  <div className="reservation-actions">
+                    {canCheckIn && tableReady && (
+                      <button
+                        type="button"
+                        className="reservation-button reservation-button-primary"
+                        onClick={() =>
+                          handleCheckIn(reservation.id)
+                        }
+                      >
+                        Check In
+                      </button>
+                    )}
 
-                  {canSendToWaiting && !tableReady && (
-                    <button
-                      type="button"
-                      className="reservation-button reservation-button-waiting"
-                      onClick={() =>
-                        handleSendToWaiting(reservation.id)
-                      }
-                    >
-                      Send to Waiting
-                    </button>
-                  )}
+                    {canSendToWaiting && !tableReady && (
+                      <button
+                        type="button"
+                        className="reservation-button reservation-button-waiting"
+                        onClick={() =>
+                          handleSendToWaiting(reservation.id)
+                        }
+                      >
+                        Send to Waiting
+                      </button>
+                    )}
 
-                  {canMarkNoShow && (
-                    <button
-                      type="button"
-                      className="reservation-button reservation-button-danger"
-                      onClick={() =>
-                        handleNoShow(reservation.id)
-                      }
-                    >
-                      Mark No-show
-                    </button>
-                  )}
+                    {canMarkNoShow && (
+                      <button
+                        type="button"
+                        className="reservation-button reservation-button-danger"
+                        onClick={() =>
+                          handleNoShow(reservation.id)
+                        }
+                      >
+                        Mark No-show
+                      </button>
+                    )}
 
-                  {canCancel && (
-                    <button
-                      type="button"
-                      className="reservation-button reservation-button-outline"
-                      onClick={() =>
-                        handleCancel(reservation.id)
-                      }
-                    >
-                      Cancel Reservation
-                    </button>
-                  )}
-                </div>
+                    {canCancel && (
+                      <button
+                        type="button"
+                        className="reservation-button reservation-button-outline"
+                        onClick={() =>
+                          handleCancel(reservation.id)
+                        }
+                      >
+                        Cancel Reservation
+                      </button>
+                    )}
+                  </div>
+                )}
               </article>
             );
           })}
@@ -508,10 +725,6 @@ export default function StaffReservationsPage() {
     </section>
   );
 }
-
-// ============================================================
-// SUMMARY CARD
-// ============================================================
 
 function SummaryCard({
   label,
@@ -525,17 +738,12 @@ function SummaryCard({
       <div className="reservation-summary-label">
         {label}
       </div>
-
       <strong className="reservation-summary-value">
         {value}
       </strong>
     </div>
   );
 }
-
-// ============================================================
-// FILTER BUTTON
-// ============================================================
 
 function FilterButton({
   label,
@@ -560,10 +768,6 @@ function FilterButton({
   );
 }
 
-// ============================================================
-// INFO ITEM
-// ============================================================
-
 function InfoItem({
   label,
   value,
@@ -576,17 +780,12 @@ function InfoItem({
       <div className="reservation-info-label">
         {label}
       </div>
-
       <strong className="reservation-info-value">
         {value}
       </strong>
     </div>
   );
 }
-
-// ============================================================
-// STATUS BADGE
-// ============================================================
 
 function StatusBadge({
   status,
@@ -597,29 +796,21 @@ function StatusBadge({
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-");
 
-  let label = status;
-
-  if (status === "no-show") {
-    label = "No-show";
-  } else if (status === "checked-in") {
-    label = "Checked In";
-  } else if (status === "pending") {
-    label = "Pending";
-  } else if (status === "confirmed") {
-    label = "Confirmed";
-  } else if (status === "waiting") {
-    label = "Waiting";
-  } else if (status === "cancelled") {
-    label = "Cancelled";
-  } else if (status === "completed") {
-    label = "Completed";
-  }
+  const labels: Record<string, string> = {
+    "no-show": "No-show",
+    "checked-in": "Checked In",
+    pending: "Pending",
+    confirmed: "Confirmed",
+    waiting: "Waiting",
+    cancelled: "Cancelled",
+    completed: "Completed",
+  };
 
   return (
     <span
       className={`reservation-status-badge reservation-status-${statusClass}`}
     >
-      {label}
+      {labels[status] ?? status}
     </span>
   );
 }

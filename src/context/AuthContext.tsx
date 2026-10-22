@@ -1,201 +1,117 @@
+// SMART CAFE - LOCAL DEVELOPMENT AUTHENTICATION
+// Firebase authentication is paused temporarily.
+// This is NOT production authentication.
 
 import {
   createContext,
   useContext,
-  useEffect,
   useState,
   type ReactNode,
 } from "react";
 
-import {
-  onAuthStateChanged,
-  signOut,
-  type User,
-} from "firebase/auth";
-
-import {
-  doc,
-  getDoc,
-} from "firebase/firestore";
-
-import { auth, db } from "../firebase";
-
-// Only recognized application roles are accepted.
 export type UserRole = "admin" | "staff" | null;
 
+interface LocalUser {
+  email: string;
+  role: "admin" | "staff";
+}
+
 interface AuthContextType {
-  user: User | null;
+  user: LocalUser | null;
   role: UserRole;
   active: boolean;
   loading: boolean;
+  loginLocal: (role: "admin" | "staff") => void;
   logout: () => Promise<void>;
 }
 
 const AuthContext =
   createContext<AuthContextType | undefined>(undefined);
 
-interface AuthProviderProps {
-  children: ReactNode;
+const STORAGE_KEY = "smart-cafe-local-dev-user";
+
+// Read a previously selected local development account.
+function readLocalUser(): LocalUser | null {
+  if (!import.meta.env.DEV) return null;
+
+  try {
+    const saved = sessionStorage.getItem(STORAGE_KEY);
+    if (!saved) return null;
+
+    const parsed: unknown = JSON.parse(saved);
+
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      "email" in parsed &&
+      "role" in parsed &&
+      typeof parsed.email === "string" &&
+      (parsed.role === "admin" || parsed.role === "staff")
+    ) {
+      return {
+        email: parsed.email,
+        role: parsed.role,
+      };
+    }
+  } catch {
+    // Continue without a saved local account.
+  }
+
+  return null;
 }
 
 export function AuthProvider({
   children,
-}: AuthProviderProps) {
-  const [user, setUser] = useState<User | null>(null);
-  const [role, setRole] = useState<UserRole>(null);
-  const [active, setActive] = useState(false);
-  const [loading, setLoading] = useState(true);
+}: {
+  children: ReactNode;
+}) {
+  const [user, setUser] = useState<LocalUser | null>(
+    readLocalUser,
+  );
 
-  useEffect(() => {
-    let isMounted = true;
+  const [role, setRole] = useState<UserRole>(
+    user?.role ?? null,
+  );
 
-    const unsubscribe = onAuthStateChanged(
-      auth,
-      async (currentUser) => {
-        if (!isMounted) return;
+  const [active, setActive] = useState(Boolean(user));
+  const loading = false;
 
-        // Reset permissions while checking the current account.
-        setUser(currentUser);
-        setRole(null);
-        setActive(false);
-        setLoading(true);
+  function loginLocal(nextRole: "admin" | "staff") {
+    // Never enable this bypass outside Vite development mode.
+    if (!import.meta.env.DEV) return;
 
-        console.info(
-          "[Smart Cafe Auth] State:",
-          currentUser ? "SIGNED IN" : "SIGNED OUT",
-        );
-
-        try {
-          if (!currentUser) {
-            console.info(
-              "[Smart Cafe Auth] No signed-in user.",
-            );
-            return;
-          }
-
-          console.info(
-            "[Smart Cafe Auth] Email:",
-            currentUser.email ?? "No email",
-          );
-
-          console.info(
-            "[Smart Cafe Auth] Authentication UID:",
-            currentUser.uid,
-          );
-
-          // This exact path must match the Firestore document ID.
-          const userRef = doc(
-            db,
-            "users",
-            currentUser.uid,
-          );
-
-          console.info(
-            "[Smart Cafe Auth] Lookup path:",
-            userRef.path,
-          );
-
-          console.info(
-            "[Smart Cafe Auth] Firebase project:",
-            db.app.options.projectId,
-          );
-
-          const userSnapshot = await getDoc(userRef);
-
-          console.log("[Smart Cafe Auth] Document path:", userRef.path);
-console.log("[Smart Cafe Auth] Exists:", userSnapshot.exists());
-
-          if (!isMounted) return;
-
-          console.info(
-            "[Smart Cafe Auth] Role document exists:",
-            userSnapshot.exists(),
-          );
-
-          console.info(
-            "[Smart Cafe Auth] Snapshot ID:",
-            userSnapshot.id,
-          );
-
-          if (!userSnapshot.exists()) {
-            console.warn(
-              "[Smart Cafe Auth] Document not found at:",
-              userRef.path,
-            );
-            return;
-          }
-
-          const userData = userSnapshot.data();
-
-          console.info(
-            "[Smart Cafe Auth] Role:",
-            userData.role,
-          );
-
-          console.info(
-            "[Smart Cafe Auth] Active:",
-            userData.active,
-          );
-
-          // Require an explicitly recognized role and Boolean true.
-          if (
-            userData.active === true &&
-            (
-              userData.role === "admin" ||
-              userData.role === "staff"
-            )
-          ) {
-            setRole(userData.role);
-            setActive(true);
-
-            console.info(
-              "[Smart Cafe Auth] Role verification succeeded.",
-            );
-          } else {
-            console.warn(
-              "[Smart Cafe Auth] Account role or active field is invalid.",
-            );
-          }
-        } catch (error) {
-          // Fail closed if Firestore or authentication checks fail.
-          console.error(
-            "[Smart Cafe Auth] Role verification failed:",
-            error,
-          );
-
-          if (isMounted) {
-            setRole(null);
-            setActive(false);
-          }
-        } finally {
-          if (isMounted) {
-            setLoading(false);
-          }
-        }
-      },
-      (error) => {
-        console.error(
-          "[Smart Cafe Auth] Authentication listener failed:",
-          error,
-        );
-
-        if (isMounted) {
-          setUser(null);
-          setRole(null);
-          setActive(false);
-          setLoading(false);
-        }
-      },
-    );
-
-    return () => {
-      isMounted = false;
-      unsubscribe();
+    const localUser: LocalUser = {
+      email:
+        nextRole === "admin"
+          ? "local-admin@smartcafe.test"
+          : "local-staff@smartcafe.test",
+      role: nextRole,
     };
-  }, []);
+
+    setUser(localUser);
+    setRole(nextRole);
+    setActive(true);
+
+    try {
+      sessionStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(localUser),
+      );
+    } catch {
+      // The current session can still work without storage.
+    }
+  }
 
   async function logout(): Promise<void> {
-    await signOut(auth);
+    setUser(null);
+    setRole(null);
+    setActive(false);
+
+    try {
+      sessionStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore unavailable browser storage.
+    }
   }
 
   return (
@@ -205,6 +121,7 @@ console.log("[Smart Cafe Auth] Exists:", userSnapshot.exists());
         role,
         active,
         loading,
+        loginLocal,
         logout,
       }}
     >
@@ -216,7 +133,7 @@ console.log("[Smart Cafe Auth] Exists:", userSnapshot.exists());
 export function useAuth() {
   const context = useContext(AuthContext);
 
-  if (context === undefined) {
+  if (!context) {
     throw new Error(
       "useAuth must be used inside an AuthProvider.",
     );

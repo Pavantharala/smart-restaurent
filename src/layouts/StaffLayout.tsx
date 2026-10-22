@@ -62,6 +62,14 @@ export default function StaffLayout() {
           >
             Reservations
           </NavLink>
+          <NavLink
+          to="/staff/history"
+          className={({ isActive }) =>
+          isActive ? "staff-nav-link active" : "staff-nav-link"
+          }
+          >
+         History
+        </NavLink>
         </nav>
       </header>
 

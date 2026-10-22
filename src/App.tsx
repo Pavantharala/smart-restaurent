@@ -19,6 +19,7 @@ import {
 
 import { useAuth, type UserRole } from "./context/AuthContext";
 
+
 // =========================================================
 // LAYOUTS
 // =========================================================
@@ -61,6 +62,7 @@ import KitchenPage from "./pages/staff/KitchenPage";
 import TablesPage from "./pages/staff/TablesPage";
 import QueueManagementPage from "./pages/staff/QueueManagementPage";
 import StaffReservationsPage from "./pages/staff/StaffReservationsPage";
+import StaffHistoryPage from "./pages/staff/StaffHistoryPage";
 
 // =========================================================
 // ADMIN PAGES
@@ -261,6 +263,7 @@ function App() {
             path="reservations"
             element={<StaffReservationsPage />}
           />
+          <Route path="history" element={<StaffHistoryPage />} />
         </Route>
 
         {/* ADMIN ROUTES - ADMIN ONLY */}

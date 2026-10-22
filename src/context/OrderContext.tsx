@@ -8,6 +8,7 @@ import {
 
 import { useTable } from "./TableContext";
 import { useGaming } from "./GamingContext";
+import { useSettings } from "./SettingsContext";
 
 import type {
   Order,
@@ -18,6 +19,7 @@ import type {
 } from "../types/Order";
 
 import { canChangeOrderStatus } from "../utils/orderStatus";
+import { recordStaffHistoryEvent } from "../utils/staffHistory";
 
 // ============================================================
 // STORAGE AND LIFECYCLE
@@ -38,13 +40,11 @@ const TAX_RATE = 0.05;
 
 export interface CreateOrderInput {
   customerId?: string;
-
   customer: {
     name: string;
     phone?: string;
     email?: string;
   };
-
   items: {
     cartItemId?: string;
     menuItemId: string;
@@ -60,7 +60,6 @@ export interface CreateOrderInput {
     specialInstructions?: string;
     image?: string;
   }[];
-
   type: OrderType;
   paymentMethod: PaymentMethod;
   orderNotes?: string;
@@ -110,10 +109,7 @@ function loadOrders(): Order[] {
 
     return parsed as Order[];
   } catch (error) {
-    console.error(
-      "Smart Cafe: Failed to load orders:",
-      error,
-    );
+    console.error("Smart Cafe: Failed to load orders:", error);
     return [];
   }
 }
@@ -210,9 +206,7 @@ function validateOrderInput(
 
   const customerName = input.customer.name.trim();
 
-  // Business rule:
-  // Takeaway requires a name.
-  // Dine-in and waiting-lounge do not require a name.
+  // Takeaway orders must include a customer name.
   if (
     input.type === "takeaway" &&
     customerName.length === 0
@@ -224,6 +218,7 @@ function validateOrderInput(
     return "Your cart is empty.";
   }
 
+  // Validate every item before calculating the order total.
   for (const item of input.items) {
     if (
       !item.menuItemId ||
@@ -320,7 +315,10 @@ export function OrderProvider({
     clearTableOrder,
     completeTableOrder,
     cancelTableOrder,
+    updateTableStatus,
   } = useTable();
+
+  const { settings } = useSettings();
 
   const {
     startGamingSession,
@@ -339,18 +337,21 @@ export function OrderProvider({
   function createOrder(
     input: CreateOrderInput,
   ): Order | null {
+    // Admin can stop all new orders by closing the restaurant.
+    // Existing orders can still be completed or cancelled.
+    if (!settings.restaurantOpen) {
+      throw new Error(
+        "Smart Cafe is currently closed and cannot accept new orders.",
+      );
+    }
+
     const validationError = validateOrderInput(input);
 
     if (validationError) {
       throw new Error(validationError);
     }
 
-    let staleOrderId: string | undefined;
-
-    // --------------------------------------------------------
-    // VALIDATE DINE-IN TABLE OWNERSHIP
-    // --------------------------------------------------------
-
+    // Validate dine-in table availability and ownership.
     if (input.type === "dine-in") {
       const selectedTable = tables.find(
         (table) => table.id === input.tableId,
@@ -362,9 +363,18 @@ export function OrderProvider({
         );
       }
 
+      // Do not allow a new order at a table disabled by admin.
+      if (selectedTable.isEnabled === false) {
+        throw new Error(
+          `Table ${selectedTable.number} is disabled and cannot accept new orders.`,
+        );
+      }
+
       if (selectedTable.orderId) {
+        const staleId = selectedTable.orderId;
+
         const existingOrder = orders.find(
-          (order) => order.id === selectedTable.orderId,
+          (order) => order.id === staleId,
         );
 
         const activeOrder =
@@ -378,12 +388,26 @@ export function OrderProvider({
           );
         }
 
-        // Remember a stale link for cleanup by TableContext.
-        // It does not grant permission to use an unavailable table.
-        staleOrderId = selectedTable.orderId;
+        const cleared = clearTableOrder(
+          selectedTable.id,
+          staleId,
+        );
+
+        if (!cleared) {
+          throw new Error(
+            "The previous table assignment could not be repaired. Please refresh and try again.",
+          );
+        }
+
+        if (selectedTable.status !== "reserved") {
+          updateTableStatus(selectedTable.id, "cleaning");
+        }
+
+        throw new Error(
+          `Table ${selectedTable.number} had an expired order assignment. Please complete the table cleaning workflow before creating another order.`,
+        );
       }
 
-      // Strict rule: only available tables can receive new orders.
       if (selectedTable.status !== "available") {
         throw new Error(
           `Table ${selectedTable.number} is no longer available. Please select another table.`,
@@ -391,10 +415,7 @@ export function OrderProvider({
       }
     }
 
-    // --------------------------------------------------------
-    // CREATE ORDER AND CALCULATE TOTALS
-    // --------------------------------------------------------
-
+    // Create the order and calculate totals.
     const orderNumber = getNextOrderNumber();
     const orderId = `SC${orderNumber}`;
     const now = new Date().toISOString();
@@ -412,12 +433,10 @@ export function OrderProvider({
     const taxAmount = subtotal * TAX_RATE;
     const totalAmount = subtotal + taxAmount;
 
-    // Payment is separate from kitchen preparation.
+    // Kitchen processing remains independent of payment.
     const paymentStatus =
       input.paymentMethod === "counter" ? "pending" : "paid";
 
-    // Existing business rule:
-    // Only unpaid takeaway orders wait for payment confirmation.
     const orderStatus: OrderStatus =
       input.type === "takeaway" &&
       paymentStatus === "pending"
@@ -450,30 +469,25 @@ export function OrderProvider({
       updatedAt: now,
     };
 
-    // --------------------------------------------------------
-    // ASSIGN TABLE BEFORE SAVING ORDER
-    // --------------------------------------------------------
-
+    // Assign the table before saving the order.
+    // TableContext also checks whether the table is enabled.
     let tableAssigned = false;
 
     if (input.type === "dine-in" && input.tableId) {
       tableAssigned = setTableOrder(
         input.tableId,
         newOrder.id,
-        staleOrderId,
       );
 
       if (!tableAssigned) {
         throw new Error(
-          "The selected table could not be assigned to this order. Please select another table.",
+          "The selected table could not be assigned to this order. It may be disabled or no longer available. Please select another table.",
         );
       }
     }
 
-    // --------------------------------------------------------
-    // START GAMING FOR ELIGIBLE ORDER TYPES
-    // --------------------------------------------------------
-
+    // Start gaming for eligible order types.
+    // Gaming failure must not prevent a valid order from being created.
     const gamingEligible =
       input.type === "dine-in" ||
       input.type === "waiting-lounge";
@@ -496,22 +510,17 @@ export function OrderProvider({
       }
     }
 
-    // --------------------------------------------------------
-    // SAVE ORDER WITH ROLLBACK ON FAILURE
-    // --------------------------------------------------------
-
+    // Save the order and roll back table/gaming changes on failure.
     try {
       const updatedOrders = [...orders, newOrder];
 
       saveOrders(updatedOrders);
       setOrders(updatedOrders);
     } catch (error) {
-      // Undo the table assignment if saving the order fails.
       if (tableAssigned && input.tableId) {
         clearTableOrder(input.tableId, newOrder.id);
       }
 
-      // Cancel the gaming session if the order was not saved.
       if (newOrder.gamingSessionId) {
         const gamingSession = getGamingSessionById(
           newOrder.gamingSessionId,
@@ -527,6 +536,15 @@ export function OrderProvider({
 
       throw error;
     }
+
+    // Record history only after the order was saved successfully.
+    recordStaffHistoryEvent({
+      dedupeKey: `order-created-${newOrder.id}`,
+      category: "order",
+      title: "Order Created",
+      description: `Order ${newOrder.id} was created (${newOrder.type}).`,
+      entityId: newOrder.id,
+    });
 
     console.log("SMART CAFE - ORDER CREATED:", newOrder);
 
@@ -626,10 +644,7 @@ export function OrderProvider({
     );
 
     if (!currentOrder) {
-      console.error(
-        "Smart Cafe: Order not found:",
-        orderId,
-      );
+      console.error("Smart Cafe: Order not found:", orderId);
       return false;
     }
 
@@ -645,6 +660,8 @@ export function OrderProvider({
       return false;
     }
 
+    const previousStatus = currentOrder.status;
+
     const updatedOrder: Order = {
       ...currentOrder,
       status: nextStatus,
@@ -655,16 +672,22 @@ export function OrderProvider({
       order.id === orderId ? updatedOrder : order,
     );
 
-    // Persist the order status before running lifecycle side effects.
+    // Save first; history must not report an unsaved status change.
     saveOrders(updatedOrders);
     setOrders(updatedOrders);
+
+    recordStaffHistoryEvent({
+      dedupeKey: `order-status-${orderId}-${previousStatus}-${nextStatus}`,
+      category: "order",
+      title: "Order Status Updated",
+      description: `Order ${orderId} changed from ${previousStatus} to ${nextStatus}.`,
+      entityId: orderId,
+    });
 
     if (
       nextStatus === "completed" ||
       nextStatus === "cancelled"
     ) {
-      // Isolate each operation. One failure should not prevent
-      // the remaining cleanup operations from being attempted.
       try {
         cleanupGamingForOrder(updatedOrder);
       } catch (error) {
@@ -683,8 +706,7 @@ export function OrderProvider({
         );
       }
 
-      // A dine-in table moves to cleaning only if this order
-      // still owns it. Staff releases it after cleaning.
+      // Only the owning order can move its table to cleaning.
       if (
         updatedOrder.type === "dine-in" &&
         updatedOrder.tableId
@@ -754,10 +776,7 @@ export function OrderProvider({
     );
 
     if (!currentOrder) {
-      console.error(
-        "Smart Cafe: Order not found:",
-        orderId,
-      );
+      console.error("Smart Cafe: Order not found:", orderId);
       return false;
     }
 
@@ -765,8 +784,6 @@ export function OrderProvider({
       return false;
     }
 
-    // Counter payment for takeaway can move the order
-    // from payment-pending to confirmed.
     if (
       currentOrder.type === "takeaway" &&
       currentOrder.status === "payment-pending" &&
@@ -794,6 +811,14 @@ export function OrderProvider({
 
     saveOrders(updatedOrders);
     setOrders(updatedOrders);
+
+    recordStaffHistoryEvent({
+      dedupeKey: `order-payment-confirmed-${orderId}`,
+      category: "order",
+      title: "Payment Confirmed",
+      description: `Payment was confirmed for order ${orderId}.`,
+      entityId: orderId,
+    });
 
     return true;
   }
@@ -824,7 +849,6 @@ export function OrderProvider({
 
 // ============================================================
 // USE ORDER HOOK
-// Required by customer pages and staff pages.
 // ============================================================
 
 export function useOrder(): OrderContextType {

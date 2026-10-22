@@ -1,0 +1,366 @@
+
+/* =====================================================
+   SMART CAFE - STAFF QUEUE MANAGEMENT
+   Separate stylesheet for queue page presentation.
+   ===================================================== */
+
+.staff-queue-page {
+  width: 100%;
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 28px;
+  color: var(--text-primary, #172033);
+}
+
+.staff-queue-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 20px;
+  margin-bottom: 28px;
+}
+
+.staff-queue-eyebrow {
+  margin: 0 0 8px;
+  color: var(--brand, #0f766e);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.staff-queue-header h1 {
+  margin: 0;
+  font-size: clamp(26px, 3vw, 36px);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.staff-queue-header p {
+  margin: 8px 0 0;
+  color: var(--text-secondary, #64748b);
+  line-height: 1.6;
+}
+
+.staff-queue-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 28px;
+}
+
+.staff-queue-summary-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  padding: 20px;
+  background: var(--card-bg, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 18px;
+  box-shadow: 0 5px 18px rgb(15 23 42 / 4%);
+}
+
+.staff-queue-summary-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  place-items: center;
+  background: var(--surface-muted, #f1f5f9);
+  border-radius: 14px;
+  font-size: 22px;
+}
+
+.staff-queue-summary-card h3 {
+  margin: 0 0 5px;
+  color: var(--text-secondary, #64748b);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.staff-queue-summary-card strong {
+  font-size: 25px;
+  font-weight: 800;
+}
+
+.staff-queue-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.staff-queue-card {
+  min-width: 0;
+  padding: 22px;
+  background: var(--card-bg, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 20px;
+  box-shadow: 0 8px 28px rgb(15 23 42 / 5%);
+  transition:
+    box-shadow 180ms ease,
+    border-color 180ms ease,
+    transform 180ms ease;
+}
+
+.staff-queue-card:hover {
+  border-color: var(--brand, #0f766e);
+  box-shadow: 0 12px 32px rgb(15 23 42 / 9%);
+  transform: translateY(-2px);
+}
+
+.staff-queue-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.staff-queue-position {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary, #64748b);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.staff-queue-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.staff-queue-status.waiting {
+  color: #92400e;
+  background: #fef3c7;
+}
+
+.staff-queue-status.ready {
+  color: #166534;
+  background: #dcfce7;
+}
+
+.staff-queue-identification {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.staff-queue-identification h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: 21px;
+  font-weight: 800;
+}
+
+.staff-queue-identification p {
+  margin: 5px 0 0;
+  color: var(--text-secondary, #64748b);
+  font-size: 13px;
+}
+
+.staff-queue-info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.staff-queue-info-grid > div {
+  min-width: 0;
+  padding: 14px;
+  background: var(--surface-muted, #f8fafc);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 12px;
+}
+
+.staff-queue-info-grid span {
+  display: block;
+  margin-bottom: 7px;
+  color: var(--text-secondary, #64748b);
+  font-size: 12px;
+}
+
+.staff-queue-info-grid strong {
+  display: block;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  font-weight: 750;
+}
+
+.staff-queue-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border-color, #e2e8f0);
+}
+
+.staff-queue-actions label {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.staff-queue-actions select {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  color: var(--text-primary, #172033);
+  background: var(--card-bg, #ffffff);
+  border: 1px solid var(--border-color, #cbd5e1);
+  border-radius: 10px;
+  font: inherit;
+}
+
+.staff-queue-actions select:focus-visible,
+.staff-queue-actions button:focus-visible {
+  outline: 3px solid rgb(13 148 136 / 30%);
+  outline-offset: 2px;
+}
+
+.staff-queue-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 11px 16px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 750;
+  cursor: pointer;
+  transition:
+    background 160ms ease,
+    transform 160ms ease;
+}
+
+.staff-queue-actions button:hover {
+  transform: translateY(-1px);
+}
+
+.staff-queue-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.staff-queue-seat-button {
+  color: #ffffff;
+  background: var(--brand, #0f766e);
+}
+
+.staff-queue-seat-button:hover {
+  background: var(--brand-hover, #115e59);
+}
+
+.staff-queue-cancel-button {
+  color: #b91c1c;
+  background: #fef2f2;
+  border-color: #fecaca !important;
+}
+
+.staff-queue-cancel-button:hover {
+  background: #fee2e2;
+}
+
+.staff-queue-feedback {
+  padding: 12px 14px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.staff-queue-feedback.success {
+  color: #166534;
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+
+.staff-queue-feedback.error {
+  color: #991b1b;
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+
+.staff-queue-empty {
+  padding: 48px 24px;
+  text-align: center;
+  background: var(--card-bg, #ffffff);
+  border: 1px dashed var(--border-color, #cbd5e1);
+  border-radius: 20px;
+}
+
+.staff-queue-empty h3 {
+  margin: 12px 0 6px;
+  font-size: 20px;
+}
+
+.staff-queue-empty p {
+  margin: 0;
+  color: var(--text-secondary, #64748b);
+  line-height: 1.6;
+}
+
+@media (max-width: 1000px) {
+  .staff-queue-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 700px) {
+  .staff-queue-page {
+    padding: 18px 14px;
+  }
+
+  .staff-queue-summary {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .staff-queue-summary-card {
+    padding: 16px;
+  }
+
+  .staff-queue-card {
+    padding: 17px;
+    border-radius: 16px;
+  }
+
+  .staff-queue-info-grid {
+    gap: 9px;
+  }
+
+  .staff-queue-info-grid > div {
+    padding: 11px;
+  }
+
+  .staff-queue-identification h3 {
+    font-size: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .staff-queue-card,
+  .staff-queue-actions button {
+    transition: none;
+  }
+
+  .staff-queue-card:hover,
+  .staff-queue-actions button:hover {
+    transform: none;
+  }
+}

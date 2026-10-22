@@ -4,26 +4,21 @@ import {
   Clock,
   Coffee,
   Wrench,
+  Power,
 } from "lucide-react";
 
 import { useTable } from "../../context/TableContext";
 import type { TableStatus } from "../../types/Table";
 
 export default function AdminTablesPage() {
-  // =========================================================
-  // GET TABLE DATA FROM TABLE CONTEXT
-  // =========================================================
-
   const {
     tables,
     updateTableStatus,
+    setTableEnabled,
     releaseTable,
   } = useTable();
 
-  // =========================================================
-  // COUNT TABLES BY STATUS
-  // =========================================================
-
+  // Count tables by their physical status.
   const availableCount = tables.filter(
     (table) => table.status === "available",
   ).length;
@@ -40,9 +35,12 @@ export default function AdminTablesPage() {
     (table) => table.status === "cleaning",
   ).length;
 
-  // =========================================================
-  // STATUS LABELS
-  // =========================================================
+  // Count enabled and disabled tables separately from physical status.
+  const enabledCount = tables.filter(
+    (table) => table.isEnabled !== false,
+  ).length;
+
+  const disabledCount = tables.length - enabledCount;
 
   const statusLabel: Record<TableStatus, string> = {
     available: "Available",
@@ -51,70 +49,42 @@ export default function AdminTablesPage() {
     cleaning: "Cleaning",
   };
 
-  // =========================================================
-  // STATUS ICON
-  // =========================================================
-
   const getStatusIcon = (status: TableStatus) => {
     switch (status) {
       case "available":
         return <CheckCircle size={20} />;
-
       case "occupied":
         return <Coffee size={20} />;
-
       case "reserved":
         return <Clock size={20} />;
-
       case "cleaning":
         return <Wrench size={20} />;
-
       default:
         return null;
     }
   };
 
-  // =========================================================
-  // ADMIN STATUS CHANGE
-  // =========================================================
-
+  // Handle changes to the physical table status.
   const handleStatusChange = (
     tableId: string,
     requestedStatus: TableStatus,
   ) => {
-    const table = tables.find(
-      (item) => item.id === tableId,
-    );
+    const table = tables.find((item) => item.id === tableId);
 
     if (!table) {
-      console.error(
-        "Smart Cafe: Table not found:",
-        tableId,
-      );
-
+      console.error("Smart Cafe: Table not found:", tableId);
       return;
     }
 
-    // No actual status change is required.
-    if (table.status === requestedStatus) {
-      return;
-    }
+    if (table.status === requestedStatus) return;
 
-    // Never allow the admin UI to release a table
-    // while an order is still connected to it.
-    if (
-      requestedStatus === "available" &&
-      table.orderId
-    ) {
+    if (requestedStatus === "available" && table.orderId) {
       window.alert(
         `Table ${table.number} is connected to order ${table.orderId}. Complete or cancel the order first.`,
       );
-
       return;
     }
 
-    // A table must pass through cleaning before
-    // it can become available again.
     if (
       requestedStatus === "available" &&
       table.status !== "cleaning"
@@ -122,11 +92,9 @@ export default function AdminTablesPage() {
       window.alert(
         `Table ${table.number} must be marked Cleaning before it can become Available.`,
       );
-
       return;
     }
 
-    // Release a cleaned table only after confirmation.
     if (
       requestedStatus === "available" &&
       table.status === "cleaning"
@@ -135,9 +103,7 @@ export default function AdminTablesPage() {
         `Has Table ${table.number} been cleaned and is it ready for customers?`,
       );
 
-      if (!confirmed) {
-        return;
-      }
+      if (!confirmed) return;
 
       const released = releaseTable(table.id);
 
@@ -150,31 +116,59 @@ export default function AdminTablesPage() {
       return;
     }
 
-    // Handle other status changes through TableContext.
     updateTableStatus(table.id, requestedStatus);
   };
 
-  // =========================================================
-  // PAGE UI
-  // =========================================================
+  // Enable or disable a table for new customer assignments.
+  const handleToggleEnabled = (tableId: string) => {
+    const table = tables.find((item) => item.id === tableId);
+
+    if (!table) {
+      window.alert("Table not found. Please refresh the page.");
+      return;
+    }
+
+    const currentlyEnabled = table.isEnabled !== false;
+    const nextEnabled = !currentlyEnabled;
+
+    // An order-owned table must remain enabled until its order ends.
+    if (!nextEnabled && table.orderId) {
+      window.alert(
+        `Table ${table.number} has active order ${table.orderId}. Complete or cancel the order before disabling this table.`,
+      );
+      return;
+    }
+
+    const confirmed = window.confirm(
+      nextEnabled
+        ? `Enable Table ${table.number} for new customer assignments?`
+        : `Disable Table ${table.number} for new customer assignments? Existing reservations will not be automatically cancelled.`,
+    );
+
+    if (!confirmed) return;
+
+    const updated = setTableEnabled(table.id, nextEnabled);
+
+    if (!updated) {
+      window.alert(
+        `Unable to ${nextEnabled ? "enable" : "disable"} Table ${table.number}. Please check its current state and active order.`,
+      );
+    }
+  };
 
   return (
     <div className="admin-page">
-      {/* PAGE HEADER */}
-
       <div className="admin-page-header">
         <div>
           <h1>Table Management</h1>
-
           <p>
-            Monitor and manage all restaurant tables from one
-            place.
+            Monitor table status and control which tables accept new
+            customer assignments.
           </p>
         </div>
       </div>
 
-      {/* SUMMARY CARDS */}
-
+      {/* Physical table status summary */}
       <div className="admin-summary-grid">
         <div className="admin-summary-card">
           <span>Available</span>
@@ -197,114 +191,133 @@ export default function AdminTablesPage() {
         </div>
       </div>
 
-      {/* TABLE GRID */}
+      {/* Booking and order eligibility summary */}
+      <div className="admin-summary-grid">
+        <div className="admin-summary-card">
+          <span>Enabled for New Assignments</span>
+          <strong>{enabledCount}</strong>
+        </div>
+
+        <div className="admin-summary-card">
+          <span>Disabled for New Assignments</span>
+          <strong>{disabledCount}</strong>
+        </div>
+      </div>
 
       <section className="admin-table-section">
         <div className="admin-section-header">
           <div>
             <h2>All Tables</h2>
-
             <p>
-              {tables.length} tables configured in the
-              restaurant.
+              {tables.length} tables configured in the restaurant.
+              Disabling a table does not change its physical status.
             </p>
           </div>
         </div>
 
         <div className="admin-table-grid">
-          {tables.map((table) => (
-            <article
-              key={table.id}
-              className={`admin-table-card status-${table.status}`}
-            >
-              {/* TABLE HEADER */}
+          {tables.map((table) => {
+            const isEnabled = table.isEnabled !== false;
 
-              <div className="admin-table-card-header">
-                <div>
-                  <span className="admin-table-number">
-                    Table {table.number}
-                  </span>
+            return (
+              <article
+                key={table.id}
+                className={`admin-table-card status-${table.status}`}
+              >
+                {/* Table header */}
+                <div className="admin-table-card-header">
+                  <div>
+                    <span className="admin-table-number">
+                      Table {table.number}
+                    </span>
 
-                  <span className="admin-table-id">
-                    {table.id}
-                  </span>
+                    <span className="admin-table-id">
+                      {table.id}
+                    </span>
+                  </div>
+
+                  <div className="admin-table-status-icon">
+                    {getStatusIcon(table.status)}
+                  </div>
                 </div>
 
-                <div className="admin-table-status-icon">
-                  {getStatusIcon(table.status)}
+                {/* Table information */}
+                <div className="admin-table-info">
+                  <div>
+                    <span>Capacity</span>
+                    <strong>{table.capacity} people</strong>
+                  </div>
+
+                  <div>
+                    <span>Physical Status</span>
+                    <strong>{statusLabel[table.status]}</strong>
+                  </div>
+
+                  <div>
+                    <span>Availability Control</span>
+                    <strong>
+                      {isEnabled ? "Enabled" : "Disabled"}
+                    </strong>
+                  </div>
+
+                  <div>
+                    <span>QR Token</span>
+                    <strong>{table.qrToken}</strong>
+                  </div>
+
+                  <div>
+                    <span>Order</span>
+                    <strong>
+                      {table.orderId ?? "No active order"}
+                    </strong>
+                  </div>
                 </div>
-              </div>
 
-              {/* TABLE INFORMATION */}
+                {/* Enable/disable control */}
+                <div className="admin-table-actions">
+                  <button
+                    type="button"
+                    className="admin-table-toggle"
+                    aria-pressed={!isEnabled}
+                    onClick={() => handleToggleEnabled(table.id)}
+                  >
+                    <Power size={16} />
+                    {isEnabled ? "Disable Table" : "Enable Table"}
+                  </button>
 
-              <div className="admin-table-info">
-                <div>
-                  <span>Capacity</span>
-
-                  <strong>
-                    {table.capacity} people
-                  </strong>
+                  {table.orderId && (
+                    <p role="status">
+                      This table has an active order and cannot be
+                      disabled.
+                    </p>
+                  )}
                 </div>
 
-                <div>
-                  <span>Status</span>
+                {/* Physical status control */}
+                <div className="admin-table-actions">
+                  <label htmlFor={`status-${table.id}`}>
+                    Change Physical Status
+                  </label>
 
-                  <strong>
-                    {statusLabel[table.status]}
-                  </strong>
+                  <select
+                    id={`status-${table.id}`}
+                    value={table.status}
+                    onChange={(event) =>
+                      handleStatusChange(
+                        table.id,
+                        event.target.value as TableStatus,
+                      )
+                    }
+                  >
+                    <option value="available">Available</option>
+                    <option value="occupied">Occupied</option>
+                    <option value="reserved">Reserved</option>
+                    <option value="cleaning">Cleaning</option>
+                  </select>
                 </div>
-
-                <div>
-                  <span>QR Token</span>
-
-                  <strong>{table.qrToken}</strong>
-                </div>
-
-                <div>
-                  <span>Order</span>
-
-                  <strong>
-                    {table.orderId ?? "No active order"}
-                  </strong>
-                </div>
-              </div>
-
-              {/* STATUS CONTROL */}
-
-              <div className="admin-table-actions">
-                <label htmlFor={`status-${table.id}`}>
-                  Change Status
-                </label>
-
-                <select
-                  id={`status-${table.id}`}
-                  value={table.status}
-                  onChange={(event) =>
-                    handleStatusChange(
-                      table.id,
-                      event.target.value as TableStatus,
-                    )
-                  }
-                >
-                  <option value="available">
-                    Available
-                  </option>
-
-                  <option value="occupied">
-                    Occupied
-                  </option>
-
-                  <option value="reserved">
-                    Reserved
-                  </option>
-
-                  <option value="cleaning">
-                    Cleaning
-                  </option>
-                </select>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
         </div>
       </section>
     </div>

@@ -1,18 +1,4 @@
 
-// =========================================================
-// SMART CAFE - ADMIN WAITING QUEUE
-// PHASE 13.5.5
-// =========================================================
-//
-// Admin features:
-// - Monitor the waiting queue and queue history
-// - View queue token, order ID, party size and wait time
-// - Assign or change available tables
-// - Mark customers as seated
-// - Cancel queue entries
-//
-// =========================================================
-
 import { useMemo, useState } from "react";
 
 import {
@@ -26,19 +12,11 @@ import {
 import { useQueue } from "../../context/QueueContext";
 import { useTable } from "../../context/TableContext";
 
-// =========================================================
-// FILTER TYPE
-// =========================================================
-
 type QueueFilter =
   | "active"
   | "waiting"
   | "table-ready"
   | "history";
-
-// =========================================================
-// COMPONENT
-// =========================================================
 
 export default function AdminQueuePage() {
   const {
@@ -51,24 +29,19 @@ export default function AdminQueuePage() {
 
   const { tables } = useTable();
 
-  const [filter, setFilter] =
-    useState<QueueFilter>("active");
+  const [filter, setFilter] = useState<QueueFilter>("active");
 
-  // =======================================================
-  // AVAILABLE TABLES
-  // =======================================================
-
+  // Only show tables that are available and not linked to an order.
+  // QueueContext still performs the final validation before assignment.
   const availableTables = useMemo(
     () =>
       tables.filter(
-        (table) => table.status === "available",
+        (table) =>
+          table.status === "available" &&
+          !table.orderId,
       ),
     [tables],
   );
-
-  // =======================================================
-  // SUMMARY COUNTS
-  // =======================================================
 
   const waitingCount = queue.filter(
     (entry) => entry.status === "waiting",
@@ -86,10 +59,7 @@ export default function AdminQueuePage() {
     (entry) => entry.status === "cancelled",
   ).length;
 
-  // =======================================================
-  // FILTER QUEUE
-  // =======================================================
-
+  // Filter active queue entries or historical entries.
   const filteredQueue = useMemo(() => {
     let result = [...queue];
 
@@ -128,48 +98,169 @@ export default function AdminQueuePage() {
     });
   }, [queue, filter]);
 
-  // =======================================================
-  // ASSIGN TABLE
-  // =======================================================
-
+  // Assign a table. QueueContext validates its current state.
   const handleAssignTable = (
     queueEntryId: string,
     tableId: string,
   ) => {
-    assignTable(queueEntryId, tableId);
+    const entry = queue.find(
+      (item) => item.id === queueEntryId,
+    );
+
+    const table = tables.find(
+      (item) => item.id === tableId,
+    );
+
+    if (!entry || entry.status !== "waiting") {
+      alert("This queue entry is no longer waiting.");
+      return;
+    }
+
+    if (
+      !table ||
+      table.status !== "available" ||
+      table.orderId
+    ) {
+      alert(
+        "This table is no longer available. Please select another table.",
+      );
+      return;
+    }
+
+    if (table.capacity < entry.partySize) {
+      alert("This table does not have enough seats.");
+      return;
+    }
+
+    try {
+      assignTable(queueEntryId, tableId);
+    } catch (error) {
+      console.error("Table assignment failed:", error);
+      alert("Table assignment failed. Please refresh and try again.");
+    }
   };
 
-  // =======================================================
-  // CHANGE TABLE
-  // =======================================================
-
+  // Change a table only when the queue entry is still table-ready.
   const handleChangeTable = (
     queueEntryId: string,
     tableId: string,
   ) => {
-    changeAssignedTable(queueEntryId, tableId);
+    const entry = queue.find(
+      (item) => item.id === queueEntryId,
+    );
+
+    const table = tables.find(
+      (item) => item.id === tableId,
+    );
+
+    if (
+      !entry ||
+      entry.status !== "table-ready"
+    ) {
+      alert("This queue entry is no longer ready for a table change.");
+      return;
+    }
+
+    if (
+      !table ||
+      table.status !== "available" ||
+      table.orderId
+    ) {
+      alert(
+        "This table is no longer available. Please select another table.",
+      );
+      return;
+    }
+
+    if (table.capacity < entry.partySize) {
+      alert("This table does not have enough seats.");
+      return;
+    }
+
+    try {
+      changeAssignedTable(queueEntryId, tableId);
+    } catch (error) {
+      console.error("Table change failed:", error);
+      alert("Table change failed. Please refresh and try again.");
+    }
   };
 
-  // =======================================================
-  // CANCEL QUEUE ENTRY
-  // =======================================================
-
+  // Cancel only active queue entries from this page.
   const handleCancel = (
     queueEntryId: string,
     queueToken: string,
   ) => {
+    const entry = queue.find(
+      (item) => item.id === queueEntryId,
+    );
+
+    if (
+      !entry ||
+      !["waiting", "table-ready"].includes(entry.status)
+    ) {
+      alert("Only active queue entries can be cancelled here.");
+      return;
+    }
+
     const confirmed = window.confirm(
       `Cancel queue entry ${queueToken}?`,
     );
 
-    if (confirmed) {
-      cancelQueueEntry(queueEntryId);
+    if (!confirmed) {
+      return;
+    }
+
+    try {
+      const cancelled = cancelQueueEntry(queueEntryId);
+
+      // QueueContext may return false when cancellation is rejected.
+      if (cancelled === false) {
+        alert("The queue entry could not be cancelled.");
+      }
+    } catch (error) {
+      console.error("Queue cancellation failed:", error);
+      alert("Cancellation failed. Please refresh and try again.");
     }
   };
 
-  // =======================================================
-  // STATUS LABEL
-  // =======================================================
+  // Seat the customer only when a valid assigned table still exists.
+  const handleMarkAsSeated = (
+    queueEntryId: string,
+    queueToken: string,
+  ) => {
+    const entry = queue.find(
+      (item) => item.id === queueEntryId,
+    );
+
+    if (!entry || entry.status !== "table-ready") {
+      alert("This queue entry is no longer ready to be seated.");
+      return;
+    }
+
+    const assignedTable = tables.find(
+      (table) => table.id === entry.assignedTableId,
+    );
+
+    if (!entry.assignedTableId || !assignedTable) {
+      alert("No valid table is assigned. Please assign a table first.");
+      return;
+    }
+
+    const confirmed = window.confirm(
+      `Mark ${queueToken} as seated at Table ${assignedTable.number}?`,
+    );
+
+    if (!confirmed) {
+      return;
+    }
+
+    try {
+      markAsSeated(queueEntryId);
+    } catch (error) {
+      console.error("Seating operation failed:", error);
+      alert("The customer could not be marked as seated.");
+    }
+  };
 
   const getStatusLabel = (status: string) => {
     switch (status) {
@@ -188,10 +279,6 @@ export default function AdminQueuePage() {
     }
   };
 
-  // =======================================================
-  // STATUS CSS CLASS
-  // =======================================================
-
   const getStatusClass = (status: string) => {
     switch (status) {
       case "waiting":
@@ -209,14 +296,9 @@ export default function AdminQueuePage() {
     }
   };
 
-  // =======================================================
-  // RENDER
-  // =======================================================
-
   return (
     <section className="admin-queue-page">
       {/* HEADER */}
-
       <header className="admin-queue-header">
         <div>
           <p className="admin-queue-eyebrow">
@@ -226,14 +308,12 @@ export default function AdminQueuePage() {
           <h1>Waiting Queue</h1>
 
           <p>
-            Monitor and manage customers waiting for
-            restaurant tables.
+            Monitor and manage customers waiting for restaurant tables.
           </p>
         </div>
       </header>
 
       {/* SUMMARY */}
-
       <div className="admin-queue-summary">
         <div className="admin-queue-summary-card">
           <div className="admin-queue-summary-icon">
@@ -281,7 +361,6 @@ export default function AdminQueuePage() {
       </div>
 
       {/* FILTERS */}
-
       <div className="admin-queue-filters">
         <button
           type="button"
@@ -301,9 +380,7 @@ export default function AdminQueuePage() {
 
         <button
           type="button"
-          className={
-            filter === "table-ready" ? "active" : ""
-          }
+          className={filter === "table-ready" ? "active" : ""}
           onClick={() => setFilter("table-ready")}
         >
           Table Ready
@@ -319,13 +396,10 @@ export default function AdminQueuePage() {
       </div>
 
       {/* QUEUE CONTENT */}
-
       {filteredQueue.length === 0 ? (
         <div className="admin-queue-empty">
           <Ticket size={42} />
-
           <h2>No queue entries</h2>
-
           <p>
             There are no customers in this queue section.
           </p>
@@ -335,8 +409,7 @@ export default function AdminQueuePage() {
           {filteredQueue.map((entry) => {
             const assignedTable = entry.assignedTableId
               ? tables.find(
-                  (table) =>
-                    table.id === entry.assignedTableId,
+                  (table) => table.id === entry.assignedTableId,
                 )
               : undefined;
 
@@ -356,7 +429,6 @@ export default function AdminQueuePage() {
                 className="admin-queue-card"
               >
                 {/* CARD HEADER */}
-
                 <div className="admin-queue-card-header">
                   <div>
                     <span className="admin-queue-position">
@@ -366,15 +438,12 @@ export default function AdminQueuePage() {
                     <h2>{entry.queueToken}</h2>
                   </div>
 
-                  <span
-                    className={getStatusClass(entry.status)}
-                  >
+                  <span className={getStatusClass(entry.status)}>
                     {getStatusLabel(entry.status)}
                   </span>
                 </div>
 
                 {/* IDENTIFICATION */}
-
                 <div className="admin-queue-identification">
                   <div>
                     <Ticket size={17} />
@@ -390,7 +459,6 @@ export default function AdminQueuePage() {
                 </div>
 
                 {/* QUEUE INFORMATION */}
-
                 <div className="admin-queue-info-grid">
                   <div>
                     <span>Party Size</span>
@@ -404,17 +472,13 @@ export default function AdminQueuePage() {
 
                   <div>
                     <span>Estimated Wait</span>
-                    <strong>
-                      {entry.estimatedWaitMinutes} min
-                    </strong>
+                    <strong>{entry.estimatedWaitMinutes} min</strong>
                   </div>
 
                   <div>
                     <span>Joined</span>
                     <strong>
-                      {new Date(
-                        entry.joinedAt,
-                      ).toLocaleTimeString()}
+                      {new Date(entry.joinedAt).toLocaleTimeString()}
                     </strong>
                   </div>
 
@@ -430,19 +494,14 @@ export default function AdminQueuePage() {
                   <div>
                     <span>Notification</span>
                     <strong>
-                      {entry.notifyWhenReady
-                        ? "Enabled"
-                        : "Disabled"}
+                      {entry.notifyWhenReady ? "Enabled" : "Disabled"}
                     </strong>
                   </div>
                 </div>
 
                 {/* ACTIONS */}
-
                 {canManage && (
                   <div className="admin-queue-actions">
-                    {/* ASSIGN TABLE */}
-
                     {entry.status === "waiting" && (
                       <select
                         key={`${entry.id}-${entry.status}`}
@@ -455,31 +514,19 @@ export default function AdminQueuePage() {
                             return;
                           }
 
-                          handleAssignTable(
-                            entry.id,
-                            tableId,
-                          );
-
+                          handleAssignTable(entry.id, tableId);
                           event.target.value = "";
                         }}
                       >
-                        <option value="">
-                          Assign Table
-                        </option>
+                        <option value="">Assign Table</option>
 
                         {suitableTables.map((table) => (
-                          <option
-                            key={table.id}
-                            value={table.id}
-                          >
-                            Table {table.number} —{" "}
-                            {table.capacity} seats
+                          <option key={table.id} value={table.id}>
+                            Table {table.number} — {table.capacity} seats
                           </option>
                         ))}
                       </select>
                     )}
-
-                    {/* TABLE-READY ACTIONS */}
 
                     {entry.status === "table-ready" && (
                       <>
@@ -494,25 +541,15 @@ export default function AdminQueuePage() {
                               return;
                             }
 
-                            handleChangeTable(
-                              entry.id,
-                              tableId,
-                            );
-
+                            handleChangeTable(entry.id, tableId);
                             event.target.value = "";
                           }}
                         >
-                          <option value="">
-                            Change Table
-                          </option>
+                          <option value="">Change Table</option>
 
                           {suitableTables.map((table) => (
-                            <option
-                              key={table.id}
-                              value={table.id}
-                            >
-                              Table {table.number} —{" "}
-                              {table.capacity} seats
+                            <option key={table.id} value={table.id}>
+                              Table {table.number} — {table.capacity} seats
                             </option>
                           ))}
                         </select>
@@ -520,19 +557,12 @@ export default function AdminQueuePage() {
                         <button
                           type="button"
                           className="admin-queue-seat-button"
-                          onClick={() => {
-                            const confirmed = window.confirm(
-                              `Mark ${entry.queueToken} as seated at ${
-                                assignedTable
-                                  ? `Table ${assignedTable.number}`
-                                  : "the assigned table"
-                              }?`,
-                            );
-
-                            if (confirmed) {
-                              markAsSeated(entry.id);
-                            }
-                          }}
+                          onClick={() =>
+                            handleMarkAsSeated(
+                              entry.id,
+                              entry.queueToken,
+                            )
+                          }
                         >
                           <CheckCircle size={16} />
                           Mark Seated
@@ -540,16 +570,11 @@ export default function AdminQueuePage() {
                       </>
                     )}
 
-                    {/* CANCEL */}
-
                     <button
                       type="button"
                       className="admin-queue-cancel-button"
                       onClick={() =>
-                        handleCancel(
-                          entry.id,
-                          entry.queueToken,
-                        )
+                        handleCancel(entry.id, entry.queueToken)
                       }
                     >
                       <XCircle size={16} />
@@ -565,4 +590,3 @@ export default function AdminQueuePage() {
     </section>
   );
 }
-
