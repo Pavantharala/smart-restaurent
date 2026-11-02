@@ -1,3 +1,4 @@
+
 // =========================================================
 // SMART CAFE - RESERVATION CONTEXT
 // =========================================================
@@ -7,6 +8,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -93,9 +95,9 @@ const ReservationContext =
 // PAYMENT HELPERS
 // =========================================================
 
-function createDefaultPayment(): ReservationPayment {
+function createDefaultPayment(amountDue = 0): ReservationPayment {
   return {
-    amountDue: 0,
+    amountDue,
     amountPaid: 0,
     status: "not-paid",
     method: "no-payment",
@@ -350,6 +352,98 @@ function isWithinOperatingHours(
   return start >= opening && end <= closing;
 }
 
+// A reservation must fit completely inside either configured meal period.
+// Start times must also follow the admin-configured slot interval.
+function isWithinConfiguredMealPeriod(
+  slot: TableReservationSlot,
+  lunchStartTime: string,
+  lunchEndTime: string,
+  dinnerStartTime: string,
+  dinnerEndTime: string,
+  slotIntervalMinutes: number,
+): boolean {
+  if (!isValidReservationSlot(slot)) {
+    return false;
+  }
+
+  const lunchStart = convertToMinutes(lunchStartTime);
+  const lunchEnd = convertToMinutes(lunchEndTime);
+  const dinnerStart = convertToMinutes(dinnerStartTime);
+  const dinnerEnd = convertToMinutes(dinnerEndTime);
+  const start = convertToMinutes(slot.startTime);
+  const end = convertToMinutes(slot.endTime);
+
+  if (
+    ![lunchStart, lunchEnd, dinnerStart, dinnerEnd, start, end].every(
+      Number.isFinite,
+    ) ||
+    !Number.isInteger(slotIntervalMinutes) ||
+    slotIntervalMinutes < 5 ||
+    slotIntervalMinutes > 120 ||
+    lunchStart >= lunchEnd ||
+    dinnerStart >= dinnerEnd ||
+    lunchEnd > dinnerStart
+  ) {
+    return false;
+  }
+
+  const fitsLunch = start >= lunchStart && end <= lunchEnd;
+  const fitsDinner = start >= dinnerStart && end <= dinnerEnd;
+
+  if (!fitsLunch && !fitsDinner) {
+    return false;
+  }
+
+  const selectedMealStart = fitsLunch ? lunchStart : dinnerStart;
+
+  return (start - selectedMealStart) % slotIntervalMinutes === 0;
+}
+
+// Payment details must match the amount configured by the administrator.
+function isValidReservationPayment(
+  payment: ReservationPayment,
+  reservationAmount: number,
+  partialPaymentAmount: number,
+  paymentRequired: boolean,
+): boolean {
+  if (
+    !Number.isFinite(reservationAmount) ||
+    reservationAmount < 0 ||
+    !Number.isFinite(partialPaymentAmount) ||
+    partialPaymentAmount < 0 ||
+    payment.amountDue !== reservationAmount ||
+    !Number.isFinite(payment.amountPaid) ||
+    payment.amountPaid < 0 ||
+    payment.amountPaid > payment.amountDue ||
+    payment.status === "refunded"
+  ) {
+    return false;
+  }
+
+  if (payment.amountPaid > 0) {
+    if (payment.method === "no-payment") {
+      return false;
+    }
+
+    if (
+      payment.amountPaid < payment.amountDue &&
+      payment.amountPaid < partialPaymentAmount
+    ) {
+      return false;
+    }
+  }
+
+  if (paymentRequired) {
+    return (
+      reservationAmount > 0 &&
+      payment.amountPaid > 0 &&
+      payment.method !== "no-payment"
+    );
+  }
+
+  return true;
+}
+
 function isReservationInFuture(
   slot: TableReservationSlot,
 ): boolean {
@@ -379,12 +473,18 @@ function isReservationInFuture(
 }
 
 // The final bookable date is today plus the configured number of days.
-// For example, a 30-day window permits dates through 30 days from today.
 function isWithinBookingWindow(
   slot: TableReservationSlot,
   bookingWindowDays: number,
 ): boolean {
   if (!isValidReservationSlot(slot)) {
+    return false;
+  }
+
+  if (
+    !Number.isInteger(bookingWindowDays) ||
+    bookingWindowDays < 0
+  ) {
     return false;
   }
 
@@ -476,6 +576,7 @@ function slotsOverlap(
   const newProtectedEnd = newEnd + safeBuffer;
   const existingProtectedEnd = existingEnd + safeBuffer;
 
+  // A buffer is required between reservations, but not twice the buffer.
   return (
     newStart < existingProtectedEnd &&
     newProtectedEnd > existingStart
@@ -510,6 +611,20 @@ export function ReservationProvider({
       }
     });
 
+  // =======================================================
+  // SYNCHRONOUS RESERVATION PROTECTION
+  // =======================================================
+
+  // Keeps the latest reservations available immediately,
+  // without waiting for React to re-render.
+  const reservationsRef = useRef(reservations);
+
+  // Keep the reference synchronized with React state.
+  useEffect(() => {
+    reservationsRef.current = reservations;
+  }, [reservations]);
+
+  // Persist reservations whenever React state changes.
   useEffect(() => {
     try {
       localStorage.setItem(
@@ -550,7 +665,7 @@ export function ReservationProvider({
     slot: TableReservationSlot,
     excludeReservationId?: string,
   ): boolean => {
-    return reservations.some((reservation) => {
+    return reservationsRef.current.some((reservation) => {
       if (
         excludeReservationId &&
         reservation.id === excludeReservationId
@@ -597,6 +712,19 @@ export function ReservationProvider({
         slot,
         settings.restaurantOpeningTime,
         settings.restaurantClosingTime,
+      )
+    ) {
+      return false;
+    }
+
+    if (
+      !isWithinConfiguredMealPeriod(
+        slot,
+        settings.lunchStartTime,
+        settings.lunchEndTime,
+        settings.dinnerStartTime,
+        settings.dinnerEndTime,
+        settings.reservationSlotIntervalMinutes,
       )
     ) {
       return false;
@@ -705,6 +833,7 @@ export function ReservationProvider({
       return null;
     }
 
+    // Check the latest reservation reference before creation.
     if (
       !isTableAvailableForReservationInternal(
         input.tableId,
@@ -712,14 +841,57 @@ export function ReservationProvider({
       )
     ) {
       console.warn(
-        "Reservation creation blocked because the table/time is unavailable.",
+        "Reservation creation blocked because the table/time is unavailable or already booked.",
       );
       return null;
     }
 
-    const payment = normalizePayment(
-      input.payment ?? createDefaultPayment(),
+    const configuredReservationAmount = Math.max(
+      0,
+      Number(settings.reservationAmount) || 0,
     );
+
+    const configuredPartialPaymentAmount = Math.min(
+      configuredReservationAmount,
+      Math.max(0, Number(settings.reservationPartialPaymentAmount) || 0),
+    );
+
+    // Reject malformed or overpaid raw values before normalization can clamp them.
+    if (input.payment) {
+      const rawAmountDue = Number(input.payment.amountDue);
+      const rawAmountPaid = Number(input.payment.amountPaid);
+
+      if (
+        !Number.isFinite(rawAmountDue) ||
+        !Number.isFinite(rawAmountPaid) ||
+        rawAmountDue !== configuredReservationAmount ||
+        rawAmountPaid < 0 ||
+        rawAmountPaid > rawAmountDue
+      ) {
+        console.warn(
+          "Reservation creation blocked: invalid payment amounts were supplied.",
+        );
+        return null;
+      }
+    }
+
+    const payment = normalizePayment(
+      input.payment ?? createDefaultPayment(configuredReservationAmount),
+    );
+
+    if (
+      !isValidReservationPayment(
+        payment,
+        configuredReservationAmount,
+        configuredPartialPaymentAmount,
+        settings.reservationPaymentRequired,
+      )
+    ) {
+      console.warn(
+        "Reservation creation blocked: payment details do not satisfy the current admin payment settings.",
+      );
+      return null;
+    }
 
     const reservation: TableReservation = {
       id: `RES-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -737,7 +909,17 @@ export function ReservationProvider({
       createdAt: new Date().toISOString(),
     };
 
-    setReservations((current) => [...current, reservation]);
+    // Update the reference immediately.
+    // A second rapid submission will now detect this booking.
+    const nextReservations = [
+      ...reservationsRef.current,
+      reservation,
+    ];
+
+    reservationsRef.current = nextReservations;
+
+    // Update React state and preserve localStorage persistence.
+    setReservations(nextReservations);
 
     recordReservationEvent(
       reservation,
@@ -750,11 +932,30 @@ export function ReservationProvider({
   };
 
   // =========================================================
+  // UPDATE RESERVATION STATUS HELPER
+  // =========================================================
+
+  // Updates both the synchronous reference and React state.
+  const updateReservationStatus = (
+    reservationId: string,
+    nextStatus: TableReservationStatus,
+  ) => {
+    const nextReservations = reservationsRef.current.map((item) =>
+      item.id === reservationId
+        ? { ...item, status: nextStatus }
+        : item,
+    );
+
+    reservationsRef.current = nextReservations;
+    setReservations(nextReservations);
+  };
+
+  // =========================================================
   // CANCEL RESERVATION
   // =========================================================
 
   const cancelReservation = (reservationId: string) => {
-    const reservation = reservations.find(
+    const reservation = reservationsRef.current.find(
       (item) => item.id === reservationId,
     );
 
@@ -766,13 +967,7 @@ export function ReservationProvider({
       return;
     }
 
-    setReservations((current) =>
-      current.map((item) =>
-        item.id === reservationId
-          ? { ...item, status: "cancelled" }
-          : item,
-      ),
-    );
+    updateReservationStatus(reservationId, "cancelled");
 
     recordReservationEvent(
       reservation,
@@ -784,14 +979,12 @@ export function ReservationProvider({
 
   // =========================================================
   // CONFIRM RESERVATION
-  // Existing bookings are not invalidated merely because
-  // the admin later changes the booking window.
   // =========================================================
 
   const confirmReservation = (
     reservationId: string,
   ): boolean => {
-    const reservation = reservations.find(
+    const reservation = reservationsRef.current.find(
       (item) => item.id === reservationId,
     );
 
@@ -816,13 +1009,7 @@ export function ReservationProvider({
       return false;
     }
 
-    setReservations((current) =>
-      current.map((item) =>
-        item.id === reservationId
-          ? { ...item, status: "confirmed" }
-          : item,
-      ),
-    );
+    updateReservationStatus(reservationId, "confirmed");
 
     recordReservationEvent(
       reservation,
@@ -841,7 +1028,7 @@ export function ReservationProvider({
   const checkInReservation = (
     reservationId: string,
   ): boolean => {
-    const reservation = reservations.find(
+    const reservation = reservationsRef.current.find(
       (item) => item.id === reservationId,
     );
 
@@ -854,14 +1041,7 @@ export function ReservationProvider({
       return false;
     }
 
-    setReservations((current) =>
-      current.map((item) =>
-        item.id === reservationId &&
-        ["pending", "confirmed", "waiting"].includes(item.status)
-          ? { ...item, status: "checked-in" }
-          : item,
-      ),
-    );
+    updateReservationStatus(reservationId, "checked-in");
 
     recordReservationEvent(
       reservation,
@@ -880,7 +1060,7 @@ export function ReservationProvider({
   const sendReservationToWaiting = (
     reservationId: string,
   ): boolean => {
-    const reservation = reservations.find(
+    const reservation = reservationsRef.current.find(
       (item) => item.id === reservationId,
     );
 
@@ -891,14 +1071,7 @@ export function ReservationProvider({
       return false;
     }
 
-    setReservations((current) =>
-      current.map((item) =>
-        item.id === reservationId &&
-        ["pending", "confirmed"].includes(item.status)
-          ? { ...item, status: "waiting" }
-          : item,
-      ),
-    );
+    updateReservationStatus(reservationId, "waiting");
 
     recordReservationEvent(
       reservation,
@@ -915,7 +1088,7 @@ export function ReservationProvider({
   // =========================================================
 
   const completeReservation = (reservationId: string) => {
-    const reservation = reservations.find(
+    const reservation = reservationsRef.current.find(
       (item) => item.id === reservationId,
     );
 
@@ -926,14 +1099,7 @@ export function ReservationProvider({
       return;
     }
 
-    setReservations((current) =>
-      current.map((item) =>
-        item.id === reservationId &&
-        item.status === "checked-in"
-          ? { ...item, status: "completed" }
-          : item,
-      ),
-    );
+    updateReservationStatus(reservationId, "completed");
 
     recordReservationEvent(
       reservation,
@@ -948,7 +1114,7 @@ export function ReservationProvider({
   // =========================================================
 
   const markReservationNoShow = (reservationId: string) => {
-    const reservation = reservations.find(
+    const reservation = reservationsRef.current.find(
       (item) => item.id === reservationId,
     );
 
@@ -961,14 +1127,7 @@ export function ReservationProvider({
       return;
     }
 
-    setReservations((current) =>
-      current.map((item) =>
-        item.id === reservationId &&
-        ["pending", "confirmed", "waiting"].includes(item.status)
-          ? { ...item, status: "no-show" }
-          : item,
-      ),
-    );
+    updateReservationStatus(reservationId, "no-show");
 
     recordReservationEvent(
       reservation,
@@ -1128,6 +1287,14 @@ export function ReservationProvider({
       settings.reservationsEnabled,
       settings.restaurantOpeningTime,
       settings.restaurantClosingTime,
+      settings.lunchStartTime,
+      settings.lunchEndTime,
+      settings.dinnerStartTime,
+      settings.dinnerEndTime,
+      settings.reservationSlotIntervalMinutes,
+      settings.reservationAmount,
+      settings.reservationPartialPaymentAmount,
+      settings.reservationPaymentRequired,
       settings.reservationTurnoverBufferMinutes,
       settings.reservationBookingWindowDays,
       settings.defaultReservationDurationMinutes,
