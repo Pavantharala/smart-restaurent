@@ -1,3 +1,4 @@
+
 // =========================================================
 // SMART CAFE - APPLICATION ENTRY
 // =========================================================
@@ -6,43 +7,49 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import "./index.css";
-
 import App from "./App";
 
+// =========================================================
+// CONTEXT PROVIDERS
+// =========================================================
 
+import { AuthProvider } from "./context/AuthContext";
 import { TableProvider } from "./context/TableContext";
 import { SettingsProvider } from "./context/SettingsContext";
 import { MenuProvider } from "./context/MenuContext";
 import { CartProvider } from "./context/CartContext";
 import { GamingProvider } from "./context/GamingContext";
-import { OrderProvider } from "./context/OrderContext";
 import { ReservationProvider } from "./context/ReservationContext";
+import { OrderProvider } from "./context/OrderContext";
 import { QueueProvider } from "./context/QueueContext";
 import { LuckyDrawProvider } from "./context/LuckyDrawContext";
-import { AuthProvider } from "./context/AuthContext";
+
+// =========================================================
+// APPLICATION ENTRY
+// =========================================================
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AuthProvider>
-    <TableProvider>
-      <SettingsProvider>
-        <MenuProvider>
-          <CartProvider>
-            <GamingProvider>
-              <OrderProvider>
+      <TableProvider>
+        <SettingsProvider>
+          <MenuProvider>
+            <CartProvider>
+              <GamingProvider>
                 <ReservationProvider>
-                  <QueueProvider>
-                    <LuckyDrawProvider>
-                      <App />
-                    </LuckyDrawProvider>
-                  </QueueProvider>
+                  <OrderProvider>
+                    <QueueProvider>
+                      <LuckyDrawProvider>
+                        <App />
+                      </LuckyDrawProvider>
+                    </QueueProvider>
+                  </OrderProvider>
                 </ReservationProvider>
-              </OrderProvider>
-            </GamingProvider>
-          </CartProvider>
-        </MenuProvider>
-      </SettingsProvider>
-    </TableProvider>
+              </GamingProvider>
+            </CartProvider>
+          </MenuProvider>
+        </SettingsProvider>
+      </TableProvider>
     </AuthProvider>
   </StrictMode>,
 );

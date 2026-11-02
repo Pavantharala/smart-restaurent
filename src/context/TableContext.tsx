@@ -1,4 +1,3 @@
-
 import {
   createContext,
   useContext,
@@ -41,7 +40,7 @@ interface TableContextType {
     tableId: string,
     orderId: string,
     staleOrderId?: string,
-    allowReservedQueueHold?: boolean,
+    allowReservedAssignment?: boolean,
   ) => boolean;
 
   clearTableOrder: (
@@ -483,12 +482,12 @@ export function TableProvider({ children }: { children: ReactNode }) {
   };
 
   // Connect an order to a table.
-  // The queue flag permits a validated reserved table to be assigned.
+  // A validated reservation or queue entry may claim a reserved table.
   const setTableOrder = (
     tableId: string,
     orderId: string,
     staleOrderId?: string,
-    allowReservedQueueHold = false,
+    allowReservedAssignment = false,
   ): boolean => {
     if (!orderId.trim()) return false;
 
@@ -525,7 +524,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
 
     const canAssignTable =
       currentTable.status === "available" ||
-      (allowReservedQueueHold && currentTable.status === "reserved");
+      (allowReservedAssignment && currentTable.status === "reserved");
 
     if (!canAssignTable) {
       console.error("Smart Cafe: Cannot assign order. Table is not available.", {
@@ -542,7 +541,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
 
         const canAssignCurrentTable =
           table.status === "available" ||
-          (allowReservedQueueHold && table.status === "reserved");
+          (allowReservedAssignment && table.status === "reserved");
 
         if (
           table.isEnabled === false ||
@@ -581,7 +580,7 @@ export function TableProvider({ children }: { children: ReactNode }) {
         tableId,
         orderId,
         staleOrderIdProvided: Boolean(staleOrderId),
-        queueHoldAllowed: allowReservedQueueHold,
+        reservedAssignmentAllowed: allowReservedAssignment,
       });
     }
 

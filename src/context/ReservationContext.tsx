@@ -1,4 +1,3 @@
-
 // =========================================================
 // SMART CAFE - RESERVATION CONTEXT
 // =========================================================
@@ -62,6 +61,21 @@ interface ReservationContextValue {
   completeReservation: (reservationId: string) => void;
   markReservationNoShow: (reservationId: string) => void;
 
+  linkReservationToOrder: (
+    reservationId: string,
+    orderId: string,
+  ) => boolean;
+
+  completeReservationForOrder: (
+    reservationId: string,
+    orderId: string,
+  ) => boolean;
+
+  unlinkReservationFromOrder: (
+    reservationId: string,
+    orderId: string,
+  ) => boolean;
+
   getReservationById: (
     reservationId: string,
   ) => TableReservation | undefined;
@@ -95,7 +109,9 @@ const ReservationContext =
 // PAYMENT HELPERS
 // =========================================================
 
-function createDefaultPayment(amountDue = 0): ReservationPayment {
+function createDefaultPayment(
+  amountDue = 0,
+): ReservationPayment {
   return {
     amountDue,
     amountPaid: 0,
@@ -165,7 +181,9 @@ function normalizePayment(
 // RESERVATION DATA NORMALIZATION
 // =========================================================
 
-function normalizeReservations(value: unknown): TableReservation[] {
+function normalizeReservations(
+  value: unknown,
+): TableReservation[] {
   if (!Array.isArray(value)) {
     return [];
   }
@@ -259,7 +277,10 @@ function normalizeReservations(value: unknown): TableReservation[] {
 // =========================================================
 
 function convertToMinutes(time: string): number {
-  if (typeof time !== "string" || !/^\d{2}:\d{2}$/.test(time)) {
+  if (
+    typeof time !== "string" ||
+    !/^\d{2}:\d{2}$/.test(time)
+  ) {
     return NaN;
   }
 
@@ -277,7 +298,9 @@ function convertToMinutes(time: string): number {
   return hours * 60 + minutes;
 }
 
-function minutesToTime(totalMinutes: number): string | null {
+function minutesToTime(
+  totalMinutes: number,
+): string | null {
   if (
     !Number.isInteger(totalMinutes) ||
     totalMinutes < 0 ||
@@ -327,7 +350,6 @@ function isValidReservationSlot(
   );
 }
 
-// The reservation must fit completely within operating hours.
 function isWithinOperatingHours(
   slot: TableReservationSlot,
   openingTime: string,
@@ -352,8 +374,6 @@ function isWithinOperatingHours(
   return start >= opening && end <= closing;
 }
 
-// A reservation must fit completely inside either configured meal period.
-// Start times must also follow the admin-configured slot interval.
 function isWithinConfiguredMealPeriod(
   slot: TableReservationSlot,
   lunchStartTime: string,
@@ -374,9 +394,14 @@ function isWithinConfiguredMealPeriod(
   const end = convertToMinutes(slot.endTime);
 
   if (
-    ![lunchStart, lunchEnd, dinnerStart, dinnerEnd, start, end].every(
-      Number.isFinite,
-    ) ||
+    ![
+      lunchStart,
+      lunchEnd,
+      dinnerStart,
+      dinnerEnd,
+      start,
+      end,
+    ].every(Number.isFinite) ||
     !Number.isInteger(slotIntervalMinutes) ||
     slotIntervalMinutes < 5 ||
     slotIntervalMinutes > 120 ||
@@ -394,12 +419,19 @@ function isWithinConfiguredMealPeriod(
     return false;
   }
 
-  const selectedMealStart = fitsLunch ? lunchStart : dinnerStart;
+  const selectedMealStart = fitsLunch
+    ? lunchStart
+    : dinnerStart;
 
-  return (start - selectedMealStart) % slotIntervalMinutes === 0;
+  return (
+    (start - selectedMealStart) % slotIntervalMinutes === 0
+  );
 }
 
-// Payment details must match the amount configured by the administrator.
+// =========================================================
+// PAYMENT VALIDATION
+// =========================================================
+
 function isValidReservationPayment(
   payment: ReservationPayment,
   reservationAmount: number,
@@ -411,6 +443,7 @@ function isValidReservationPayment(
     reservationAmount < 0 ||
     !Number.isFinite(partialPaymentAmount) ||
     partialPaymentAmount < 0 ||
+    partialPaymentAmount > reservationAmount ||
     payment.amountDue !== reservationAmount ||
     !Number.isFinite(payment.amountPaid) ||
     payment.amountPaid < 0 ||
@@ -420,29 +453,42 @@ function isValidReservationPayment(
     return false;
   }
 
-  if (payment.amountPaid > 0) {
-    if (payment.method === "no-payment") {
-      return false;
-    }
-
+  if (payment.amountPaid === 0) {
     if (
-      payment.amountPaid < payment.amountDue &&
-      payment.amountPaid < partialPaymentAmount
+      payment.method !== "no-payment" ||
+      payment.transactionId ||
+      payment.paidAt
     ) {
       return false;
     }
+
+    return !paymentRequired;
   }
 
-  if (paymentRequired) {
-    return (
-      reservationAmount > 0 &&
-      payment.amountPaid > 0 &&
-      payment.method !== "no-payment"
-    );
+  if (
+    !["upi", "card", "cash"].includes(payment.method) ||
+    typeof payment.transactionId !== "string" ||
+    !payment.transactionId.trim() ||
+    typeof payment.paidAt !== "string" ||
+    !Number.isFinite(Date.parse(payment.paidAt))
+  ) {
+    return false;
   }
 
-  return true;
+  if (payment.amountPaid === reservationAmount) {
+    return reservationAmount > 0;
+  }
+
+  return (
+    partialPaymentAmount > 0 &&
+    partialPaymentAmount < reservationAmount &&
+    payment.amountPaid === partialPaymentAmount
+  );
 }
+
+// =========================================================
+// FUTURE DATE VALIDATION
+// =========================================================
 
 function isReservationInFuture(
   slot: TableReservationSlot,
@@ -467,12 +513,12 @@ function isReservationInFuture(
     return true;
   }
 
-  const currentMinutes = now.getHours() * 60 + now.getMinutes();
+  const currentMinutes =
+    now.getHours() * 60 + now.getMinutes();
 
   return convertToMinutes(slot.startTime) > currentMinutes;
 }
 
-// The final bookable date is today plus the configured number of days.
 function isWithinBookingWindow(
   slot: TableReservationSlot,
   bookingWindowDays: number,
@@ -497,11 +543,13 @@ function isWithinBookingWindow(
   );
 
   const lastBookableDate = new Date(today);
+
   lastBookableDate.setDate(
     lastBookableDate.getDate() + bookingWindowDays,
   );
 
   const [year, month, day] = slot.date.split("-").map(Number);
+
   const bookingDate = new Date(year, month - 1, day);
 
   return (
@@ -510,7 +558,6 @@ function isWithinBookingWindow(
   );
 }
 
-// Set the end time using the duration configured by the admin.
 function applyDefaultReservationDuration(
   slot: TableReservationSlot,
   durationMinutes: number,
@@ -528,11 +575,11 @@ function applyDefaultReservationDuration(
   }
 
   const startMinutes = convertToMinutes(slot.startTime);
+
   const endTime = minutesToTime(
     startMinutes + durationMinutes,
   );
 
-  // Overnight reservations are not supported in this version.
   if (!endTime) {
     return null;
   }
@@ -566,8 +613,12 @@ function slotsOverlap(
 
   const newStart = convertToMinutes(newSlot.startTime);
   const newEnd = convertToMinutes(newSlot.endTime);
-  const existingStart = convertToMinutes(existingSlot.startTime);
-  const existingEnd = convertToMinutes(existingSlot.endTime);
+  const existingStart = convertToMinutes(
+    existingSlot.startTime,
+  );
+  const existingEnd = convertToMinutes(
+    existingSlot.endTime,
+  );
 
   const safeBuffer = Number.isFinite(turnoverBufferMinutes)
     ? Math.max(0, turnoverBufferMinutes)
@@ -576,7 +627,6 @@ function slotsOverlap(
   const newProtectedEnd = newEnd + safeBuffer;
   const existingProtectedEnd = existingEnd + safeBuffer;
 
-  // A buffer is required between reservations, but not twice the buffer.
   return (
     newStart < existingProtectedEnd &&
     newProtectedEnd > existingStart
@@ -615,16 +665,12 @@ export function ReservationProvider({
   // SYNCHRONOUS RESERVATION PROTECTION
   // =======================================================
 
-  // Keeps the latest reservations available immediately,
-  // without waiting for React to re-render.
   const reservationsRef = useRef(reservations);
 
-  // Keep the reference synchronized with React state.
   useEffect(() => {
     reservationsRef.current = reservations;
   }, [reservations]);
 
-  // Persist reservations whenever React state changes.
   useEffect(() => {
     try {
       localStorage.setItem(
@@ -651,7 +697,6 @@ export function ReservationProvider({
     });
   };
 
-  // Restaurant must be open and reservations enabled.
   const isReservationBookingAllowed = (): boolean => {
     return (
       settings.restaurantOpen === true &&
@@ -659,7 +704,31 @@ export function ReservationProvider({
     );
   };
 
-  // Shared conflict logic. Terminal reservations do not block tables.
+  // =======================================================
+  // PHYSICAL TABLE AVAILABILITY
+  // =======================================================
+
+  const isTablePhysicallyAvailable = (
+    table: CafeTable | undefined,
+  ): boolean => {
+    if (!table || table.isEnabled === false) {
+      return false;
+    }
+
+    if (table.orderId) {
+      return false;
+    }
+
+    return (
+      table.status === "available" ||
+      table.status === "reserved"
+    );
+  };
+
+  // =======================================================
+  // RESERVATION CONFLICT VALIDATION
+  // =======================================================
+
   const hasConflictingReservationForTableInternal = (
     tableId: string,
     slot: TableReservationSlot,
@@ -693,7 +762,6 @@ export function ReservationProvider({
     });
   };
 
-  // Shared availability validation for the requested slot.
   const isTableAvailableForReservationInternal = (
     tableId: string,
     slot: TableReservationSlot,
@@ -730,9 +798,11 @@ export function ReservationProvider({
       return false;
     }
 
-    const table = tables.find((item) => item.id === tableId);
+    const table = tables.find(
+      (item) => item.id === tableId,
+    );
 
-    if (!table || table.isEnabled === false) {
+    if (!isTablePhysicallyAvailable(table)) {
       return false;
     }
 
@@ -743,21 +813,14 @@ export function ReservationProvider({
     );
   };
 
-  // =========================================================
+  // =======================================================
   // CREATE RESERVATION
-  // =========================================================
+  // =======================================================
 
   const createReservation = (
     input: CreateReservationInput,
   ): TableReservation | null => {
     if (!input || typeof input !== "object") {
-      return null;
-    }
-
-    if (!isReservationBookingAllowed()) {
-      console.warn(
-        "Reservation creation blocked: restaurant is closed or reservations are disabled.",
-      );
       return null;
     }
 
@@ -780,7 +843,10 @@ export function ReservationProvider({
       (item) => item.id === input.tableId,
     );
 
-    if (!table || table.isEnabled === false) {
+    if (!table || !isTablePhysicallyAvailable(table)) {
+      console.warn(
+        "Reservation creation blocked: the selected table is physically unavailable.",
+      );
       return null;
     }
 
@@ -792,7 +858,6 @@ export function ReservationProvider({
       return null;
     }
 
-    // The admin-configured duration determines the saved end time.
     const bookingSlot = applyDefaultReservationDuration(
       input.slot,
       settings.defaultReservationDurationMinutes,
@@ -825,7 +890,6 @@ export function ReservationProvider({
       return null;
     }
 
-    // Customer-created reservations may only start as pending.
     if (
       input.status !== undefined &&
       input.status !== "pending"
@@ -833,7 +897,6 @@ export function ReservationProvider({
       return null;
     }
 
-    // Check the latest reservation reference before creation.
     if (
       !isTableAvailableForReservationInternal(
         input.tableId,
@@ -853,10 +916,12 @@ export function ReservationProvider({
 
     const configuredPartialPaymentAmount = Math.min(
       configuredReservationAmount,
-      Math.max(0, Number(settings.reservationPartialPaymentAmount) || 0),
+      Math.max(
+        0,
+        Number(settings.reservationPartialPaymentAmount) || 0,
+      ),
     );
 
-    // Reject malformed or overpaid raw values before normalization can clamp them.
     if (input.payment) {
       const rawAmountDue = Number(input.payment.amountDue);
       const rawAmountPaid = Number(input.payment.amountPaid);
@@ -876,7 +941,8 @@ export function ReservationProvider({
     }
 
     const payment = normalizePayment(
-      input.payment ?? createDefaultPayment(configuredReservationAmount),
+      input.payment ??
+        createDefaultPayment(configuredReservationAmount),
     );
 
     if (
@@ -905,20 +971,16 @@ export function ReservationProvider({
       slot: bookingSlot,
       status: "pending",
       payment,
-      orderId: input.orderId,
       createdAt: new Date().toISOString(),
     };
 
-    // Update the reference immediately.
-    // A second rapid submission will now detect this booking.
+    // Update the reference immediately to prevent duplicate submissions.
     const nextReservations = [
       ...reservationsRef.current,
       reservation,
     ];
 
     reservationsRef.current = nextReservations;
-
-    // Update React state and preserve localStorage persistence.
     setReservations(nextReservations);
 
     recordReservationEvent(
@@ -931,43 +993,243 @@ export function ReservationProvider({
     return reservation;
   };
 
-  // =========================================================
-  // UPDATE RESERVATION STATUS HELPER
-  // =========================================================
+  // =======================================================
+  // RESERVATION STATUS TRANSITION INTEGRITY
+  // =======================================================
 
-  // Updates both the synchronous reference and React state.
+  const ALLOWED_RESERVATION_TRANSITIONS: Record<
+    TableReservationStatus,
+    readonly TableReservationStatus[]
+  > = {
+    pending: [
+      "confirmed",
+      "waiting",
+      "cancelled",
+      "no-show",
+    ],
+    confirmed: [
+      "checked-in",
+      "waiting",
+      "cancelled",
+      "no-show",
+    ],
+    waiting: [
+      "checked-in",
+      "cancelled",
+      "no-show",
+    ],
+    "checked-in": ["completed"],
+    cancelled: [],
+    completed: [],
+    "no-show": [],
+  };
+
   const updateReservationStatus = (
     reservationId: string,
     nextStatus: TableReservationStatus,
-  ) => {
-    const nextReservations = reservationsRef.current.map((item) =>
-      item.id === reservationId
-        ? { ...item, status: nextStatus }
-        : item,
+  ): boolean => {
+    const currentReservations = reservationsRef.current;
+
+    const reservation = currentReservations.find(
+      (item) => item.id === reservationId,
+    );
+
+    if (!reservation) {
+      return false;
+    }
+
+    const allowedTransitions =
+      ALLOWED_RESERVATION_TRANSITIONS[reservation.status];
+
+    if (!allowedTransitions.includes(nextStatus)) {
+      console.warn(
+        `Invalid reservation transition: ${reservation.status} -> ${nextStatus}`,
+      );
+
+      return false;
+    }
+
+    const nextReservations = currentReservations.map(
+      (item) =>
+        item.id === reservationId
+          ? { ...item, status: nextStatus }
+          : item,
     );
 
     reservationsRef.current = nextReservations;
     setReservations(nextReservations);
+
+    return true;
   };
 
-  // =========================================================
-  // CANCEL RESERVATION
-  // =========================================================
+  // =======================================================
+  // RESERVATION ↔ ORDER LINKING
+  // =======================================================
 
-  const cancelReservation = (reservationId: string) => {
+  const linkReservationToOrder = (
+    reservationId: string,
+    orderId: string,
+  ): boolean => {
+    if (
+      !reservationId ||
+      typeof orderId !== "string" ||
+      !orderId.trim()
+    ) {
+      return false;
+    }
+
+    const currentReservations = reservationsRef.current;
+
+    const reservation = currentReservations.find(
+      (item) => item.id === reservationId,
+    );
+
+    if (
+      !reservation ||
+      reservation.status !== "checked-in"
+    ) {
+      return false;
+    }
+
+    // Never overwrite an existing order link.
+    if (reservation.orderId) {
+      return reservation.orderId === orderId;
+    }
+
+    // One order cannot belong to multiple reservations.
+    const duplicateLink = currentReservations.some(
+      (item) =>
+        item.id !== reservationId &&
+        item.orderId === orderId,
+    );
+
+    if (duplicateLink) {
+      return false;
+    }
+
+    const nextReservations = currentReservations.map(
+      (item) =>
+        item.id === reservationId
+          ? { ...item, orderId }
+          : item,
+    );
+
+    reservationsRef.current = nextReservations;
+    setReservations(nextReservations);
+
+    recordStaffHistoryEvent({
+      dedupeKey: `reservation-order-linked-${reservationId}-${orderId}`,
+      category: "reservation",
+      title: "Reservation Linked to Order",
+      description: `Reservation ${reservationId} was linked to order ${orderId}.`,
+      entityId: reservationId,
+    });
+
+    return true;
+  };
+
+  const completeReservationForOrder = (
+    reservationId: string,
+    orderId: string,
+  ): boolean => {
     const reservation = reservationsRef.current.find(
       (item) => item.id === reservationId,
     );
 
     if (
       !reservation ||
-      reservation.status === "completed" ||
-      reservation.status === "cancelled"
+      reservation.orderId !== orderId ||
+      reservation.status !== "checked-in"
     ) {
+      return false;
+    }
+
+    if (
+      !updateReservationStatus(
+        reservationId,
+        "completed",
+      )
+    ) {
+      return false;
+    }
+
+    recordReservationEvent(
+      reservation,
+      "completed",
+      "Reservation Completed",
+      `Reservation ${reservationId} was completed with order ${orderId}.`,
+    );
+
+    return true;
+  };
+
+  const unlinkReservationFromOrder = (
+    reservationId: string,
+    orderId: string,
+  ): boolean => {
+    const currentReservations = reservationsRef.current;
+
+    const reservation = currentReservations.find(
+      (item) => item.id === reservationId,
+    );
+
+    if (
+      !reservation ||
+      reservation.orderId !== orderId
+    ) {
+      return false;
+    }
+
+    const nextReservations = currentReservations.map(
+      (item) => {
+        if (item.id !== reservationId) {
+          return item;
+        }
+
+        const updatedReservation = { ...item };
+        delete updatedReservation.orderId;
+
+        return updatedReservation;
+      },
+    );
+
+    reservationsRef.current = nextReservations;
+    setReservations(nextReservations);
+
+    recordStaffHistoryEvent({
+      dedupeKey: `reservation-order-unlinked-${reservationId}-${orderId}`,
+      category: "reservation",
+      title: "Reservation Order Link Removed",
+      description: `Order ${orderId} was cancelled and unlinked from reservation ${reservationId}.`,
+      entityId: reservationId,
+    });
+
+    return true;
+  };
+
+  // =======================================================
+  // CANCEL RESERVATION
+  // =======================================================
+
+  const cancelReservation = (
+    reservationId: string,
+  ) => {
+    const reservation = reservationsRef.current.find(
+      (item) => item.id === reservationId,
+    );
+
+    if (!reservation) {
       return;
     }
 
-    updateReservationStatus(reservationId, "cancelled");
+    if (
+      !updateReservationStatus(
+        reservationId,
+        "cancelled",
+      )
+    ) {
+      return;
+    }
 
     recordReservationEvent(
       reservation,
@@ -977,9 +1239,9 @@ export function ReservationProvider({
     );
   };
 
-  // =========================================================
+  // =======================================================
   // CONFIRM RESERVATION
-  // =========================================================
+  // =======================================================
 
   const confirmReservation = (
     reservationId: string,
@@ -1006,10 +1268,18 @@ export function ReservationProvider({
       console.warn(
         "Reservation confirmation blocked because the restaurant, table, or time is unavailable.",
       );
+
       return false;
     }
 
-    updateReservationStatus(reservationId, "confirmed");
+    if (
+      !updateReservationStatus(
+        reservationId,
+        "confirmed",
+      )
+    ) {
+      return false;
+    }
 
     recordReservationEvent(
       reservation,
@@ -1021,9 +1291,9 @@ export function ReservationProvider({
     return true;
   };
 
-  // =========================================================
+  // =======================================================
   // CHECK IN RESERVATION
-  // =========================================================
+  // =======================================================
 
   const checkInReservation = (
     reservationId: string,
@@ -1032,16 +1302,30 @@ export function ReservationProvider({
       (item) => item.id === reservationId,
     );
 
+    if (!reservation) {
+      return false;
+    }
+
+    const table = tables.find(
+      (item) => item.id === reservation.tableId,
+    );
+
+    if (!isTablePhysicallyAvailable(table)) {
+      console.warn(
+        "Reservation check-in blocked: the assigned table is unavailable.",
+      );
+
+      return false;
+    }
+
     if (
-      !reservation ||
-      !["pending", "confirmed", "waiting"].includes(
-        reservation.status,
+      !updateReservationStatus(
+        reservationId,
+        "checked-in",
       )
     ) {
       return false;
     }
-
-    updateReservationStatus(reservationId, "checked-in");
 
     recordReservationEvent(
       reservation,
@@ -1053,9 +1337,9 @@ export function ReservationProvider({
     return true;
   };
 
-  // =========================================================
+  // =======================================================
   // MOVE RESERVATION TO WAITING
-  // =========================================================
+  // =======================================================
 
   const sendReservationToWaiting = (
     reservationId: string,
@@ -1064,14 +1348,18 @@ export function ReservationProvider({
       (item) => item.id === reservationId,
     );
 
-    if (
-      !reservation ||
-      !["pending", "confirmed"].includes(reservation.status)
-    ) {
+    if (!reservation) {
       return false;
     }
 
-    updateReservationStatus(reservationId, "waiting");
+    if (
+      !updateReservationStatus(
+        reservationId,
+        "waiting",
+      )
+    ) {
+      return false;
+    }
 
     recordReservationEvent(
       reservation,
@@ -1083,23 +1371,29 @@ export function ReservationProvider({
     return true;
   };
 
-  // =========================================================
+  // =======================================================
   // COMPLETE RESERVATION
-  // =========================================================
+  // =======================================================
 
-  const completeReservation = (reservationId: string) => {
+  const completeReservation = (
+    reservationId: string,
+  ) => {
     const reservation = reservationsRef.current.find(
       (item) => item.id === reservationId,
     );
 
-    if (
-      !reservation ||
-      reservation.status !== "checked-in"
-    ) {
+    if (!reservation) {
       return;
     }
 
-    updateReservationStatus(reservationId, "completed");
+    if (
+      !updateReservationStatus(
+        reservationId,
+        "completed",
+      )
+    ) {
+      return;
+    }
 
     recordReservationEvent(
       reservation,
@@ -1109,25 +1403,29 @@ export function ReservationProvider({
     );
   };
 
-  // =========================================================
+  // =======================================================
   // MARK RESERVATION AS NO-SHOW
-  // =========================================================
+  // =======================================================
 
-  const markReservationNoShow = (reservationId: string) => {
+  const markReservationNoShow = (
+    reservationId: string,
+  ) => {
     const reservation = reservationsRef.current.find(
       (item) => item.id === reservationId,
     );
 
+    if (!reservation) {
+      return;
+    }
+
     if (
-      !reservation ||
-      !["pending", "confirmed", "waiting"].includes(
-        reservation.status,
+      !updateReservationStatus(
+        reservationId,
+        "no-show",
       )
     ) {
       return;
     }
-
-    updateReservationStatus(reservationId, "no-show");
 
     recordReservationEvent(
       reservation,
@@ -1137,23 +1435,27 @@ export function ReservationProvider({
     );
   };
 
-  // =========================================================
+  // =======================================================
   // RESERVATION LOOKUPS
-  // =========================================================
+  // =======================================================
 
-  const getReservationById = (reservationId: string) =>
-    reservations.find(
+  const getReservationById = (
+    reservationId: string,
+  ) =>
+    reservationsRef.current.find(
       (reservation) => reservation.id === reservationId,
     );
 
-  const getReservationsForTable = (tableId: string) =>
-    reservations.filter(
+  const getReservationsForTable = (
+    tableId: string,
+  ) =>
+    reservationsRef.current.filter(
       (reservation) => reservation.tableId === tableId,
     );
 
-  // =========================================================
+  // =======================================================
   // PUBLIC AVAILABILITY FUNCTIONS
-  // =========================================================
+  // =======================================================
 
   const isTableAvailableForReservation = (
     tableId: string,
@@ -1241,7 +1543,7 @@ export function ReservationProvider({
     }
 
     return tables.filter((table) => {
-      if (table.isEnabled === false) {
+      if (!isTablePhysicallyAvailable(table)) {
         return false;
       }
 
@@ -1260,9 +1562,9 @@ export function ReservationProvider({
     });
   };
 
-  // =========================================================
+  // =======================================================
   // CONTEXT VALUE
-  // =========================================================
+  // =======================================================
 
   const value = useMemo<ReservationContextValue>(
     () => ({
@@ -1274,6 +1576,11 @@ export function ReservationProvider({
       sendReservationToWaiting,
       completeReservation,
       markReservationNoShow,
+
+      linkReservationToOrder,
+      completeReservationForOrder,
+      unlinkReservationFromOrder,
+
       getReservationById,
       getReservationsForTable,
       isTableAvailableForReservation,
