@@ -1,3 +1,4 @@
+
 // =========================================================
 // SMART CAFE - CART CONTEXT
 // =========================================================
@@ -32,24 +33,13 @@ import type { MenuCustomization, MenuItem } from "../types/Menu";
 
 export interface CartItem {
   cartItemId: string;
-
   menuItemId: string;
   name: string;
-
-  // Original menu price before customizations.
   basePrice: number;
-
-  // Final customization objects with their prices.
   customizations: MenuCustomization[];
-
-  // Extra instructions from customer.
   specialInstructions?: string;
-
-  // Final price for one unit.
   unitPrice: number;
-
   quantity: number;
-
   image?: string;
 }
 
@@ -59,9 +49,7 @@ export interface CartItem {
 
 interface CartContextType {
   items: CartItem[];
-
   itemCount: number;
-
   subtotal: number;
 
   addItem: (
@@ -72,9 +60,7 @@ interface CartContextType {
   ) => void;
 
   updateQuantity: (cartItemId: string, quantity: number) => void;
-
   removeItem: (cartItemId: string) => void;
-
   clearCart: () => void;
 }
 
@@ -98,10 +84,94 @@ function calculateCustomizationTotal(
 }
 
 // =========================================================
+// CART DATA VALIDATION
+// =========================================================
+
+// Validate saved customization data.
+function isValidCustomization(
+  value: unknown,
+): value is MenuCustomization {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+
+  const option = value as Record<string, unknown>;
+
+  return (
+    typeof option.id === "string" &&
+    typeof option.name === "string" &&
+    (
+      option.price === undefined ||
+      (
+        typeof option.price === "number" &&
+        Number.isFinite(option.price) &&
+        option.price >= 0
+      )
+    )
+  );
+}
+
+// Validate saved cart items before using them.
+function isValidCartItem(value: unknown): value is CartItem {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+
+  const item = value as Record<string, unknown>;
+
+  if (
+    typeof item.cartItemId !== "string" ||
+    typeof item.menuItemId !== "string" ||
+    typeof item.name !== "string" ||
+
+    typeof item.basePrice !== "number" ||
+    !Number.isFinite(item.basePrice) ||
+    item.basePrice < 0 ||
+
+    typeof item.unitPrice !== "number" ||
+    !Number.isFinite(item.unitPrice) ||
+    item.unitPrice < 0 ||
+
+    typeof item.quantity !== "number" ||
+    !Number.isInteger(item.quantity) ||
+    item.quantity <= 0 ||
+
+    !Array.isArray(item.customizations)
+  ) {
+    return false;
+  }
+
+  const validCustomizations = item.customizations.every(
+    isValidCustomization,
+  );
+
+  if (!validCustomizations) {
+    return false;
+  }
+
+  if (
+    item.specialInstructions !== undefined &&
+    typeof item.specialInstructions !== "string"
+  ) {
+    return false;
+  }
+
+  if (
+    item.image !== undefined &&
+    typeof item.image !== "string"
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+// =========================================================
 // PROVIDER
 // =========================================================
 
 export function CartProvider({ children }: { children: ReactNode }) {
+  // Load and validate saved cart data.
   const [items, setItems] = useState<CartItem[]>(() => {
     try {
       const savedCart = localStorage.getItem(CART_STORAGE_KEY);
@@ -110,8 +180,16 @@ export function CartProvider({ children }: { children: ReactNode }) {
         return [];
       }
 
-      return JSON.parse(savedCart) as CartItem[];
-    } catch {
+      const parsed: unknown = JSON.parse(savedCart);
+
+      if (!Array.isArray(parsed)) {
+        console.warn("Smart Cafe: Invalid saved cart format.");
+        return [];
+      }
+
+      return parsed.filter(isValidCartItem);
+    } catch (error) {
+      console.error("Smart Cafe: Could not load saved cart.", error);
       return [];
     }
   });
@@ -121,7 +199,14 @@ export function CartProvider({ children }: { children: ReactNode }) {
   // =======================================================
 
   useEffect(() => {
-    localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(items));
+    try {
+      localStorage.setItem(
+        CART_STORAGE_KEY,
+        JSON.stringify(items),
+      );
+    } catch (error) {
+      console.error("Smart Cafe: Could not save cart.", error);
+    }
   }, [items]);
 
   // =======================================================
@@ -140,12 +225,6 @@ export function CartProvider({ children }: { children: ReactNode }) {
     const unitPrice = menuItem.price + customizationTotal;
 
     // Create a stable ID for this exact configuration.
-    //
-    // Example:
-    // Burger + Cheese + "No onion"
-    //
-    // is different from:
-    // Burger + Cheese + "Extra spicy"
     const customizationKey = customizations
       .map((item) => item.id)
       .sort()
@@ -175,10 +254,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
       const newItem: CartItem = {
         cartItemId,
-
         menuItemId: menuItem.id,
         name: menuItem.name,
-
         basePrice: menuItem.price,
 
         customizations: customizations.map((customization) => ({
@@ -189,9 +266,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
           specialInstructions.trim() || undefined,
 
         unitPrice,
-
         quantity,
-
         image: menuItem.image,
       };
 
@@ -206,6 +281,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
   function updateQuantity(cartItemId: string, quantity: number) {
     if (quantity <= 0) {
       removeItem(cartItemId);
+      return;
+    }
+
+    if (!Number.isInteger(quantity)) {
       return;
     }
 

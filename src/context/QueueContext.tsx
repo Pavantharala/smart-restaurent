@@ -59,6 +59,10 @@ interface QueueContextType {
 
 const QueueContext = createContext<QueueContextType | undefined>(undefined);
 
+// =========================================================
+// QUEUE NORMALIZATION
+// =========================================================
+
 function normalizeQueueStatus(value: unknown): QueueStatus {
   if (
     value === "waiting" ||
@@ -76,64 +80,77 @@ function normalizeQueueStatus(value: unknown): QueueStatus {
 function normalizeQueue(value: unknown): QueueEntry[] {
   if (!Array.isArray(value)) return [];
 
-  return value.map((rawEntry, index) => {
-    const entry =
-      rawEntry && typeof rawEntry === "object"
-        ? (rawEntry as Record<string, unknown>)
-        : {};
+  return value.flatMap((rawEntry, index) => {
+    if (
+      !rawEntry ||
+      typeof rawEntry !== "object" ||
+      Array.isArray(rawEntry)
+    ) {
+      return [];
+    }
+
+    const entry = rawEntry as Record<string, unknown>;
 
     const partySize = Number(entry.partySize);
     const position = Number(entry.position);
     const wait = Number(entry.estimatedWaitMinutes);
 
-    return {
-      ...entry,
-      id:
-        typeof entry.id === "string"
-          ? entry.id
-          : `Q${Date.now()}-${index}`,
-      queueToken:
-        typeof entry.queueToken === "string"
-          ? entry.queueToken
-          : `${QUEUE_TOKEN_PREFIX}-${Date.now()}-${index}`,
-      customerId:
-        typeof entry.customerId === "string"
-          ? entry.customerId
-          : `guest-${index}`,
-      orderId:
-        typeof entry.orderId === "string"
-          ? entry.orderId
-          : undefined,
-      reservationId:
-        typeof entry.reservationId === "string"
-          ? entry.reservationId
-          : undefined,
-      partySize:
-        Number.isFinite(partySize) && partySize > 0
-          ? partySize
-          : 1,
-      position:
-        Number.isFinite(position) && position >= 0
-          ? position
-          : 0,
-      estimatedWaitMinutes:
-        Number.isFinite(wait) && wait >= 0 ? wait : 0,
-      joinedAt:
-        typeof entry.joinedAt === "string"
-          ? entry.joinedAt
-          : new Date().toISOString(),
-      status: normalizeQueueStatus(entry.status),
-      assignedTableId:
-        typeof entry.assignedTableId === "string"
-          ? entry.assignedTableId
-          : undefined,
-      notifyWhenReady:
-        typeof entry.notifyWhenReady === "boolean"
-          ? entry.notifyWhenReady
-          : true,
-    } as QueueEntry;
+    return [
+      {
+        ...entry,
+        id:
+          typeof entry.id === "string" && entry.id.trim()
+            ? entry.id
+            : `Q${Date.now()}-${index}`,
+        queueToken:
+          typeof entry.queueToken === "string" &&
+          entry.queueToken.trim()
+            ? entry.queueToken
+            : `${QUEUE_TOKEN_PREFIX}-${Date.now()}-${index}`,
+        customerId:
+          typeof entry.customerId === "string" &&
+          entry.customerId.trim()
+            ? entry.customerId
+            : `guest-${index}`,
+        orderId:
+          typeof entry.orderId === "string"
+            ? entry.orderId
+            : undefined,
+        reservationId:
+          typeof entry.reservationId === "string"
+            ? entry.reservationId
+            : undefined,
+        partySize:
+          Number.isFinite(partySize) && partySize > 0
+            ? partySize
+            : 1,
+        position:
+          Number.isFinite(position) && position >= 0
+            ? position
+            : 0,
+        estimatedWaitMinutes:
+          Number.isFinite(wait) && wait >= 0 ? wait : 0,
+        joinedAt:
+          typeof entry.joinedAt === "string"
+            ? entry.joinedAt
+            : new Date().toISOString(),
+        status: normalizeQueueStatus(entry.status),
+        assignedTableId:
+          typeof entry.assignedTableId === "string"
+            ? entry.assignedTableId
+            : undefined,
+        notifyWhenReady:
+          typeof entry.notifyWhenReady === "boolean"
+            ? entry.notifyWhenReady
+            : true,
+      } as QueueEntry,
+    ];
   });
 }
+
+// =========================================================
+// DATE AND TIME HELPERS
+// =========================================================
 
 function padNumber(value: number): string {
   return String(value).padStart(2, "0");
@@ -153,6 +170,10 @@ function getLocalTimeKey(date: Date): string {
     padNumber(date.getMinutes()),
   ].join(":");
 }
+
+// =========================================================
+// QUEUE STATUS VALIDATION
+// =========================================================
 
 function isValidQueueStatusTransition(
   currentStatus: QueueStatus,
@@ -210,7 +231,15 @@ function getQueueStatusForOrderStatus(
   return null;
 }
 
-export function QueueProvider({ children }: { children: ReactNode }) {
+// =========================================================
+// QUEUE PROVIDER
+// =========================================================
+
+export function QueueProvider({
+  children,
+}: {
+  children: ReactNode;
+}) {
   const { settings } = useSettings();
 
   const {
@@ -225,11 +254,13 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     reservations,
     hasConflictingReservationForTable,
     checkInReservation,
+    rollbackReservationCheckIn,
   } = useReservation();
 
   const [queue, setQueue] = useState<QueueEntry[]>(() => {
     try {
       const saved = localStorage.getItem(QUEUE_STORAGE_KEY);
+
       return saved ? normalizeQueue(JSON.parse(saved)) : [];
     } catch (error) {
       console.error("Failed to load Smart Cafe queue:", error);
@@ -237,15 +268,37 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     }
   });
 
-  const saveQueue = (updatedQueue: QueueEntry[]) => {
+  // =======================================================
+  // QUEUE PERSISTENCE
+  // =======================================================
+
+  // Save first. Return false if browser storage rejects the update.
+  const saveQueue = (updatedQueue: QueueEntry[]): boolean => {
     try {
       localStorage.setItem(
         QUEUE_STORAGE_KEY,
         JSON.stringify(updatedQueue),
       );
+
+      return true;
     } catch (error) {
       console.error("Failed to save Smart Cafe queue:", error);
+      return false;
     }
+  };
+
+  // Persist before changing React state.
+  const commitQueue = (updatedQueue: QueueEntry[]): boolean => {
+    if (!saveQueue(updatedQueue)) {
+      console.warn(
+        "Smart Cafe queue update cancelled because persistence failed.",
+      );
+
+      return false;
+    }
+
+    setQueue(updatedQueue);
+    return true;
   };
 
   const recordQueueStatusChange = (
@@ -263,12 +316,18 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  // =======================================================
+  // TABLE RELEASE AND RESTORATION
+  // =======================================================
+
   // Release only a reserved table that has no active order.
   const safelyReleaseQueueTable = (tableId: string): boolean => {
     const table = getTableById(tableId);
 
     if (!table) {
-      console.warn(`Queue could not release table ${tableId}: not found.`);
+      console.warn(
+        `Queue could not release table ${tableId}: not found.`,
+      );
       return false;
     }
 
@@ -291,24 +350,82 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     return getTableById(tableId)?.status === "available";
   };
 
-  const releaseTableForCancellation = (tableId: string): void => {
+  const releaseTableForCancellation = (tableId: string): boolean => {
     const table = getTableById(tableId);
 
     if (
-      table &&
-      table.status === "reserved" &&
-      !table.orderId
+      !table ||
+      table.status !== "reserved" ||
+      table.orderId
     ) {
-      updateTableStatus(tableId, "available");
-      return;
+      console.warn(
+        `Queue did not release table ${tableId} because it is missing, changed, or order-owned.`,
+      );
+
+      return false;
     }
 
-    console.warn(
-      `Queue did not release table ${tableId} because it is missing, changed, or order-owned.`,
-    );
+    return safelyReleaseQueueTable(tableId);
   };
 
-  // Synchronize queue changes made in another browser tab.
+  // Restore a table to reserved state after a failed queue operation.
+  const restoreReservedTable = (
+    tableId: string,
+    expectedOrderId?: string,
+  ): boolean => {
+    let table = getTableById(tableId);
+
+    if (!table) {
+      console.error(
+        `Queue rollback failed: table ${tableId} was not found.`,
+      );
+      return false;
+    }
+
+    if (expectedOrderId) {
+      if (table.orderId !== expectedOrderId) {
+        console.error(
+          "Queue rollback blocked: table order ownership changed.",
+          { tableId, expectedOrderId, actualOrderId: table.orderId },
+        );
+        return false;
+      }
+
+      clearTableOrder(tableId, expectedOrderId);
+      table = getTableById(tableId);
+    } else if (table.orderId) {
+      console.error(
+        "Queue rollback blocked: table is owned by an order.",
+        { tableId, orderId: table.orderId },
+      );
+      return false;
+    }
+
+    if (!table) return false;
+
+    if (table.status !== "reserved") {
+      updateTableStatus(tableId, "reserved");
+    }
+
+    const restoredTable = getTableById(tableId);
+
+    const restored =
+      restoredTable?.status === "reserved" &&
+      !restoredTable.orderId;
+
+    if (!restored) {
+      console.error(
+        `Queue rollback could not restore table ${tableId} to reserved.`,
+      );
+    }
+
+    return restored;
+  };
+
+  // =======================================================
+  // CROSS-TAB QUEUE SYNCHRONIZATION
+  // =======================================================
+
   useEffect(() => {
     const handleStorageChange = (event: StorageEvent) => {
       if (event.key !== QUEUE_STORAGE_KEY) return;
@@ -321,7 +438,10 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       try {
         setQueue(normalizeQueue(JSON.parse(event.newValue)));
       } catch (error) {
-        console.error("Failed to synchronize Smart Cafe queue:", error);
+        console.error(
+          "Failed to synchronize Smart Cafe queue:",
+          error,
+        );
       }
     };
 
@@ -331,6 +451,10 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       window.removeEventListener("storage", handleStorageChange);
     };
   }, []);
+
+  // =======================================================
+  // TOKEN GENERATION
+  // =======================================================
 
   const generateQueueToken = (orderId?: string): string => {
     if (orderId) {
@@ -350,8 +474,13 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       .slice(2, 6)}`;
   };
 
+  // =======================================================
+  // PROJECTED RESERVATION SLOT
+  // =======================================================
+
   const createProjectedQueueSlot = () => {
     const start = new Date();
+
     const end = new Date(
       start.getTime() +
         settings.queueProjectedUsageMinutes * 60 * 1000,
@@ -367,6 +496,10 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       endTime: getLocalTimeKey(end),
     };
   };
+
+  // =======================================================
+  // QUEUE RECALCULATION
+  // =======================================================
 
   const recalculateQueue = (
     currentQueue: QueueEntry[],
@@ -392,12 +525,16 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         ...entry,
         position: activePosition,
         estimatedWaitMinutes:
-          activePosition * settings.queueWaitTimePerPositionMinutes,
+          activePosition *
+          settings.queueWaitTimePerPositionMinutes,
       };
     });
   };
 
-  // Synchronize queue status with order lifecycle changes.
+  // =======================================================
+  // ORDER LIFECYCLE SYNCHRONIZATION
+  // =======================================================
+
   useEffect(() => {
     const handleOrderLifecycle = (event: Event) => {
       const detail = (
@@ -436,14 +573,6 @@ export function QueueProvider({ children }: { children: ReactNode }) {
 
       if (!nextStatus) return;
 
-      if (
-        nextStatus === "cancelled" &&
-        entry.status === "table-ready" &&
-        entry.assignedTableId
-      ) {
-        releaseTableForCancellation(entry.assignedTableId);
-      }
-
       const updatedQueue = recalculateQueue(
         queue.map((item) =>
           item.id === entry.id
@@ -452,12 +581,26 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         ),
       );
 
-      setQueue(updatedQueue);
-      saveQueue(updatedQueue);
+      // Do not release the table or update state if saving fails.
+      if (!commitQueue(updatedQueue)) {
+        return;
+      }
+
+      if (
+        nextStatus === "cancelled" &&
+        entry.status === "table-ready" &&
+        entry.assignedTableId
+      ) {
+        releaseTableForCancellation(entry.assignedTableId);
+      }
+
       recordQueueStatusChange(entry, nextStatus);
     };
 
-    window.addEventListener(ORDER_LIFECYCLE_EVENT, handleOrderLifecycle);
+    window.addEventListener(
+      ORDER_LIFECYCLE_EVENT,
+      handleOrderLifecycle,
+    );
 
     return () => {
       window.removeEventListener(
@@ -467,30 +610,50 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     };
   }, [queue, settings, tables, updateTableStatus]);
 
-  // Synchronize order changes made in another browser tab.
+  // =======================================================
+  // CROSS-TAB ORDER SYNCHRONIZATION
+  // =======================================================
+
   useEffect(() => {
     const handleOrderStorageChange = (event: StorageEvent) => {
-      if (event.key !== ORDERS_STORAGE_KEY || !event.newValue) return;
+      if (
+        event.key !== ORDERS_STORAGE_KEY ||
+        !event.newValue
+      ) {
+        return;
+      }
 
       try {
         const storedOrders: unknown = JSON.parse(event.newValue);
 
         if (!Array.isArray(storedOrders)) return;
 
+        const validOrders = storedOrders.filter(
+          (
+            item,
+          ): item is {
+            id?: string;
+            queueEntryId?: string;
+            status?: string;
+          } =>
+            item !== null &&
+            typeof item === "object" &&
+            !Array.isArray(item) &&
+            (typeof item.id === "string" ||
+              typeof item.queueEntryId === "string") &&
+            typeof item.status === "string",
+        );
+
         let hasChanges = false;
-        const tablesToRelease = new Set<string>();
+
         const changedEntries: {
           entry: QueueEntry;
           nextStatus: QueueStatus;
         }[] = [];
 
         const updatedQueue = queue.map((entry) => {
-          const order = storedOrders.find(
-            (item: {
-              id?: string;
-              queueEntryId?: string;
-              status?: string;
-            }) =>
+          const order = validOrders.find(
+            (item) =>
               (entry.orderId && item.id === entry.orderId) ||
               entry.id === item.queueEntryId,
           );
@@ -514,32 +677,33 @@ export function QueueProvider({ children }: { children: ReactNode }) {
             return entry;
           }
 
-          if (
-            nextStatus === "cancelled" &&
-            entry.status === "table-ready" &&
-            entry.assignedTableId
-          ) {
-            tablesToRelease.add(entry.assignedTableId);
-          }
-
           hasChanges = true;
           changedEntries.push({ entry, nextStatus });
 
           return { ...entry, status: nextStatus };
         });
 
-        for (const tableId of tablesToRelease) {
-          releaseTableForCancellation(tableId);
+        if (!hasChanges) return;
+
+        const recalculated = recalculateQueue(updatedQueue);
+
+        // Persist the queue before changing table state.
+        if (!commitQueue(recalculated)) {
+          return;
         }
 
-        if (hasChanges) {
-          const recalculated = recalculateQueue(updatedQueue);
-          setQueue(recalculated);
-          saveQueue(recalculated);
+        for (const { entry, nextStatus } of changedEntries) {
+          if (
+            nextStatus === "cancelled" &&
+            entry.status === "table-ready" &&
+            entry.assignedTableId
+          ) {
+            releaseTableForCancellation(
+              entry.assignedTableId,
+            );
+          }
 
-          changedEntries.forEach(({ entry, nextStatus }) => {
-            recordQueueStatusChange(entry, nextStatus);
-          });
+          recordQueueStatusChange(entry, nextStatus);
         }
       } catch (error) {
         console.error(
@@ -549,12 +713,22 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       }
     };
 
-    window.addEventListener("storage", handleOrderStorageChange);
+    window.addEventListener(
+      "storage",
+      handleOrderStorageChange,
+    );
 
     return () => {
-      window.removeEventListener("storage", handleOrderStorageChange);
+      window.removeEventListener(
+        "storage",
+        handleOrderStorageChange,
+      );
     };
   }, [queue, settings, tables, updateTableStatus]);
+
+  // =======================================================
+  // ADD CUSTOMER TO QUEUE
+  // =======================================================
 
   const addToQueue = (input: {
     customerId: string;
@@ -567,10 +741,16 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       throw new Error("Party size must be a positive number.");
     }
 
-    const orderError = validateQueueOrderReference(queue, input.orderId);
+    const orderError = validateQueueOrderReference(
+      queue,
+      input.orderId,
+    );
 
     if (orderError) {
-      console.warn("Smart Cafe: Queue order validation failed:", orderError);
+      console.warn(
+        "Smart Cafe: Queue order validation failed:",
+        orderError,
+      );
       throw new Error(orderError);
     }
 
@@ -594,7 +774,10 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     const idError = validateQueueEntryId(queue, queueId);
 
     if (idError) {
-      console.error("Smart Cafe: Queue ID validation failed:", idError);
+      console.error(
+        "Smart Cafe: Queue ID validation failed:",
+        idError,
+      );
       throw new Error(idError);
     }
 
@@ -612,10 +795,16 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       notifyWhenReady: input.notifyWhenReady ?? true,
     };
 
-    const updatedQueue = recalculateQueue([...queue, newEntry]);
+    const updatedQueue = recalculateQueue([
+      ...queue,
+      newEntry,
+    ]);
 
-    setQueue(updatedQueue);
-    saveQueue(updatedQueue);
+    if (!commitQueue(updatedQueue)) {
+      throw new Error(
+        "Could not add customer to queue because saving failed.",
+      );
+    }
 
     recordStaffHistoryEvent({
       dedupeKey: `queue-created-${newEntry.id}`,
@@ -631,6 +820,10 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     );
   };
 
+  // =======================================================
+  // QUEUE LOOKUPS
+  // =======================================================
+
   const getQueueEntryById = (id: string) =>
     queue.find((entry) => entry.id === id);
 
@@ -640,14 +833,22 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   const getQueueEntryByToken = (token: string) =>
     queue.find((entry) => entry.queueToken === token);
 
+  // =======================================================
+  // UPDATE QUEUE STATUS
+  // =======================================================
+
   const updateQueueStatus = (
     queueEntryId: string,
     status: QueueStatus,
   ): boolean => {
-    const entry = queue.find((item) => item.id === queueEntryId);
+    const entry = queue.find(
+      (item) => item.id === queueEntryId,
+    );
 
     if (!entry) {
-      console.warn(`Queue entry ${queueEntryId} was not found.`);
+      console.warn(
+        `Queue entry ${queueEntryId} was not found.`,
+      );
       return false;
     }
 
@@ -659,21 +860,32 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     }
 
     if (status === "table-ready" && !entry.assignedTableId) {
-      console.warn("A queue customer needs an assigned table first.");
+      console.warn(
+        "A queue customer needs an assigned table first.",
+      );
       return false;
     }
 
     if (status === "seated" && !entry.assignedTableId) {
-      console.warn("A seated queue customer needs an assigned table.");
+      console.warn(
+        "A seated queue customer needs an assigned table.",
+      );
       return false;
     }
 
-    if (
+    const shouldReleaseTable =
       status === "cancelled" &&
       entry.status === "table-ready" &&
-      entry.assignedTableId
-    ) {
-      releaseTableForCancellation(entry.assignedTableId);
+      !!entry.assignedTableId;
+
+    // Release first, but restore the table if queue persistence fails.
+    if (shouldReleaseTable && entry.assignedTableId) {
+      if (!releaseTableForCancellation(entry.assignedTableId)) {
+        console.warn(
+          "Queue cancellation stopped because the assigned table could not be released.",
+        );
+        return false;
+      }
     }
 
     const updatedQueue = recalculateQueue(
@@ -684,14 +896,34 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       ),
     );
 
-    setQueue(updatedQueue);
-    saveQueue(updatedQueue);
+    if (!commitQueue(updatedQueue)) {
+      if (shouldReleaseTable && entry.assignedTableId) {
+        const restored = restoreReservedTable(
+          entry.assignedTableId,
+        );
+
+        if (!restored) {
+          console.error(
+            "Queue cancellation rollback failed: the table could not be restored.",
+          );
+        }
+      }
+
+      return false;
+    }
+
     recordQueueStatusChange(entry, status);
 
     return true;
   };
 
-  const isTableProtectedByReservation = (tableId: string): boolean => {
+  // =======================================================
+  // RESERVATION PROTECTION
+  // =======================================================
+
+  const isTableProtectedByReservation = (
+    tableId: string,
+  ): boolean => {
     const projectedSlot = createProjectedQueueSlot();
 
     if (!projectedSlot) return true;
@@ -702,19 +934,29 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     );
   };
 
+  // =======================================================
+  // ASSIGN TABLE
+  // =======================================================
+
   const assignTable = (
     queueEntryId: string,
     tableId: string,
   ): boolean => {
-    const entry = queue.find((item) => item.id === queueEntryId);
+    const entry = queue.find(
+      (item) => item.id === queueEntryId,
+    );
 
     if (!entry) {
-      console.warn(`Queue entry ${queueEntryId} was not found.`);
+      console.warn(
+        `Queue entry ${queueEntryId} was not found.`,
+      );
       return false;
     }
 
     if (entry.status !== "waiting") {
-      console.warn("Only waiting customers can be assigned a table.");
+      console.warn(
+        "Only waiting customers can be assigned a table.",
+      );
       return false;
     }
 
@@ -731,12 +973,16 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     }
 
     if (table.capacity < entry.partySize) {
-      console.warn(`Table ${tableId} does not have enough capacity.`);
+      console.warn(
+        `Table ${tableId} does not have enough capacity.`,
+      );
       return false;
     }
 
     if (isTableProtectedByReservation(tableId)) {
-      console.warn(`Table ${tableId} conflicts with a reservation.`);
+      console.warn(
+        `Table ${tableId} conflicts with a reservation.`,
+      );
       return false;
     }
 
@@ -749,7 +995,9 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       reservedTable.status !== "reserved" ||
       reservedTable.orderId
     ) {
-      console.warn("Table assignment stopped because reserving the table failed.");
+      console.warn(
+        "Table assignment stopped because reserving the table failed.",
+      );
       return false;
     }
 
@@ -765,8 +1013,18 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       ),
     );
 
-    setQueue(updatedQueue);
-    saveQueue(updatedQueue);
+    if (!commitQueue(updatedQueue)) {
+      const restored = safelyReleaseQueueTable(tableId);
+
+      if (!restored) {
+        console.error(
+          "Queue assignment rollback failed: newly reserved table could not be released.",
+          { queueEntryId, tableId },
+        );
+      }
+
+      return false;
+    }
 
     recordStaffHistoryEvent({
       dedupeKey: `queue-table-assigned-${queueEntryId}-${tableId}`,
@@ -781,19 +1039,29 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     return true;
   };
 
+  // =======================================================
+  // CHANGE ASSIGNED TABLE
+  // =======================================================
+
   const changeAssignedTable = (
     queueEntryId: string,
     newTableId: string,
   ): boolean => {
-    const entry = queue.find((item) => item.id === queueEntryId);
+    const entry = queue.find(
+      (item) => item.id === queueEntryId,
+    );
 
     if (!entry) {
-      console.warn(`Queue entry ${queueEntryId} was not found.`);
+      console.warn(
+        `Queue entry ${queueEntryId} was not found.`,
+      );
       return false;
     }
 
     if (entry.status !== "table-ready") {
-      console.warn("Only table-ready queue entries can change tables.");
+      console.warn(
+        "Only table-ready queue entries can change tables.",
+      );
       return false;
     }
 
@@ -805,7 +1073,22 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     }
 
     if (oldTableId === newTableId) {
-      console.warn("The selected table is already assigned.");
+      console.warn(
+        "The selected table is already assigned.",
+      );
+      return false;
+    }
+
+    const oldTable = getTableById(oldTableId);
+
+    if (
+      !oldTable ||
+      oldTable.status !== "reserved" ||
+      oldTable.orderId
+    ) {
+      console.warn(
+        "Table reassignment stopped because the previous table is no longer safely reserved.",
+      );
       return false;
     }
 
@@ -822,15 +1105,20 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     }
 
     if (newTable.capacity < entry.partySize) {
-      console.warn(`Table ${newTableId} does not have enough capacity.`);
+      console.warn(
+        `Table ${newTableId} does not have enough capacity.`,
+      );
       return false;
     }
 
     if (isTableProtectedByReservation(newTableId)) {
-      console.warn(`Table ${newTableId} conflicts with a reservation.`);
+      console.warn(
+        `Table ${newTableId} conflicts with a reservation.`,
+      );
       return false;
     }
 
+    // Reserve the replacement table first.
     updateTableStatus(newTableId, "reserved");
 
     const reservedNewTable = getTableById(newTableId);
@@ -840,13 +1128,21 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       reservedNewTable.status !== "reserved" ||
       reservedNewTable.orderId
     ) {
-      console.warn("Table reassignment stopped because the new table could not be reserved.");
+      console.warn(
+        "Table reassignment stopped because the new table could not be reserved.",
+      );
       return false;
     }
 
+    // Release the previous table.
     if (!safelyReleaseQueueTable(oldTableId)) {
-      if (getTableById(newTableId)?.status === "reserved") {
-        updateTableStatus(newTableId, "available");
+      const releasedNewTable =
+        safelyReleaseQueueTable(newTableId);
+
+      if (!releasedNewTable) {
+        console.error(
+          "Table reassignment rollback failed: new table could not be released.",
+        );
       }
 
       console.warn(
@@ -868,8 +1164,29 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       ),
     );
 
-    setQueue(updatedQueue);
-    saveQueue(updatedQueue);
+    if (!commitQueue(updatedQueue)) {
+      // Restore the old table and release the replacement.
+      const oldTableRestored =
+        restoreReservedTable(oldTableId);
+
+      const newTableReleased =
+        safelyReleaseQueueTable(newTableId);
+
+      if (!oldTableRestored || !newTableReleased) {
+        console.error(
+          "Table reassignment rollback was incomplete.",
+          {
+            queueEntryId,
+            oldTableId,
+            newTableId,
+            oldTableRestored,
+            newTableReleased,
+          },
+        );
+      }
+
+      return false;
+    }
 
     recordStaffHistoryEvent({
       dedupeKey: `queue-table-changed-${queueEntryId}-${oldTableId}-${newTableId}`,
@@ -882,30 +1199,47 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     return true;
   };
 
-  // Seat the customer only after validating table ownership.
-  const markAsSeated = (queueEntryId: string): boolean => {
-    const entry = queue.find((item) => item.id === queueEntryId);
+  // =======================================================
+  // MARK CUSTOMER AS SEATED
+  // =======================================================
+
+  const markAsSeated = (
+    queueEntryId: string,
+  ): boolean => {
+    const entry = queue.find(
+      (item) => item.id === queueEntryId,
+    );
 
     if (!entry) {
-      console.warn(`Queue entry ${queueEntryId} was not found.`);
+      console.warn(
+        `Queue entry ${queueEntryId} was not found.`,
+      );
       return false;
     }
 
     if (entry.status !== "table-ready") {
-      console.warn("Only table-ready customers can be marked as seated.");
+      console.warn(
+        "Only table-ready customers can be marked as seated.",
+      );
       return false;
     }
 
     const tableId = entry.assignedTableId;
 
     if (!tableId) {
-      console.warn("Cannot seat customer without an assigned table.");
+      console.warn(
+        "Cannot seat customer without an assigned table.",
+      );
       return false;
     }
 
     const table = getTableById(tableId);
 
-    if (!table || table.status !== "reserved" || table.orderId) {
+    if (
+      !table ||
+      table.status !== "reserved" ||
+      table.orderId
+    ) {
       console.warn(
         "Seating blocked: assigned table is missing, no longer reserved, or already order-owned.",
         { queueEntryId, tableId },
@@ -914,6 +1248,11 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     }
 
     let reservationId: string | undefined;
+    let previousReservationStatus:
+      | "pending"
+      | "confirmed"
+      | "waiting"
+      | undefined;
 
     if (entry.reservationId) {
       const reservation = reservations.find(
@@ -929,14 +1268,22 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       ) {
         console.warn(
           "Seating blocked: linked reservation is missing, belongs to another table, or cannot be checked in.",
-          { queueEntryId, reservationId: entry.reservationId },
+          {
+            queueEntryId,
+            reservationId: entry.reservationId,
+          },
         );
         return false;
       }
 
       reservationId = reservation.id;
+      previousReservationStatus = reservation.status as
+        | "pending"
+        | "confirmed"
+        | "waiting";
     }
 
+    // Transition the physical table first.
     let tableTransitioned = false;
 
     if (entry.orderId) {
@@ -964,27 +1311,28 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       return false;
     }
 
-    if (reservationId && !checkInReservation(reservationId)) {
-      if (entry.orderId) {
-        clearTableOrder(tableId, entry.orderId);
+    // Check in the linked reservation.
+    if (
+      reservationId &&
+      !checkInReservation(reservationId)
+    ) {
+      const tableRestored = restoreReservedTable(
+        tableId,
+        entry.orderId,
+      );
 
-        const currentTable = getTableById(tableId);
-
-        if (currentTable && !currentTable.orderId) {
-          updateTableStatus(tableId, "reserved");
-        }
-      } else {
-        const currentTable = getTableById(tableId);
-
-        if (currentTable && !currentTable.orderId) {
-          updateTableStatus(tableId, "reserved");
-        }
+      if (!tableRestored) {
+        console.error(
+          "Seating rollback failed after reservation check-in failure.",
+          { queueEntryId, reservationId, tableId },
+        );
       }
 
       console.warn(
         "Seating stopped because reservation check-in failed.",
         { queueEntryId, reservationId },
       );
+
       return false;
     }
 
@@ -996,8 +1344,37 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       ),
     );
 
-    setQueue(updatedQueue);
-    saveQueue(updatedQueue);
+    // Save queue after table and reservation transitions.
+    if (!commitQueue(updatedQueue)) {
+      let reservationRestored = true;
+
+      if (reservationId && previousReservationStatus) {
+        reservationRestored = rollbackReservationCheckIn(
+          reservationId,
+          previousReservationStatus,
+        );
+      }
+
+      const tableRestored = restoreReservedTable(
+        tableId,
+        entry.orderId,
+      );
+
+      if (!reservationRestored || !tableRestored) {
+        console.error(
+          "Seating rollback was incomplete.",
+          {
+            queueEntryId,
+            reservationId,
+            tableId,
+            reservationRestored,
+            tableRestored,
+          },
+        );
+      }
+
+      return false;
+    }
 
     recordQueueStatusChange(entry, "seated");
 
@@ -1006,17 +1383,27 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       category: "queue",
       title: "Customer Seated",
       description: `Queue token ${entry.queueToken} was marked as seated.`,
-      entityId: queueEntryId,
+      entityId: entry.id,
     });
 
     return true;
   };
 
-  const cancelQueueEntry = (queueEntryId: string): boolean => {
-    const entry = queue.find((item) => item.id === queueEntryId);
+  // =======================================================
+  // CANCEL QUEUE ENTRY
+  // =======================================================
+
+  const cancelQueueEntry = (
+    queueEntryId: string,
+  ): boolean => {
+    const entry = queue.find(
+      (item) => item.id === queueEntryId,
+    );
 
     if (!entry) {
-      console.warn(`Queue entry ${queueEntryId} was not found.`);
+      console.warn(
+        `Queue entry ${queueEntryId} was not found.`,
+      );
       return false;
     }
 
@@ -1024,12 +1411,21 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       entry.status === "cancelled" ||
       entry.status === "completed"
     ) {
-      console.warn("This queue entry is already in a terminal state.");
+      console.warn(
+        "This queue entry is already in a terminal state.",
+      );
       return false;
     }
 
-    return updateQueueStatus(queueEntryId, "cancelled");
+    return updateQueueStatus(
+      queueEntryId,
+      "cancelled",
+    );
   };
+
+  // =======================================================
+  // GET WAITING ENTRIES
+  // =======================================================
 
   const getWaitingEntries = () =>
     queue.filter(
@@ -1037,6 +1433,10 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         entry.status === "waiting" ||
         entry.status === "table-ready",
     );
+
+  // =======================================================
+  // CONTEXT VALUE
+  // =======================================================
 
   const value = useMemo<QueueContextType>(
     () => ({
@@ -1058,6 +1458,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       reservations,
       hasConflictingReservationForTable,
       checkInReservation,
+      rollbackReservationCheckIn,
       settings,
       updateTableStatus,
       setTableOrder,
@@ -1073,11 +1474,17 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   );
 }
 
+// =========================================================
+// CUSTOM HOOK
+// =========================================================
+
 export function useQueue() {
   const context = useContext(QueueContext);
 
   if (!context) {
-    throw new Error("useQueue must be used inside QueueProvider");
+    throw new Error(
+      "useQueue must be used inside QueueProvider",
+    );
   }
 
   return context;

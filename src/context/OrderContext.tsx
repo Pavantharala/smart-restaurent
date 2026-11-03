@@ -1,3 +1,4 @@
+
 import {
   createContext,
   useContext,
@@ -407,7 +408,6 @@ export function OrderProvider({
         );
       }
 
-      // A reservation must not already belong to another order.
       if (reservation.orderId) {
         throw new Error(
           "This reservation is already linked to an order.",
@@ -615,7 +615,6 @@ export function OrderProvider({
     let reservationLinked = false;
 
     try {
-      // Link the reservation before saving the order.
       if (input.reservationId) {
         reservationLinked = linkReservationToOrder(
           input.reservationId,
@@ -634,39 +633,94 @@ export function OrderProvider({
       saveOrders(updatedOrders);
       setOrders(updatedOrders);
     } catch (error) {
-      // Roll back reservation linking.
+      // ------------------------------------------------------
+      // ROLLBACK RESERVATION LINK
+      // ------------------------------------------------------
+
       if (
         reservationLinked &&
         input.reservationId
       ) {
-        unlinkReservationFromOrder(
-          input.reservationId,
-          newOrder.id,
-        );
-      }
+        try {
+          const unlinked = unlinkReservationFromOrder(
+            input.reservationId,
+            newOrder.id,
+          );
 
-      // Roll back table assignment.
-      if (tableAssigned && input.tableId) {
-        clearTableOrder(
-          input.tableId,
-          newOrder.id,
-        );
-      }
-
-      // Roll back gaming session.
-      if (newOrder.gamingSessionId) {
-        const gamingSession = getGamingSessionById(
-          newOrder.gamingSessionId,
-        );
-
-        if (gamingSession) {
-          updateGamingSessionStatus(
-            gamingSession.id,
-            "cancelled",
+          if (!unlinked) {
+            console.warn(
+              "Smart Cafe: Reservation rollback was not completed.",
+              {
+                reservationId: input.reservationId,
+                orderId: newOrder.id,
+              },
+            );
+          }
+        } catch (rollbackError) {
+          console.error(
+            "Smart Cafe: Reservation rollback failed:",
+            rollbackError,
           );
         }
       }
 
+      // ------------------------------------------------------
+      // ROLLBACK TABLE ASSIGNMENT
+      // ------------------------------------------------------
+
+      if (tableAssigned && input.tableId) {
+        try {
+          const cleared = clearTableOrder(
+            input.tableId,
+            newOrder.id,
+          );
+
+          if (!cleared) {
+            console.warn(
+              "Smart Cafe: Table rollback was not completed.",
+              {
+                tableId: input.tableId,
+                orderId: newOrder.id,
+              },
+            );
+          }
+        } catch (rollbackError) {
+          console.error(
+            "Smart Cafe: Table rollback failed:",
+            rollbackError,
+          );
+        }
+      }
+
+      // ------------------------------------------------------
+      // ROLLBACK GAMING SESSION
+      // ------------------------------------------------------
+
+      if (newOrder.gamingSessionId) {
+        try {
+          const gamingSession = getGamingSessionById(
+            newOrder.gamingSessionId,
+          );
+
+          if (
+            gamingSession &&
+            gamingSession.status !== "cancelled" &&
+            gamingSession.status !== "expired"
+          ) {
+            updateGamingSessionStatus(
+              gamingSession.id,
+              "cancelled",
+            );
+          }
+        } catch (rollbackError) {
+          console.error(
+            "Smart Cafe: Gaming session rollback failed:",
+            rollbackError,
+          );
+        }
+      }
+
+      // Preserve the original order creation error.
       throw error;
     }
 
@@ -911,7 +965,6 @@ export function OrderProvider({
       // TABLE LIFECYCLE CLEANUP
       // ------------------------------------------------------
 
-      // Only the owning order can move its table to cleaning.
       if (
         updatedOrder.type === "dine-in" &&
         updatedOrder.tableId

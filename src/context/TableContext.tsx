@@ -1,3 +1,4 @@
+
 import {
   createContext,
   useContext,
@@ -33,7 +34,6 @@ interface TableContextType {
 
   updateTableStatus: (tableId: string, status: TableStatus) => void;
 
-  // Enable or disable a table for new customer assignments.
   setTableEnabled: (tableId: string, enabled: boolean) => boolean;
 
   setTableOrder: (
@@ -82,6 +82,7 @@ function isStoredOrderActive(orderId: string): boolean {
     if (!storedOrders) return true;
 
     const parsedOrders: unknown = JSON.parse(storedOrders);
+
     if (!Array.isArray(parsedOrders)) return true;
 
     const order = parsedOrders.find(
@@ -134,6 +135,7 @@ function loadSavedTables(): CafeTable[] {
       console.warn(
         "Smart Cafe: Invalid saved table data. Using initial tables.",
       );
+
       return initialTables.map(normalizeTable);
     }
 
@@ -161,10 +163,13 @@ function loadSavedTables(): CafeTable[] {
         return { ...mergedTable, status: "occupied" };
       }
 
-      console.warn("Smart Cafe: Repairing stale table/order connection.", {
-        tableId: initialTable.id,
-        orderId,
-      });
+      console.warn(
+        "Smart Cafe: Repairing stale table/order connection.",
+        {
+          tableId: initialTable.id,
+          orderId,
+        },
+      );
 
       return {
         ...mergedTable,
@@ -174,11 +179,16 @@ function loadSavedTables(): CafeTable[] {
     });
   } catch (error) {
     console.error("Smart Cafe: Failed to load saved table status:", error);
+
     return initialTables.map(normalizeTable);
   }
 }
 
-export function TableProvider({ children }: { children: ReactNode }) {
+export function TableProvider({
+  children,
+}: {
+  children: ReactNode;
+}) {
   const [selectedTable, setSelectedTable] =
     useState<CafeTable | null>(null);
 
@@ -189,19 +199,58 @@ export function TableProvider({ children }: { children: ReactNode }) {
   // Keep an immediate copy so ownership checks use the latest state.
   const tablesRef = useRef<CafeTable[]>(tables);
 
+  /**
+   * Persist first, then update React state.
+   *
+   * If localStorage fails, the state is not changed and callers
+   * receive false. This protects other contexts from assuming
+   * that an unsaved table operation succeeded.
+   */
   const commitTables = (
     updater: (currentTables: CafeTable[]) => CafeTable[],
-  ): CafeTable[] => {
+  ): boolean => {
     const nextTables = updater(tablesRef.current);
+
+    try {
+      localStorage.setItem(
+        TABLE_STATUS_KEY,
+        JSON.stringify(nextTables),
+      );
+    } catch (error) {
+      console.error(
+        "Smart Cafe: Table update could not be saved:",
+        error,
+      );
+
+      return false;
+    }
+
     tablesRef.current = nextTables;
     setTables(nextTables);
-    return nextTables;
+
+    return true;
   };
+
+  // Save normalized or repaired initial table data once on startup.
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        TABLE_STATUS_KEY,
+        JSON.stringify(tablesRef.current),
+      );
+    } catch (error) {
+      console.error(
+        "Smart Cafe: Failed to save initial table data:",
+        error,
+      );
+    }
+  }, []);
 
   // Restore the saved customer table session.
   useEffect(() => {
     try {
       const saved = localStorage.getItem(TABLE_SESSION_KEY);
+
       if (!saved) return;
 
       const parsed: unknown = JSON.parse(saved);
@@ -216,9 +265,10 @@ export function TableProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const liveTable = tables.find((table) => table.id === parsed.id);
+      const liveTable = tables.find(
+        (table) => table.id === parsed.id,
+      );
 
-      // A disabled table cannot start a new customer session.
       if (!liveTable || liveTable.isEnabled === false) {
         localStorage.removeItem(TABLE_SESSION_KEY);
         setSelectedTable(null);
@@ -227,7 +277,10 @@ export function TableProvider({ children }: { children: ReactNode }) {
 
       setSelectedTable(liveTable);
     } catch (error) {
-      console.error("Smart Cafe: Failed to restore table session:", error);
+      console.error(
+        "Smart Cafe: Failed to restore table session:",
+        error,
+      );
 
       try {
         localStorage.removeItem(TABLE_SESSION_KEY);
@@ -245,14 +298,16 @@ export function TableProvider({ children }: { children: ReactNode }) {
       (table) => table.id === selectedTable.id,
     );
 
-    // Clear a customer session if its table has been disabled.
     if (!liveTable || liveTable.isEnabled === false) {
       setSelectedTable(null);
 
       try {
         localStorage.removeItem(TABLE_SESSION_KEY);
       } catch (error) {
-        console.error("Smart Cafe: Failed to clear table session:", error);
+        console.error(
+          "Smart Cafe: Failed to clear table session:",
+          error,
+        );
       }
 
       return;
@@ -262,21 +317,18 @@ export function TableProvider({ children }: { children: ReactNode }) {
       setSelectedTable(liveTable);
 
       try {
-        localStorage.setItem(TABLE_SESSION_KEY, JSON.stringify(liveTable));
+        localStorage.setItem(
+          TABLE_SESSION_KEY,
+          JSON.stringify(liveTable),
+        );
       } catch (error) {
-        console.error("Smart Cafe: Failed to save selected table:", error);
+        console.error(
+          "Smart Cafe: Failed to save selected table:",
+          error,
+        );
       }
     }
   }, [tables, selectedTable]);
-
-  // Persist table status and enabled/disabled settings.
-  useEffect(() => {
-    try {
-      localStorage.setItem(TABLE_STATUS_KEY, JSON.stringify(tables));
-    } catch (error) {
-      console.error("Smart Cafe: Failed to save table status:", error);
-    }
-  }, [tables]);
 
   // Restore QR table selection from ?table=QR-SMART-CAFE-T04.
   useEffect(() => {
@@ -288,11 +340,17 @@ export function TableProvider({ children }: { children: ReactNode }) {
     const table = getTableByQrToken(qrToken);
 
     if (!table) {
-      console.warn(`Smart Cafe: No table found for QR token: ${qrToken}`);
+      console.warn(
+        `Smart Cafe: No table found for QR token: ${qrToken}`,
+      );
+
       return;
     }
 
-    const liveTable = tables.find((item) => item.id === table.id);
+    const liveTable = tables.find(
+      (item) => item.id === table.id,
+    );
+
     if (!liveTable) return;
 
     if (liveTable.isEnabled === false) {
@@ -301,21 +359,31 @@ export function TableProvider({ children }: { children: ReactNode }) {
       try {
         localStorage.removeItem(TABLE_SESSION_KEY);
       } catch (error) {
-        console.error("Smart Cafe: Failed to clear disabled table session:", error);
+        console.error(
+          "Smart Cafe: Failed to clear disabled table session:",
+          error,
+        );
       }
 
       console.warn(
         `Smart Cafe: Table ${liveTable.number} is currently disabled.`,
       );
+
       return;
     }
 
     setSelectedTable(liveTable);
 
     try {
-      localStorage.setItem(TABLE_SESSION_KEY, JSON.stringify(liveTable));
+      localStorage.setItem(
+        TABLE_SESSION_KEY,
+        JSON.stringify(liveTable),
+      );
     } catch (error) {
-      console.error("Smart Cafe: Failed to save QR table session:", error);
+      console.error(
+        "Smart Cafe: Failed to save QR table session:",
+        error,
+      );
     }
   }, [tables]);
 
@@ -323,24 +391,39 @@ export function TableProvider({ children }: { children: ReactNode }) {
     const table = getTableByQrToken(qrToken);
 
     if (!table) {
-      console.warn(`Smart Cafe: No table found for QR token: ${qrToken}`);
+      console.warn(
+        `Smart Cafe: No table found for QR token: ${qrToken}`,
+      );
+
       return;
     }
 
-    const liveTable = tablesRef.current.find((item) => item.id === table.id);
+    const liveTable = tablesRef.current.find(
+      (item) => item.id === table.id,
+    );
+
     if (!liveTable) return;
 
     if (liveTable.isEnabled === false) {
-      console.warn(`Smart Cafe: Table ${liveTable.number} is disabled.`);
+      console.warn(
+        `Smart Cafe: Table ${liveTable.number} is disabled.`,
+      );
+
       return;
     }
 
     setSelectedTable(liveTable);
 
     try {
-      localStorage.setItem(TABLE_SESSION_KEY, JSON.stringify(liveTable));
+      localStorage.setItem(
+        TABLE_SESSION_KEY,
+        JSON.stringify(liveTable),
+      );
     } catch (error) {
-      console.error("Smart Cafe: Failed to save table session:", error);
+      console.error(
+        "Smart Cafe: Failed to save table session:",
+        error,
+      );
     }
   };
 
@@ -348,24 +431,39 @@ export function TableProvider({ children }: { children: ReactNode }) {
     const table = getTableByNumber(tableNumber);
 
     if (!table) {
-      console.warn(`Smart Cafe: No table found for table number: ${tableNumber}`);
+      console.warn(
+        `Smart Cafe: No table found for table number: ${tableNumber}`,
+      );
+
       return;
     }
 
-    const liveTable = tablesRef.current.find((item) => item.id === table.id);
+    const liveTable = tablesRef.current.find(
+      (item) => item.id === table.id,
+    );
+
     if (!liveTable) return;
 
     if (liveTable.isEnabled === false) {
-      console.warn(`Smart Cafe: Table ${liveTable.number} is disabled.`);
+      console.warn(
+        `Smart Cafe: Table ${liveTable.number} is disabled.`,
+      );
+
       return;
     }
 
     setSelectedTable(liveTable);
 
     try {
-      localStorage.setItem(TABLE_SESSION_KEY, JSON.stringify(liveTable));
+      localStorage.setItem(
+        TABLE_SESSION_KEY,
+        JSON.stringify(liveTable),
+      );
     } catch (error) {
-      console.error("Smart Cafe: Failed to save table session:", error);
+      console.error(
+        "Smart Cafe: Failed to save table session:",
+        error,
+      );
     }
   };
 
@@ -375,7 +473,10 @@ export function TableProvider({ children }: { children: ReactNode }) {
     try {
       localStorage.removeItem(TABLE_SESSION_KEY);
     } catch (error) {
-      console.error("Smart Cafe: Failed to clear table session:", error);
+      console.error(
+        "Smart Cafe: Failed to clear table session:",
+        error,
+      );
     }
   };
 
@@ -402,18 +503,21 @@ export function TableProvider({ children }: { children: ReactNode }) {
           requestedStatus,
         },
       );
+
       return;
     }
 
     if (currentTable.status === requestedStatus) return;
 
-    commitTables((currentTables) =>
+    const committed = commitTables((currentTables) =>
       currentTables.map((table) =>
         table.id === tableId
           ? { ...table, status: requestedStatus }
           : table,
       ),
     );
+
+    if (!committed) return;
 
     recordStaffHistoryEvent({
       dedupeKey: `table-status-${tableId}-${currentTable.status}-${requestedStatus}`,
@@ -434,11 +538,15 @@ export function TableProvider({ children }: { children: ReactNode }) {
     );
 
     if (!currentTable) {
-      console.warn("Smart Cafe: Cannot change enabled state. Table not found:", tableId);
+      console.warn(
+        "Smart Cafe: Cannot change enabled state. Table not found:",
+        tableId,
+      );
+
       return false;
     }
 
-    if (currentTable.isEnabled !== false === enabled) {
+    if ((currentTable.isEnabled !== false) === enabled) {
       return true;
     }
 
@@ -451,16 +559,19 @@ export function TableProvider({ children }: { children: ReactNode }) {
           orderId: currentTable.orderId,
         },
       );
+
       return false;
     }
 
-    commitTables((currentTables) =>
+    const committed = commitTables((currentTables) =>
       currentTables.map((table) =>
         table.id === tableId
           ? { ...table, isEnabled: enabled }
           : table,
       ),
     );
+
+    if (!committed) return false;
 
     const updatedTable = tablesRef.current.find(
       (table) => table.id === tableId,
@@ -489,14 +600,23 @@ export function TableProvider({ children }: { children: ReactNode }) {
     staleOrderId?: string,
     allowReservedAssignment = false,
   ): boolean => {
-    if (!orderId.trim()) return false;
+    if (
+      typeof orderId !== "string" ||
+      !orderId.trim()
+    ) {
+      return false;
+    }
 
     const currentTable = tablesRef.current.find(
       (table) => table.id === tableId,
     );
 
     if (!currentTable) {
-      console.error("Smart Cafe: Cannot assign order. Table not found:", tableId);
+      console.error(
+        "Smart Cafe: Cannot assign order. Table not found:",
+        tableId,
+      );
+
       return false;
     }
 
@@ -505,43 +625,56 @@ export function TableProvider({ children }: { children: ReactNode }) {
     }
 
     if (currentTable.orderId) {
-      console.error("Smart Cafe: Another order already owns this table.", {
-        tableId,
-        existingOrderId: currentTable.orderId,
-        requestedOrderId: orderId,
-      });
+      console.error(
+        "Smart Cafe: Another order already owns this table.",
+        {
+          tableId,
+          existingOrderId: currentTable.orderId,
+          requestedOrderId: orderId,
+        },
+      );
+
       return false;
     }
 
-    // Enforce the disabled-table rule inside the context, not just the UI.
     if (currentTable.isEnabled === false) {
-      console.error("Smart Cafe: Cannot assign an order to a disabled table.", {
-        tableId,
-        orderId,
-      });
+      console.error(
+        "Smart Cafe: Cannot assign an order to a disabled table.",
+        {
+          tableId,
+          orderId,
+        },
+      );
+
       return false;
     }
 
     const canAssignTable =
       currentTable.status === "available" ||
-      (allowReservedAssignment && currentTable.status === "reserved");
+      (allowReservedAssignment &&
+        currentTable.status === "reserved");
 
     if (!canAssignTable) {
-      console.error("Smart Cafe: Cannot assign order. Table is not available.", {
-        tableId,
-        status: currentTable.status,
-        staleOrderId,
-      });
+      console.error(
+        "Smart Cafe: Cannot assign order. Table is not available.",
+        {
+          tableId,
+          status: currentTable.status,
+          staleOrderId,
+        },
+      );
+
       return false;
     }
 
-    commitTables((currentTables) =>
+    const committed = commitTables((currentTables) =>
       currentTables.map((table) => {
         if (table.id !== tableId) return table;
 
         const canAssignCurrentTable =
           table.status === "available" ||
-          (allowReservedAssignment && table.status === "reserved");
+          (allowReservedAssignment &&
+            table.status === "reserved");
 
         if (
           table.isEnabled === false ||
@@ -558,6 +691,8 @@ export function TableProvider({ children }: { children: ReactNode }) {
         };
       }),
     );
+
+    if (!committed) return false;
 
     const committedTable = tablesRef.current.find(
       (table) => table.id === tableId,
@@ -576,12 +711,15 @@ export function TableProvider({ children }: { children: ReactNode }) {
         entityId: tableId,
       });
 
-      console.log("Smart Cafe: Table assigned successfully.", {
-        tableId,
-        orderId,
-        staleOrderIdProvided: Boolean(staleOrderId),
-        reservedAssignmentAllowed: allowReservedAssignment,
-      });
+      console.log(
+        "Smart Cafe: Table assigned successfully.",
+        {
+          tableId,
+          orderId,
+          staleOrderIdProvided: Boolean(staleOrderId),
+          reservedAssignmentAllowed: allowReservedAssignment,
+        },
+      );
     }
 
     return assigned;
@@ -597,7 +735,11 @@ export function TableProvider({ children }: { children: ReactNode }) {
     );
 
     if (!currentTable) {
-      console.warn("Smart Cafe: Cannot clear order. Table not found:", tableId);
+      console.warn(
+        "Smart Cafe: Cannot clear order. Table not found:",
+        tableId,
+      );
+
       return false;
     }
 
@@ -607,17 +749,21 @@ export function TableProvider({ children }: { children: ReactNode }) {
       expectedOrderId &&
       currentTable.orderId !== expectedOrderId
     ) {
-      console.warn("Smart Cafe: Refusing to clear another order's table.", {
-        tableId,
-        expectedOrderId,
-        currentOrderId: currentTable.orderId,
-      });
+      console.warn(
+        "Smart Cafe: Refusing to clear another order's table.",
+        {
+          tableId,
+          expectedOrderId,
+          currentOrderId: currentTable.orderId,
+        },
+      );
+
       return false;
     }
 
     const clearedOrderId = currentTable.orderId;
 
-    commitTables((currentTables) =>
+    const committed = commitTables((currentTables) =>
       currentTables.map((table) => {
         if (table.id !== tableId) return table;
 
@@ -628,9 +774,14 @@ export function TableProvider({ children }: { children: ReactNode }) {
           return table;
         }
 
-        return { ...table, orderId: undefined };
+        return {
+          ...table,
+          orderId: undefined,
+        };
       }),
     );
+
+    if (!committed) return false;
 
     const updatedTable = tablesRef.current.find(
       (table) => table.id === tableId,
@@ -659,17 +810,26 @@ export function TableProvider({ children }: { children: ReactNode }) {
     expectedOrderId: string,
     operation: "cancelled" | "completed",
   ): boolean => {
-    if (!expectedOrderId.trim()) return false;
+    if (
+      typeof expectedOrderId !== "string" ||
+      !expectedOrderId.trim()
+    ) {
+      return false;
+    }
 
     const currentTable = tablesRef.current.find(
       (table) => table.id === tableId,
     );
 
     if (!currentTable) {
-      console.warn("Smart Cafe: Cannot move table to cleaning. Table not found.", {
-        tableId,
-        expectedOrderId,
-      });
+      console.warn(
+        "Smart Cafe: Cannot move table to cleaning. Table not found.",
+        {
+          tableId,
+          expectedOrderId,
+        },
+      );
+
       return false;
     }
 
@@ -683,10 +843,11 @@ export function TableProvider({ children }: { children: ReactNode }) {
           operation,
         },
       );
+
       return false;
     }
 
-    commitTables((currentTables) =>
+    const committed = commitTables((currentTables) =>
       currentTables.map((table) => {
         if (
           table.id !== tableId ||
@@ -703,6 +864,8 @@ export function TableProvider({ children }: { children: ReactNode }) {
       }),
     );
 
+    if (!committed) return false;
+
     const updatedTable = tablesRef.current.find(
       (table) => table.id === tableId,
     );
@@ -716,16 +879,20 @@ export function TableProvider({ children }: { children: ReactNode }) {
       recordStaffHistoryEvent({
         dedupeKey: `table-order-${operation}-${tableId}-${expectedOrderId}`,
         category: "table",
-        title: operation === "completed"
-          ? "Completed Order Table Cleanup"
-          : "Cancelled Order Table Cleanup",
+        title:
+          operation === "completed"
+            ? "Completed Order Table Cleanup"
+            : "Cancelled Order Table Cleanup",
         description: `Table ${updatedTable.number} was moved to cleaning after order ${expectedOrderId} was ${operation}.`,
         entityId: tableId,
       });
 
       console.log(
         `Smart Cafe: ${operation} order moved its table to cleaning.`,
-        { tableId, orderId: expectedOrderId },
+        {
+          tableId,
+          orderId: expectedOrderId,
+        },
       );
     }
 
@@ -736,13 +903,21 @@ export function TableProvider({ children }: { children: ReactNode }) {
     tableId: string,
     expectedOrderId: string,
   ): boolean =>
-    moveOwnedTableToCleaning(tableId, expectedOrderId, "cancelled");
+    moveOwnedTableToCleaning(
+      tableId,
+      expectedOrderId,
+      "cancelled",
+    );
 
   const completeTableOrder = (
     tableId: string,
     expectedOrderId: string,
   ): boolean =>
-    moveOwnedTableToCleaning(tableId, expectedOrderId, "completed");
+    moveOwnedTableToCleaning(
+      tableId,
+      expectedOrderId,
+      "completed",
+    );
 
   // Staff/admin may release a table only after cleaning is complete.
   const releaseTable = (tableId: string): boolean => {
@@ -751,27 +926,39 @@ export function TableProvider({ children }: { children: ReactNode }) {
     );
 
     if (!currentTable) {
-      console.warn("Smart Cafe: Cannot release table. Table not found:", tableId);
+      console.warn(
+        "Smart Cafe: Cannot release table. Table not found:",
+        tableId,
+      );
+
       return false;
     }
 
     if (currentTable.orderId) {
-      console.warn("Smart Cafe: Cannot release a table that still has an order.", {
-        tableId,
-        orderId: currentTable.orderId,
-      });
+      console.warn(
+        "Smart Cafe: Cannot release a table that still has an order.",
+        {
+          tableId,
+          orderId: currentTable.orderId,
+        },
+      );
+
       return false;
     }
 
     if (currentTable.status !== "cleaning") {
-      console.warn("Smart Cafe: Only a table in cleaning can be released.", {
-        tableId,
-        status: currentTable.status,
-      });
+      console.warn(
+        "Smart Cafe: Only a table in cleaning can be released.",
+        {
+          tableId,
+          status: currentTable.status,
+        },
+      );
+
       return false;
     }
 
-    commitTables((currentTables) =>
+    const committed = commitTables((currentTables) =>
       currentTables.map((table) => {
         if (table.id !== tableId) return table;
 
@@ -786,6 +973,8 @@ export function TableProvider({ children }: { children: ReactNode }) {
         };
       }),
     );
+
+    if (!committed) return false;
 
     const releasedTable = tablesRef.current.find(
       (table) => table.id === tableId,
@@ -805,7 +994,10 @@ export function TableProvider({ children }: { children: ReactNode }) {
         entityId: tableId,
       });
 
-      console.log("Smart Cafe: Table released successfully.", { tableId });
+      console.log(
+        "Smart Cafe: Table released successfully.",
+        { tableId },
+      );
     }
 
     return released;
@@ -814,7 +1006,9 @@ export function TableProvider({ children }: { children: ReactNode }) {
   const getTableById = (
     tableId: string,
   ): CafeTable | undefined =>
-    tablesRef.current.find((table) => table.id === tableId);
+    tablesRef.current.find(
+      (table) => table.id === tableId,
+    );
 
   const value = useMemo<TableContextType>(
     () => ({
@@ -846,7 +1040,9 @@ export function useTable(): TableContextType {
   const context = useContext(TableContext);
 
   if (!context) {
-    throw new Error("useTable must be used inside TableProvider");
+    throw new Error(
+      "useTable must be used inside TableProvider",
+    );
   }
 
   return context;

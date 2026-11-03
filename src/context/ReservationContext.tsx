@@ -1,6 +1,3 @@
-// =========================================================
-// SMART CAFE - RESERVATION CONTEXT
-// =========================================================
 
 import {
   createContext,
@@ -15,8 +12,6 @@ import {
 import {
   type CafeTable,
   type ReservationPayment,
-  type ReservationPaymentMethod,
-  type ReservationPaymentStatus,
   type TableReservation,
   type TableReservationSlot,
   type TableReservationStatus,
@@ -25,6 +20,12 @@ import {
 import { useTable } from "./TableContext";
 import { useSettings } from "./SettingsContext";
 import { recordStaffHistoryEvent } from "../utils/staffHistory";
+
+import {
+  createDefaultPayment,
+  normalizePayment,
+  normalizeReservations,
+} from "../utils/reservationUtils";
 
 const RESERVATION_STORAGE_KEY = "smart-cafe-table-reservations";
 
@@ -57,6 +58,12 @@ interface ReservationContextValue {
   cancelReservation: (reservationId: string) => void;
   confirmReservation: (reservationId: string) => boolean;
   checkInReservation: (reservationId: string) => boolean;
+
+  rollbackReservationCheckIn: (
+    reservationId: string,
+    previousStatus: TableReservationStatus,
+  ) => boolean;
+
   sendReservationToWaiting: (reservationId: string) => boolean;
   completeReservation: (reservationId: string) => void;
   markReservationNoShow: (reservationId: string) => void;
@@ -104,173 +111,6 @@ interface ReservationContextValue {
 
 const ReservationContext =
   createContext<ReservationContextValue | undefined>(undefined);
-
-// =========================================================
-// PAYMENT HELPERS
-// =========================================================
-
-function createDefaultPayment(
-  amountDue = 0,
-): ReservationPayment {
-  return {
-    amountDue,
-    amountPaid: 0,
-    status: "not-paid",
-    method: "no-payment",
-  };
-}
-
-function normalizePayment(
-  payment?: Partial<ReservationPayment>,
-): ReservationPayment {
-  const rawAmountDue = Number(payment?.amountDue ?? 0);
-
-  const amountDue = Number.isFinite(rawAmountDue)
-    ? Math.max(rawAmountDue, 0)
-    : 0;
-
-  const rawAmountPaid = Number(payment?.amountPaid ?? 0);
-
-  const safeAmountPaid = Number.isFinite(rawAmountPaid)
-    ? Math.max(rawAmountPaid, 0)
-    : 0;
-
-  const amountPaid = Math.min(safeAmountPaid, amountDue);
-
-  let status: ReservationPaymentStatus;
-
-  if (payment?.status === "refunded") {
-    status = "refunded";
-  } else if (amountPaid <= 0) {
-    status = "not-paid";
-  } else if (amountDue > 0 && amountPaid >= amountDue) {
-    status = "fully-paid";
-  } else {
-    status = "partially-paid";
-  }
-
-  const allowedMethods: ReservationPaymentMethod[] = [
-    "no-payment",
-    "upi",
-    "card",
-    "cash",
-  ];
-
-  let method: ReservationPaymentMethod =
-    allowedMethods.includes(
-      payment?.method as ReservationPaymentMethod,
-    )
-      ? (payment?.method as ReservationPaymentMethod)
-      : "no-payment";
-
-  if (amountPaid <= 0) {
-    method = "no-payment";
-  }
-
-  return {
-    amountDue,
-    amountPaid,
-    status,
-    method,
-    transactionId: payment?.transactionId,
-    paidAt: payment?.paidAt,
-  };
-}
-
-// =========================================================
-// RESERVATION DATA NORMALIZATION
-// =========================================================
-
-function normalizeReservations(
-  value: unknown,
-): TableReservation[] {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  return value
-    .filter(
-      (reservation): reservation is Record<string, unknown> =>
-        reservation !== null &&
-        typeof reservation === "object" &&
-        !Array.isArray(reservation),
-    )
-    .map((reservation) => {
-      const rawPartySize = Number(reservation.partySize);
-
-      const partySize =
-        Number.isInteger(rawPartySize) && rawPartySize > 0
-          ? rawPartySize
-          : 1;
-
-      const rawSlot = reservation.slot as
-        | Partial<TableReservationSlot>
-        | undefined;
-
-      const slot: TableReservationSlot = {
-        date:
-          typeof rawSlot?.date === "string"
-            ? rawSlot.date
-            : "",
-        startTime:
-          typeof rawSlot?.startTime === "string"
-            ? rawSlot.startTime
-            : "",
-        endTime:
-          typeof rawSlot?.endTime === "string"
-            ? rawSlot.endTime
-            : "",
-      };
-
-      const allowedStatuses: TableReservationStatus[] = [
-        "pending",
-        "confirmed",
-        "waiting",
-        "checked-in",
-        "cancelled",
-        "completed",
-        "no-show",
-      ];
-
-      const status = allowedStatuses.includes(
-        reservation.status as TableReservationStatus,
-      )
-        ? (reservation.status as TableReservationStatus)
-        : "pending";
-
-      return {
-        ...(reservation as unknown as TableReservation),
-        id:
-          typeof reservation.id === "string"
-            ? reservation.id
-            : `RES-LEGACY-${Math.random().toString(36).slice(2)}`,
-        tableId:
-          typeof reservation.tableId === "string"
-            ? reservation.tableId
-            : "",
-        customerName:
-          typeof reservation.customerName === "string"
-            ? reservation.customerName
-            : "",
-        customerPhone:
-          typeof reservation.customerPhone === "string"
-            ? reservation.customerPhone
-            : "",
-        partySize,
-        slot,
-        status,
-        payment: normalizePayment(
-          reservation.payment as
-            | Partial<ReservationPayment>
-            | undefined,
-        ),
-        createdAt:
-          typeof reservation.createdAt === "string"
-            ? reservation.createdAt
-            : new Date().toISOString(),
-      };
-    });
-}
 
 // =========================================================
 // TIME AND DATE HELPERS
@@ -974,7 +814,6 @@ export function ReservationProvider({
       createdAt: new Date().toISOString(),
     };
 
-    // Update the reference immediately to prevent duplicate submissions.
     const nextReservations = [
       ...reservationsRef.current,
       reservation,
@@ -1024,6 +863,10 @@ export function ReservationProvider({
     "no-show": [],
   };
 
+  // =======================================================
+  // PERSISTENT STATUS UPDATE
+  // =======================================================
+
   const updateReservationStatus = (
     reservationId: string,
     nextStatus: TableReservationStatus,
@@ -1055,6 +898,21 @@ export function ReservationProvider({
           ? { ...item, status: nextStatus }
           : item,
     );
+
+    // Persist before updating React state.
+    try {
+      localStorage.setItem(
+        RESERVATION_STORAGE_KEY,
+        JSON.stringify(nextReservations),
+      );
+    } catch (error) {
+      console.error(
+        "Failed to persist reservation status update:",
+        error,
+      );
+
+      return false;
+    }
 
     reservationsRef.current = nextReservations;
     setReservations(nextReservations);
@@ -1091,12 +949,10 @@ export function ReservationProvider({
       return false;
     }
 
-    // Never overwrite an existing order link.
     if (reservation.orderId) {
       return reservation.orderId === orderId;
     }
 
-    // One order cannot belong to multiple reservations.
     const duplicateLink = currentReservations.some(
       (item) =>
         item.id !== reservationId &&
@@ -1338,6 +1194,74 @@ export function ReservationProvider({
   };
 
   // =======================================================
+  // ROLLBACK RESERVATION CHECK-IN
+  // =======================================================
+
+  const rollbackReservationCheckIn = (
+    reservationId: string,
+    previousStatus: TableReservationStatus,
+  ): boolean => {
+    const validPreviousStatuses: TableReservationStatus[] = [
+      "pending",
+      "confirmed",
+      "waiting",
+    ];
+
+    if (!validPreviousStatuses.includes(previousStatus)) {
+      console.warn(
+        "Reservation check-in rollback blocked: invalid previous status.",
+      );
+
+      return false;
+    }
+
+    const reservation = reservationsRef.current.find(
+      (item) => item.id === reservationId,
+    );
+
+    if (
+      !reservation ||
+      reservation.status !== "checked-in"
+    ) {
+      console.warn(
+        "Reservation check-in rollback blocked: reservation is not checked in.",
+      );
+
+      return false;
+    }
+
+    const nextReservations = reservationsRef.current.map(
+      (item) =>
+        item.id === reservationId
+          ? { ...item, status: previousStatus }
+          : item,
+    );
+
+    try {
+      localStorage.setItem(
+        RESERVATION_STORAGE_KEY,
+        JSON.stringify(nextReservations),
+      );
+    } catch (error) {
+      console.error(
+        "Failed to persist reservation check-in rollback:",
+        error,
+      );
+
+      return false;
+    }
+
+    reservationsRef.current = nextReservations;
+    setReservations(nextReservations);
+
+    console.info(
+      `Reservation ${reservationId} restored to ${previousStatus}.`,
+    );
+
+    return true;
+  };
+
+  // =======================================================
   // MOVE RESERVATION TO WAITING
   // =======================================================
 
@@ -1573,6 +1497,7 @@ export function ReservationProvider({
       cancelReservation,
       confirmReservation,
       checkInReservation,
+      rollbackReservationCheckIn,
       sendReservationToWaiting,
       completeReservation,
       markReservationNoShow,
