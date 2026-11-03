@@ -1,7 +1,7 @@
 
- // =========================================================
- // SMART CAFE - SETTINGS CONTEXT
- // =========================================================
+// =========================================================
+// SMART CAFE - SETTINGS CONTEXT
+// =========================================================
 
 import {
   createContext,
@@ -33,6 +33,9 @@ const DEFAULT_SETTINGS: CafeSettings = {
 
   gamingDurationMinutes: 60,
   gamingClosingCountdownMinutes: 5,
+
+  // Table cleaning
+  cleaningDurationMinutes: 5,
 
   queueWaitTimePerPositionMinutes: 10,
   queueProjectedUsageMinutes: 60,
@@ -196,6 +199,14 @@ function normalizeSettings(
       60,
     ),
 
+    // Table cleaning duration
+    cleaningDurationMinutes: safeInteger(
+      merged.cleaningDurationMinutes,
+      DEFAULT_SETTINGS.cleaningDurationMinutes,
+      1,
+      60,
+    ),
+
     queueWaitTimePerPositionMinutes: safeNumber(
       merged.queueWaitTimePerPositionMinutes,
       DEFAULT_SETTINGS.queueWaitTimePerPositionMinutes,
@@ -346,7 +357,6 @@ export function SettingsProvider({
   );
 
   // Keep local storage synchronized with React state.
-  // This is also a safeguard for updates made elsewhere.
   useEffect(() => {
     persistSettings(settings);
   }, [settings]);
@@ -359,10 +369,7 @@ export function SettingsProvider({
         ...updates,
       });
 
-      // Save before the user can refresh the page.
       persistSettings(nextSettings);
-
-      // Update the UI and all components using this context.
       setSettings(nextSettings);
     },
     [settings],

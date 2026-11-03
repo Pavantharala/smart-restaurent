@@ -1,4 +1,8 @@
 
+// =========================================================
+// SMART CAFE - ADMIN SETTINGS PAGE
+// =========================================================
+
 import { useState } from "react";
 
 import { useSettings } from "../../context/SettingsContext";
@@ -9,6 +13,7 @@ import "./AdminSettingsPage.css";
 type NumericSettingKey =
   | "gamingDurationMinutes"
   | "gamingClosingCountdownMinutes"
+  | "cleaningDurationMinutes"
   | "queueWaitTimePerPositionMinutes"
   | "queueProjectedUsageMinutes"
   | "reservationTurnoverBufferMinutes"
@@ -142,6 +147,14 @@ export default function AdminSettingsPage() {
     }
 
     if (
+      !Number.isInteger(values.cleaningDurationMinutes) ||
+      values.cleaningDurationMinutes < 1 ||
+      values.cleaningDurationMinutes > 60
+    ) {
+      return "Table cleaning duration must be a whole number between 1 and 60 minutes.";
+    }
+
+    if (
       values.queueWaitTimePerPositionMinutes < 1 ||
       values.queueWaitTimePerPositionMinutes > 120
     ) {
@@ -198,6 +211,7 @@ export default function AdminSettingsPage() {
     const numericKeys: NumericSettingKey[] = [
       "gamingDurationMinutes",
       "gamingClosingCountdownMinutes",
+      "cleaningDurationMinutes",
       "queueWaitTimePerPositionMinutes",
       "queueProjectedUsageMinutes",
       "reservationTurnoverBufferMinutes",
@@ -281,8 +295,14 @@ export default function AdminSettingsPage() {
           onChange={(event) => handleNumberChange(key, event.target.value)}
           onBlur={() => {
             const raw = numberInputs[key];
-            if (raw !== undefined && raw !== "" && Number.isFinite(Number(raw))) {
+
+            if (
+              raw !== undefined &&
+              raw !== "" &&
+              Number.isFinite(Number(raw))
+            ) {
               updateDraft({ [key]: Number(raw) });
+
               setNumberInputs((current) => {
                 const next = { ...current };
                 delete next[key];
@@ -344,7 +364,12 @@ export default function AdminSettingsPage() {
         </div>
 
         <div className="admin-settings-header-actions">
-          {saved && <span className="admin-settings-success" role="status">✓ Settings saved</span>}
+          {saved && (
+            <span className="admin-settings-success" role="status">
+              ✓ Settings saved
+            </span>
+          )}
+
           <button
             className="admin-settings-button admin-settings-button-primary"
             type="button"
@@ -378,37 +403,75 @@ export default function AdminSettingsPage() {
         <div className="admin-settings-grid">
           <label className="admin-settings-field">
             <span>Restaurant Name</span>
-            <input value={draftSettings.restaurantName} onChange={(e) => updateDraft({ restaurantName: e.target.value })} />
+            <input
+              value={draftSettings.restaurantName}
+              onChange={(e) =>
+                updateDraft({ restaurantName: e.target.value })
+              }
+            />
           </label>
 
           <label className="admin-settings-field">
             <span>Phone Number</span>
-            <input value={draftSettings.restaurantPhone} onChange={(e) => updateDraft({ restaurantPhone: e.target.value })} />
+            <input
+              value={draftSettings.restaurantPhone}
+              onChange={(e) =>
+                updateDraft({ restaurantPhone: e.target.value })
+              }
+            />
           </label>
 
           <label className="admin-settings-field admin-settings-full">
             <span>Address</span>
-            <textarea rows={3} value={draftSettings.restaurantAddress} onChange={(e) => updateDraft({ restaurantAddress: e.target.value })} />
+            <textarea
+              rows={3}
+              value={draftSettings.restaurantAddress}
+              onChange={(e) =>
+                updateDraft({ restaurantAddress: e.target.value })
+              }
+            />
           </label>
 
           <label className="admin-settings-field">
             <span>Restaurant Opening Time</span>
-            <input type="time" value={draftSettings.restaurantOpeningTime} onChange={(e) => updateDraft({ restaurantOpeningTime: e.target.value })} />
+            <input
+              type="time"
+              value={draftSettings.restaurantOpeningTime}
+              onChange={(e) =>
+                updateDraft({ restaurantOpeningTime: e.target.value })
+              }
+            />
           </label>
 
           <label className="admin-settings-field">
             <span>Restaurant Closing Time</span>
-            <input type="time" value={draftSettings.restaurantClosingTime} onChange={(e) => updateDraft({ restaurantClosingTime: e.target.value })} />
+            <input
+              type="time"
+              value={draftSettings.restaurantClosingTime}
+              onChange={(e) =>
+                updateDraft({ restaurantClosingTime: e.target.value })
+              }
+            />
           </label>
         </div>
 
-        {toggleField("Restaurant Open", draftSettings.restaurantOpen ? "The restaurant is marked open." : "The restaurant is marked closed.", draftSettings.restaurantOpen, (checked) => updateDraft({ restaurantOpen: checked }), "Restaurant open")}
+        {toggleField(
+          "Restaurant Open",
+          draftSettings.restaurantOpen
+            ? "The restaurant is marked open."
+            : "The restaurant is marked closed.",
+          draftSettings.restaurantOpen,
+          (checked) => updateDraft({ restaurantOpen: checked }),
+          "Restaurant open",
+        )}
       </section>
 
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Reservation Meal Timings</h2>
-          <p>These times are editable. Change them here, then select Save Changes.</p>
+          <p>
+            These times are editable. Change them here, then select Save Changes.
+          </p>
         </div>
 
         <div className="admin-settings-grid">
@@ -417,7 +480,13 @@ export default function AdminSettingsPage() {
           {timeField("dinnerStartTime", "Dinner Start Time", "Initial default: 6:00 PM")}
           {timeField("dinnerEndTime", "Dinner End Time", "Initial default: 10:00 PM")}
 
-          {numberField("reservationSlotIntervalMinutes", "Time Between Slots (minutes)", 5, 120, "Choose 5–120 minutes. Example: 12:00, 12:30, 1:00.")}
+          {numberField(
+            "reservationSlotIntervalMinutes",
+            "Time Between Slots (minutes)",
+            5,
+            120,
+            "Choose 5–120 minutes. Example: 12:00, 12:30, 1:00.",
+          )}
         </div>
       </section>
 
@@ -426,9 +495,43 @@ export default function AdminSettingsPage() {
           <h2>Gaming</h2>
           <p>Session duration and closing countdown.</p>
         </div>
+
         <div className="admin-settings-grid">
-          {numberField("gamingDurationMinutes", "Gaming Duration (minutes)", 5, 1440, "Default: 60 minutes.")}
-          {numberField("gamingClosingCountdownMinutes", "Closing Countdown (minutes)", 0, 60, "Default: 5 minutes.")}
+          {numberField(
+            "gamingDurationMinutes",
+            "Gaming Duration (minutes)",
+            5,
+            1440,
+            "Default: 60 minutes.",
+          )}
+
+          {numberField(
+            "gamingClosingCountdownMinutes",
+            "Closing Countdown (minutes)",
+            0,
+            60,
+            "Default: 5 minutes.",
+          )}
+        </div>
+      </section>
+
+      <section className="admin-settings-card">
+        <div className="admin-settings-card-header">
+          <h2>Table Cleaning</h2>
+          <p>
+            Configure how long tables remain in cleaning before
+            becoming available automatically.
+          </p>
+        </div>
+
+        <div className="admin-settings-grid">
+          {numberField(
+            "cleaningDurationMinutes",
+            "Cleaning Duration (minutes)",
+            1,
+            60,
+            "Default: 5 minutes. Choose between 1 and 60 minutes.",
+          )}
         </div>
       </section>
 
@@ -437,11 +540,32 @@ export default function AdminSettingsPage() {
           <h2>Waiting Lounge & Queue</h2>
           <p>Configure queue waiting estimates.</p>
         </div>
+
         <div className="admin-settings-grid">
-          {numberField("queueWaitTimePerPositionMinutes", "Wait Time Per Position (minutes)", 1, 120, "Default: 10 minutes.")}
-          {numberField("queueProjectedUsageMinutes", "Projected Table Usage (minutes)", 5, 1440)}
+          {numberField(
+            "queueWaitTimePerPositionMinutes",
+            "Wait Time Per Position (minutes)",
+            1,
+            120,
+            "Default: 10 minutes.",
+          )}
+
+          {numberField(
+            "queueProjectedUsageMinutes",
+            "Projected Table Usage (minutes)",
+            5,
+            1440,
+          )}
         </div>
-        {toggleField("Queue Notifications", "Enable queue notifications.", draftSettings.queueNotificationsEnabled, (checked) => updateDraft({ queueNotificationsEnabled: checked }), "Enable queue notifications")}
+
+        {toggleField(
+          "Queue Notifications",
+          "Enable queue notifications.",
+          draftSettings.queueNotificationsEnabled,
+          (checked) =>
+            updateDraft({ queueNotificationsEnabled: checked }),
+          "Enable queue notifications",
+        )}
       </section>
 
       <section className="admin-settings-card">
@@ -450,18 +574,71 @@ export default function AdminSettingsPage() {
           <p>Booking rules, duration and payment settings.</p>
         </div>
 
-        {toggleField("Accept New Reservations", draftSettings.reservationsEnabled ? "Customers can create new reservations." : "New reservations are disabled.", draftSettings.reservationsEnabled, (checked) => updateDraft({ reservationsEnabled: checked }), "Accept new reservations")}
+        {toggleField(
+          "Accept New Reservations",
+          draftSettings.reservationsEnabled
+            ? "Customers can create new reservations."
+            : "New reservations are disabled.",
+          draftSettings.reservationsEnabled,
+          (checked) => updateDraft({ reservationsEnabled: checked }),
+          "Accept new reservations",
+        )}
 
         <div className="admin-settings-grid">
-          {numberField("reservationBookingWindowDays", "Booking Window (days)", 1, 365, "Default: 30 days ahead.")}
-          {numberField("defaultReservationDurationMinutes", "Reservation Duration (minutes)", 15, 480, "Default: 60 minutes.")}
-          {numberField("reservationTurnoverBufferMinutes", "Turnover Buffer (minutes)", 0, 120, "Default: 10 minutes.")}
-          {numberField("reservationAmount", "Reservation Amount (₹)", 0)}
-          {numberField("reservationPartialPaymentAmount", "Partial Payment Amount (₹)", 0)}
+          {numberField(
+            "reservationBookingWindowDays",
+            "Booking Window (days)",
+            1,
+            365,
+            "Default: 30 days ahead.",
+          )}
+
+          {numberField(
+            "defaultReservationDurationMinutes",
+            "Reservation Duration (minutes)",
+            15,
+            480,
+            "Default: 60 minutes.",
+          )}
+
+          {numberField(
+            "reservationTurnoverBufferMinutes",
+            "Turnover Buffer (minutes)",
+            0,
+            120,
+            "Default: 10 minutes.",
+          )}
+
+          {numberField(
+            "reservationAmount",
+            "Reservation Amount (₹)",
+            0,
+          )}
+
+          {numberField(
+            "reservationPartialPaymentAmount",
+            "Partial Payment Amount (₹)",
+            0,
+          )}
         </div>
 
-        {toggleField("Require Reservation Payment", "Require payment according to the configured reservation workflow.", draftSettings.reservationPaymentRequired, (checked) => updateDraft({ reservationPaymentRequired: checked }), "Require reservation payment")}
-        {toggleField("Reservation Notifications", "Enable reservation notifications.", draftSettings.reservationNotificationsEnabled, (checked) => updateDraft({ reservationNotificationsEnabled: checked }), "Enable reservation notifications")}
+        {toggleField(
+          "Require Reservation Payment",
+          "Require payment according to the configured reservation workflow.",
+          draftSettings.reservationPaymentRequired,
+          (checked) =>
+            updateDraft({ reservationPaymentRequired: checked }),
+          "Require reservation payment",
+        )}
+
+        {toggleField(
+          "Reservation Notifications",
+          "Enable reservation notifications.",
+          draftSettings.reservationNotificationsEnabled,
+          (checked) =>
+            updateDraft({ reservationNotificationsEnabled: checked }),
+          "Enable reservation notifications",
+        )}
       </section>
 
       <section className="admin-settings-card">
@@ -469,7 +646,14 @@ export default function AdminSettingsPage() {
           <h2>Lucky Draw</h2>
           <p>Control whether Lucky Draw is available to customers.</p>
         </div>
-        {toggleField("Enable Lucky Draw", "Enable or disable Lucky Draw.", draftSettings.luckyDrawEnabled, (checked) => updateDraft({ luckyDrawEnabled: checked }), "Enable Lucky Draw")}
+
+        {toggleField(
+          "Enable Lucky Draw",
+          "Enable or disable Lucky Draw.",
+          draftSettings.luckyDrawEnabled,
+          (checked) => updateDraft({ luckyDrawEnabled: checked }),
+          "Enable Lucky Draw",
+        )}
       </section>
 
       <footer className="admin-settings-footer">
@@ -477,7 +661,13 @@ export default function AdminSettingsPage() {
           <h2>Save Settings</h2>
           <p>Changes apply after validation and saving.</p>
         </div>
-        <button className="admin-settings-button admin-settings-button-primary" type="button" onClick={handleSave} disabled={!hasChanges}>
+
+        <button
+          className="admin-settings-button admin-settings-button-primary"
+          type="button"
+          onClick={handleSave}
+          disabled={!hasChanges}
+        >
           Save Changes
         </button>
       </footer>
@@ -487,7 +677,12 @@ export default function AdminSettingsPage() {
           <h2>Reset Settings</h2>
           <p>Restore all settings to their original default values.</p>
         </div>
-        <button className="admin-settings-button admin-settings-button-danger" type="button" onClick={handleReset}>
+
+        <button
+          className="admin-settings-button admin-settings-button-danger"
+          type="button"
+          onClick={handleReset}
+        >
           Reset to Defaults
         </button>
       </section>

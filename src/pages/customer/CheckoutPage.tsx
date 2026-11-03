@@ -1,3 +1,4 @@
+
 // =========================================================
 // SMART CAFE - CUSTOMER CHECKOUT PAGE
 // =========================================================
@@ -63,8 +64,7 @@ const CURRENT_QUEUE_ENTRY_KEY =
 // =========================================================
 
 export default function CheckoutPage() {
-  const navigate =
-    useNavigate();
+  const navigate = useNavigate();
 
   // =======================================================
   // CART
@@ -127,10 +127,7 @@ export default function CheckoutPage() {
   const [
     orderType,
     setOrderType,
-  ] =
-    useState<OrderType>(
-      "dine-in",
-    );
+  ] = useState<OrderType>("dine-in");
 
   // =======================================================
   // WAITING PARTY
@@ -148,12 +145,9 @@ export default function CheckoutPage() {
   const [
     selectedTableId,
     setSelectedTableId,
-  ] =
-    useState<
-      string | undefined
-    >(
-      selectedTable?.id,
-    );
+  ] = useState<string | undefined>(
+    selectedTable?.id,
+  );
 
   // =======================================================
   // PAYMENT
@@ -162,10 +156,7 @@ export default function CheckoutPage() {
   const [
     paymentMethod,
     setPaymentMethod,
-  ] =
-    useState<PaymentMethod>(
-      "upi",
-    );
+  ] = useState<PaymentMethod>("upi");
 
   // =======================================================
   // NOTES
@@ -198,40 +189,39 @@ export default function CheckoutPage() {
   // SUITABLE TABLES
   // =======================================================
   //
-  // IMPORTANT:
-  //
   // A table is suitable only when:
   //
-  // 1. physical status = available
-  // 2. NO order owns it
-  // 3. capacity is sufficient
+  // 1. The table is enabled.
+  // 2. Physical status is available.
+  // 3. NO order owns it.
+  // 4. Capacity is sufficient.
+  //
+  // IMPORTANT:
+  // Disabled tables must never appear in the
+  // customer checkout table-selection list.
   //
   // =======================================================
 
-  const suitableTables =
-    useMemo(() => {
-      return tables.filter(
-        (table) =>
-          table.status ===
-            "available" &&
-          !table.orderId &&
-          table.capacity >=
-            partySize,
+  const suitableTables = useMemo(() => {
+    return tables.filter((table) => {
+      return (
+        table.isEnabled !== false &&
+        table.status === "available" &&
+        !table.orderId &&
+        table.capacity >= partySize
       );
-    }, [
-      tables,
-      partySize,
-    ]);
+    });
+  }, [
+    tables,
+    partySize,
+  ]);
 
   // =======================================================
   // KEEP SELECTED TABLE VALID
   // =======================================================
 
   useEffect(() => {
-    if (
-      orderType !==
-      "dine-in"
-    ) {
+    if (orderType !== "dine-in") {
       return;
     }
 
@@ -241,14 +231,10 @@ export default function CheckoutPage() {
 
     const selectedStillAvailable =
       suitableTables.some(
-        (table) =>
-          table.id ===
-          selectedTableId,
+        (table) => table.id === selectedTableId,
       );
 
-    if (
-      selectedStillAvailable
-    ) {
+    if (selectedStillAvailable) {
       return;
     }
 
@@ -259,18 +245,11 @@ export default function CheckoutPage() {
     const qrTableIsSuitable =
       selectedTable &&
       suitableTables.some(
-        (table) =>
-          table.id ===
-          selectedTable.id,
+        (table) => table.id === selectedTable.id,
       );
 
-    if (
-      qrTableIsSuitable
-    ) {
-      setSelectedTableId(
-        selectedTable.id,
-      );
-
+    if (qrTableIsSuitable) {
+      setSelectedTableId(selectedTable.id);
       return;
     }
 
@@ -278,14 +257,8 @@ export default function CheckoutPage() {
     // Otherwise choose first suitable table.
     // -----------------------------------------------------
 
-    if (
-      suitableTables.length >
-      0
-    ) {
-      setSelectedTableId(
-        suitableTables[0].id,
-      );
-
+    if (suitableTables.length > 0) {
+      setSelectedTableId(suitableTables[0].id);
       return;
     }
 
@@ -293,9 +266,7 @@ export default function CheckoutPage() {
     // Nothing available.
     // -----------------------------------------------------
 
-    setSelectedTableId(
-      undefined,
-    );
+    setSelectedTableId(undefined);
   }, [
     suitableTables,
     selectedTableId,
@@ -307,45 +278,35 @@ export default function CheckoutPage() {
   // TAX
   // =======================================================
 
-  const taxAmount =
-    useMemo(
-      () =>
-        subtotal *
-        TAX_RATE,
-      [subtotal],
-    );
+  const taxAmount = useMemo(
+    () => subtotal * TAX_RATE,
+    [subtotal],
+  );
 
   // =======================================================
   // TOTAL
   // =======================================================
 
-  const totalAmount =
-    subtotal +
-    taxAmount;
+  const totalAmount = subtotal + taxAmount;
 
   // =======================================================
   // SELECTED LIVE TABLE
   // =======================================================
 
-  const selectedDineInTable =
-    useMemo(() => {
-      return suitableTables.find(
-        (table) =>
-          table.id ===
-          selectedTableId,
-      );
-    }, [
-      suitableTables,
-      selectedTableId,
-    ]);
+  const selectedDineInTable = useMemo(() => {
+    return suitableTables.find(
+      (table) => table.id === selectedTableId,
+    );
+  }, [
+    suitableTables,
+    selectedTableId,
+  ]);
 
   // =======================================================
   // EMPTY CART
   // =======================================================
 
-  if (
-    items.length === 0
-  ) {
+  if (items.length === 0) {
     return (
       <main className="page-container">
         <div className="empty-state">
@@ -379,9 +340,7 @@ export default function CheckoutPage() {
   ) {
     event.preventDefault();
 
-    if (
-      isSubmitting
-    ) {
+    if (isSubmitting) {
       return;
     }
 
@@ -393,17 +352,14 @@ export default function CheckoutPage() {
     // =====================================================
 
     if (
-      orderType ===
-        "takeaway" &&
-      name.trim().length <
-        2
+      orderType === "takeaway" &&
+      name.trim().length < 2
     ) {
       setSubmitError(
         "Please enter your name for takeaway.",
       );
 
       setIsSubmitting(false);
-
       return;
     }
 
@@ -411,54 +367,47 @@ export default function CheckoutPage() {
     // DINE-IN VALIDATION
     // =====================================================
 
-    if (
-      orderType ===
-        "dine-in"
-    ) {
-      if (
-        !selectedTableId
-      ) {
+    if (orderType === "dine-in") {
+      if (!selectedTableId) {
         setSubmitError(
           "Please select an available table.",
         );
 
         setIsSubmitting(false);
-
         return;
       }
 
       // ---------------------------------------------------
       // IMPORTANT:
       //
-      // Read the LIVE table again immediately before
-      // creating the order.
+      // Read the LIVE table immediately before creating
+      // the order.
       //
-      // This prevents checkout from using an old table
-      // selection after another customer takes the table.
+      // This prevents checkout from using an old selection
+      // after another customer or staff member changes it.
       // ---------------------------------------------------
 
       const liveSelectedTable =
         tables.find(
-          (table) =>
-            table.id ===
-            selectedTableId,
+          (table) => table.id === selectedTableId,
         );
 
-      if (
-        !liveSelectedTable
-      ) {
+      if (!liveSelectedTable) {
         setSubmitError(
           "The selected table no longer exists. Please select another table.",
         );
 
         setIsSubmitting(false);
-
         return;
       }
 
+      // ---------------------------------------------------
+      // CHECK ENABLED STATE AND PHYSICAL AVAILABILITY
+      // ---------------------------------------------------
+
       if (
-        liveSelectedTable.status !==
-          "available" ||
+        liveSelectedTable.isEnabled === false ||
+        liveSelectedTable.status !== "available" ||
         liveSelectedTable.orderId
       ) {
         setSubmitError(
@@ -466,20 +415,19 @@ export default function CheckoutPage() {
         );
 
         setIsSubmitting(false);
-
         return;
       }
 
-      if (
-        liveSelectedTable.capacity <
-        partySize
-      ) {
+      // ---------------------------------------------------
+      // CHECK CAPACITY
+      // ---------------------------------------------------
+
+      if (liveSelectedTable.capacity < partySize) {
         setSubmitError(
           "The selected table is too small for your group.",
         );
 
         setIsSubmitting(false);
-
         return;
       }
     }
@@ -489,12 +437,9 @@ export default function CheckoutPage() {
     // =====================================================
 
     if (
-      orderType ===
-        "waiting-lounge" &&
+      orderType === "waiting-lounge" &&
       (
-        !Number.isInteger(
-          partySize,
-        ) ||
+        !Number.isInteger(partySize) ||
         partySize < 1 ||
         partySize > 20
       )
@@ -504,7 +449,6 @@ export default function CheckoutPage() {
       );
 
       setIsSubmitting(false);
-
       return;
     }
 
@@ -513,11 +457,9 @@ export default function CheckoutPage() {
     // =====================================================
 
     const customerName =
-      orderType ===
-        "takeaway"
+      orderType === "takeaway"
         ? name.trim()
-        : orderType ===
-            "dine-in"
+        : orderType === "dine-in"
           ? "Dine-In Guest"
           : "Waiting Lounge Guest";
 
@@ -528,44 +470,35 @@ export default function CheckoutPage() {
     let order;
 
     try {
-      order =
-        createOrder({
-          customer: {
-            name:
-              customerName,
+      order = createOrder({
+        customer: {
+          name: customerName,
 
-            phone:
-              orderType ===
-                "takeaway"
-                ? phone.trim() ||
-                  undefined
-                : undefined,
-
-            email:
-              orderType ===
-                "takeaway"
-                ? email.trim() ||
-                  undefined
-                : undefined,
-          },
-
-          items,
-
-          type:
-            orderType,
-
-          paymentMethod,
-
-          orderNotes:
-            orderNotes.trim() ||
-            undefined,
-
-          tableId:
-            orderType ===
-              "dine-in"
-              ? selectedTableId
+          phone:
+            orderType === "takeaway"
+              ? phone.trim() || undefined
               : undefined,
-        });
+
+          email:
+            orderType === "takeaway"
+              ? email.trim() || undefined
+              : undefined,
+        },
+
+        items,
+
+        type: orderType,
+
+        paymentMethod,
+
+        orderNotes:
+          orderNotes.trim() || undefined,
+
+        tableId:
+          orderType === "dine-in"
+            ? selectedTableId
+            : undefined,
+      });
     } catch (error) {
       console.error(
         "Smart Cafe: Order creation failed:",
@@ -577,12 +510,8 @@ export default function CheckoutPage() {
           ? error.message
           : "Unable to place your order. Please try again.";
 
-      setSubmitError(
-        message,
-      );
-
+      setSubmitError(message);
       setIsSubmitting(false);
-
       return;
     }
 
@@ -596,7 +525,6 @@ export default function CheckoutPage() {
       );
 
       setIsSubmitting(false);
-
       return;
     }
 
@@ -604,24 +532,17 @@ export default function CheckoutPage() {
     // WAITING LOUNGE QUEUE
     // =====================================================
 
-    if (
-      orderType ===
-      "waiting-lounge"
-    ) {
+    if (orderType === "waiting-lounge") {
       try {
-        const queueEntry =
-          addToQueue({
-            customerId:
-              `guest-${order.id}`,
+        const queueEntry = addToQueue({
+          customerId: `guest-${order.id}`,
 
-            orderId:
-              order.id,
+          orderId: order.id,
 
-            partySize,
+          partySize,
 
-            notifyWhenReady:
-              true,
-          });
+          notifyWhenReady: true,
+        });
 
         try {
           localStorage.setItem(
@@ -645,7 +566,6 @@ export default function CheckoutPage() {
         );
 
         setIsSubmitting(false);
-
         return;
       }
     }
@@ -656,20 +576,12 @@ export default function CheckoutPage() {
 
     clearCart();
 
-    if (
-      orderType ===
-      "waiting-lounge"
-    ) {
-      navigate(
-        "/waiting-lounge",
-      );
-
+    if (orderType === "waiting-lounge") {
+      navigate("/waiting-lounge");
       return;
     }
 
-    navigate(
-      `/order-success/${order.id}`,
-    );
+    navigate(`/order-success/${order.id}`);
   }
 
   // =======================================================
@@ -720,19 +632,13 @@ export default function CheckoutPage() {
             {submitError}
           </p>
 
-          {orderType ===
-            "dine-in" && (
+          {orderType === "dine-in" && (
             <button
               type="button"
               className="primary-button"
               onClick={() => {
-                setSubmitError(
-                  "",
-                );
-
-                setOrderType(
-                  "waiting-lounge",
-                );
+                setSubmitError("");
+                setOrderType("waiting-lounge");
               }}
             >
               Switch to Waiting Lounge
@@ -747,17 +653,14 @@ export default function CheckoutPage() {
 
       <form
         className="checkout-layout"
-        onSubmit={
-          handleSubmit
-        }
+        onSubmit={handleSubmit}
       >
 
         {/* =================================================
             TAKEAWAY CUSTOMER DETAILS
         ================================================= */}
 
-        {orderType ===
-          "takeaway" && (
+        {orderType === "takeaway" && (
           <section className="checkout-section">
 
             <h2>
@@ -778,14 +681,8 @@ export default function CheckoutPage() {
                 type="text"
                 value={name}
                 onChange={(event) => {
-                  setName(
-                    event.target
-                      .value,
-                  );
-
-                  setSubmitError(
-                    "",
-                  );
+                  setName(event.target.value);
+                  setSubmitError("");
                 }}
                 placeholder="Enter your name"
                 required
@@ -807,10 +704,7 @@ export default function CheckoutPage() {
                 type="tel"
                 value={phone}
                 onChange={(event) =>
-                  setPhone(
-                    event.target
-                      .value,
-                  )
+                  setPhone(event.target.value)
                 }
                 placeholder="Enter your phone number (Optional)"
               />
@@ -831,10 +725,7 @@ export default function CheckoutPage() {
                 type="email"
                 value={email}
                 onChange={(event) =>
-                  setEmail(
-                    event.target
-                      .value,
-                  )
+                  setEmail(event.target.value)
                 }
                 placeholder="Enter your email (Optional)"
               />
@@ -848,8 +739,7 @@ export default function CheckoutPage() {
             DINE-IN TABLE
         ================================================= */}
 
-        {orderType ===
-          "dine-in" && (
+        {orderType === "dine-in" && (
           <section className="checkout-section">
 
             <h2>
@@ -861,8 +751,7 @@ export default function CheckoutPage() {
               suitable for your group.
             </p>
 
-            {suitableTables.length ===
-            0 ? (
+            {suitableTables.length === 0 ? (
               <div className="waiting-lounge-suggestion">
 
                 <strong>
@@ -885,13 +774,8 @@ export default function CheckoutPage() {
                   type="button"
                   className="primary-button"
                   onClick={() => {
-                    setSubmitError(
-                      "",
-                    );
-
-                    setOrderType(
-                      "waiting-lounge",
-                    );
+                    setSubmitError("");
+                    setOrderType("waiting-lounge");
                   }}
                 >
                   Join Waiting Lounge
@@ -901,60 +785,47 @@ export default function CheckoutPage() {
             ) : (
               <div className="checkout-options">
 
-                {suitableTables.map(
-                  (table) => (
-                    <label
-                      key={
-                        table.id
+                {suitableTables.map((table) => (
+                  <label
+                    key={table.id}
+                  >
+
+                    <input
+                      type="radio"
+                      name="selectedTable"
+                      value={table.id}
+                      checked={
+                        selectedTableId === table.id
                       }
-                    >
+                      onChange={() => {
+                        setSelectedTableId(table.id);
+                        setSubmitError("");
+                      }}
+                    />
 
-                      <input
-                        type="radio"
-                        name="selectedTable"
-                        value={
-                          table.id
-                        }
-                        checked={
-                          selectedTableId ===
-                          table.id
-                        }
-                        onChange={() => {
-                          setSelectedTableId(
-                            table.id,
-                          );
+                    <span>
 
-                          setSubmitError(
-                            "",
-                          );
-                        }}
-                      />
+                      <strong>
+                        Table{" "}
+                        {table.number}
+                      </strong>
 
-                      <span>
+                      <small>
+                        Seats{" "}
+                        {table.capacity}{" "}
+                        people
+                      </small>
 
-                        <strong>
-                          Table{" "}
-                          {table.number}
-                        </strong>
-
+                      {selectedTable?.id === table.id && (
                         <small>
-                          Seats{" "}
-                          {table.capacity}{" "}
-                          people
+                          QR-selected table
                         </small>
+                      )}
 
-                        {selectedTable?.id ===
-                          table.id && (
-                          <small>
-                            QR-selected table
-                          </small>
-                        )}
+                    </span>
 
-                      </span>
-
-                    </label>
-                  ),
-                )}
+                  </label>
+                ))}
 
               </div>
             )}
@@ -980,18 +851,10 @@ export default function CheckoutPage() {
                 type="radio"
                 name="orderType"
                 value="dine-in"
-                checked={
-                  orderType ===
-                  "dine-in"
-                }
+                checked={orderType === "dine-in"}
                 onChange={() => {
-                  setSubmitError(
-                    "",
-                  );
-
-                  setOrderType(
-                    "dine-in",
-                  );
+                  setSubmitError("");
+                  setOrderType("dine-in");
                 }}
               />
 
@@ -1013,18 +876,10 @@ export default function CheckoutPage() {
                 type="radio"
                 name="orderType"
                 value="waiting-lounge"
-                checked={
-                  orderType ===
-                  "waiting-lounge"
-                }
+                checked={orderType === "waiting-lounge"}
                 onChange={() => {
-                  setSubmitError(
-                    "",
-                  );
-
-                  setOrderType(
-                    "waiting-lounge",
-                  );
+                  setSubmitError("");
+                  setOrderType("waiting-lounge");
                 }}
               />
 
@@ -1047,18 +902,10 @@ export default function CheckoutPage() {
                 type="radio"
                 name="orderType"
                 value="takeaway"
-                checked={
-                  orderType ===
-                  "takeaway"
-                }
+                checked={orderType === "takeaway"}
                 onChange={() => {
-                  setSubmitError(
-                    "",
-                  );
-
-                  setOrderType(
-                    "takeaway",
-                  );
+                  setSubmitError("");
+                  setOrderType("takeaway");
                 }}
               />
 
@@ -1082,8 +929,7 @@ export default function CheckoutPage() {
             WAITING LOUNGE
         ================================================= */}
 
-        {orderType ===
-          "waiting-lounge" && (
+        {orderType === "waiting-lounge" && (
           <section className="checkout-section">
 
             <h2>
@@ -1106,35 +952,19 @@ export default function CheckoutPage() {
                 type="number"
                 min="1"
                 max="20"
-                value={
-                  partySize
-                }
+                value={partySize}
                 onChange={(event) => {
-                  const value =
-                    Number(
-                      event.target
-                        .value,
-                    );
+                  const value = Number(event.target.value);
 
-                  if (
-                    Number.isNaN(
-                      value,
-                    )
-                  ) {
-                    setPartySize(
-                      1,
-                    );
-
+                  if (Number.isNaN(value)) {
+                    setPartySize(1);
                     return;
                   }
 
                   setPartySize(
                     Math.max(
                       1,
-                      Math.min(
-                        20,
-                        value,
-                      ),
+                      Math.min(20, value),
                     ),
                   );
                 }}
@@ -1168,14 +998,9 @@ export default function CheckoutPage() {
                 type="radio"
                 name="paymentMethod"
                 value="upi"
-                checked={
-                  paymentMethod ===
-                  "upi"
-                }
+                checked={paymentMethod === "upi"}
                 onChange={() =>
-                  setPaymentMethod(
-                    "upi",
-                  )
+                  setPaymentMethod("upi")
                 }
               />
 
@@ -1198,14 +1023,9 @@ export default function CheckoutPage() {
                 type="radio"
                 name="paymentMethod"
                 value="card"
-                checked={
-                  paymentMethod ===
-                  "card"
-                }
+                checked={paymentMethod === "card"}
                 onChange={() =>
-                  setPaymentMethod(
-                    "card",
-                  )
+                  setPaymentMethod("card")
                 }
               />
 
@@ -1228,14 +1048,9 @@ export default function CheckoutPage() {
                 type="radio"
                 name="paymentMethod"
                 value="counter"
-                checked={
-                  paymentMethod ===
-                  "counter"
-                }
+                checked={paymentMethod === "counter"}
                 onChange={() =>
-                  setPaymentMethod(
-                    "counter",
-                  )
+                  setPaymentMethod("counter")
                 }
               />
 
@@ -1266,14 +1081,9 @@ export default function CheckoutPage() {
           </h2>
 
           <textarea
-            value={
-              orderNotes
-            }
+            value={orderNotes}
             onChange={(event) =>
-              setOrderNotes(
-                event.target
-                  .value,
-              )
+              setOrderNotes(event.target.value)
             }
             placeholder="Anything else we should know?"
             rows={4}
@@ -1293,65 +1103,51 @@ export default function CheckoutPage() {
 
           <div className="checkout-summary-items">
 
-            {items.map(
-              (item) => (
-                <div
-                  key={
-                    item.cartItemId
-                  }
-                  className="checkout-summary-item"
-                >
+            {items.map((item) => (
+              <div
+                key={item.cartItemId}
+                className="checkout-summary-item"
+              >
 
-                  <div>
+                <div>
 
-                    <strong>
-                      {item.name} ×{" "}
-                      {item.quantity}
-                    </strong>
+                  <strong>
+                    {item.name} ×{" "}
+                    {item.quantity}
+                  </strong>
 
-                    {item.customizations
-                      .length >
-                      0 && (
-                      <small>
-                        {item.customizations
-                          .map(
-                            (
-                              customization,
-                            ) =>
-                              customization.name,
-                          )
-                          .join(
-                            ", ",
-                          )}
-                      </small>
-                    )}
+                  {item.customizations.length > 0 && (
+                    <small>
+                      {item.customizations
+                        .map(
+                          (customization) =>
+                            customization.name,
+                        )
+                        .join(", ")}
+                    </small>
+                  )}
 
-                    {item.specialInstructions && (
-                      <small>
-                        Note:{" "}
-                        {
-                          item.specialInstructions
-                        }
-                      </small>
-                    )}
-
-                  </div>
-
-                  <span>
-                    {formatCurrency(
-                      item.unitPrice *
-                        item.quantity,
-                    )}
-                  </span>
+                  {item.specialInstructions && (
+                    <small>
+                      Note:{" "}
+                      {item.specialInstructions}
+                    </small>
+                  )}
 
                 </div>
-              ),
-            )}
+
+                <span>
+                  {formatCurrency(
+                    item.unitPrice * item.quantity,
+                  )}
+                </span>
+
+              </div>
+            ))}
 
           </div>
 
-          {orderType ===
-            "dine-in" &&
+          {orderType === "dine-in" &&
             selectedDineInTable && (
               <div className="checkout-total-row">
 
@@ -1361,16 +1157,13 @@ export default function CheckoutPage() {
 
                 <strong>
                   Table{" "}
-                  {
-                    selectedDineInTable.number
-                  }
+                  {selectedDineInTable.number}
                 </strong>
 
               </div>
             )}
 
-          {orderType ===
-            "waiting-lounge" && (
+          {orderType === "waiting-lounge" && (
             <div className="checkout-total-row">
 
               <span>
@@ -1391,17 +1184,12 @@ export default function CheckoutPage() {
             </span>
 
             <strong>
-              {orderType ===
-                "dine-in" &&
-                "Dine In"}
+              {orderType === "dine-in" && "Dine In"}
 
-              {orderType ===
-                "waiting-lounge" &&
+              {orderType === "waiting-lounge" &&
                 "Waiting Lounge"}
 
-              {orderType ===
-                "takeaway" &&
-                "Takeaway"}
+              {orderType === "takeaway" && "Takeaway"}
             </strong>
 
           </div>
@@ -1413,9 +1201,7 @@ export default function CheckoutPage() {
             </span>
 
             <strong>
-              {formatCurrency(
-                subtotal,
-              )}
+              {formatCurrency(subtotal)}
             </strong>
 
           </div>
@@ -1427,9 +1213,7 @@ export default function CheckoutPage() {
             </span>
 
             <strong>
-              {formatCurrency(
-                taxAmount,
-              )}
+              {formatCurrency(taxAmount)}
             </strong>
 
           </div>
@@ -1446,9 +1230,7 @@ export default function CheckoutPage() {
             </span>
 
             <strong>
-              {formatCurrency(
-                totalAmount,
-              )}
+              {formatCurrency(totalAmount)}
             </strong>
 
           </div>
@@ -1462,10 +1244,8 @@ export default function CheckoutPage() {
             disabled={
               isSubmitting ||
               (
-                orderType ===
-                  "dine-in" &&
-                suitableTables.length ===
-                  0
+                orderType === "dine-in" &&
+                suitableTables.length === 0
               )
             }
           >
@@ -1474,9 +1254,7 @@ export default function CheckoutPage() {
               : (
                 <>
                   Place Order •{" "}
-                  {formatCurrency(
-                    totalAmount,
-                  )}
+                  {formatCurrency(totalAmount)}
                 </>
               )}
           </button>

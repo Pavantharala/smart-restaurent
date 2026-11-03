@@ -31,8 +31,8 @@ import { LuckyDrawProvider } from "./context/LuckyDrawContext";
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AuthProvider>
-      <TableProvider>
-        <SettingsProvider>
+      <SettingsProvider>
+        <TableProvider>
           <MenuProvider>
             <CartProvider>
               <GamingProvider>
@@ -48,8 +48,8 @@ createRoot(document.getElementById("root")!).render(
               </GamingProvider>
             </CartProvider>
           </MenuProvider>
-        </SettingsProvider>
-      </TableProvider>
+        </TableProvider>
+      </SettingsProvider>
     </AuthProvider>
   </StrictMode>,
 );

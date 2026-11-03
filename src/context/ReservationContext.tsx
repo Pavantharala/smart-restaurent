@@ -138,9 +138,7 @@ function convertToMinutes(time: string): number {
   return hours * 60 + minutes;
 }
 
-function minutesToTime(
-  totalMinutes: number,
-): string | null {
+function minutesToTime(totalMinutes: number): string | null {
   if (
     !Number.isInteger(totalMinutes) ||
     totalMinutes < 0 ||
@@ -259,9 +257,7 @@ function isWithinConfiguredMealPeriod(
     return false;
   }
 
-  const selectedMealStart = fitsLunch
-    ? lunchStart
-    : dinnerStart;
+  const selectedMealStart = fitsLunch ? lunchStart : dinnerStart;
 
   return (
     (start - selectedMealStart) % slotIntervalMinutes === 0
@@ -453,9 +449,11 @@ function slotsOverlap(
 
   const newStart = convertToMinutes(newSlot.startTime);
   const newEnd = convertToMinutes(newSlot.endTime);
+
   const existingStart = convertToMinutes(
     existingSlot.startTime,
   );
+
   const existingEnd = convertToMinutes(
     existingSlot.endTime,
   );
@@ -545,8 +543,11 @@ export function ReservationProvider({
   };
 
   // =======================================================
-  // PHYSICAL TABLE AVAILABILITY
+  // TABLE VALIDATION
   // =======================================================
+
+  // This check is intentionally used for physical check-in.
+  // It must NOT be used to decide future reservation availability.
 
   const isTablePhysicallyAvailable = (
     table: CafeTable | undefined,
@@ -563,6 +564,15 @@ export function ReservationProvider({
       table.status === "available" ||
       table.status === "reserved"
     );
+  };
+
+  // Future reservations only require the table to be enabled.
+  // Its current physical status may change before the booking date.
+
+  const isTableEnabledForReservation = (
+    table: CafeTable | undefined,
+  ): boolean => {
+    return Boolean(table && table.isEnabled !== false);
   };
 
   // =======================================================
@@ -642,7 +652,10 @@ export function ReservationProvider({
       (item) => item.id === tableId,
     );
 
-    if (!isTablePhysicallyAvailable(table)) {
+    // Current physical occupancy or cleaning does not block
+    // a future reservation. Only disabled or missing tables do.
+
+    if (!isTableEnabledForReservation(table)) {
       return false;
     }
 
@@ -683,10 +696,14 @@ export function ReservationProvider({
       (item) => item.id === input.tableId,
     );
 
-    if (!table || !isTablePhysicallyAvailable(table)) {
+    // Explicitly check that the table exists before using it.
+    // Current physical occupancy does not block future bookings.
+
+    if (!table || !isTableEnabledForReservation(table)) {
       console.warn(
-        "Reservation creation blocked: the selected table is physically unavailable.",
+        "Reservation creation blocked: the selected table does not exist or is disabled.",
       );
+
       return null;
     }
 
@@ -714,6 +731,7 @@ export function ReservationProvider({
       console.warn(
         "Reservation creation blocked: invalid date, past time, or date outside the booking window.",
       );
+
       return null;
     }
 
@@ -727,6 +745,7 @@ export function ReservationProvider({
       console.warn(
         "Reservation creation blocked: requested time is outside operating hours.",
       );
+
       return null;
     }
 
@@ -737,6 +756,9 @@ export function ReservationProvider({
       return null;
     }
 
+    // Final availability check includes enabled state,
+    // date, time, meal period, and overlapping reservations.
+
     if (
       !isTableAvailableForReservationInternal(
         input.tableId,
@@ -746,6 +768,7 @@ export function ReservationProvider({
       console.warn(
         "Reservation creation blocked because the table/time is unavailable or already booked.",
       );
+
       return null;
     }
 
@@ -776,6 +799,7 @@ export function ReservationProvider({
         console.warn(
           "Reservation creation blocked: invalid payment amounts were supplied.",
         );
+
         return null;
       }
     }
@@ -796,6 +820,7 @@ export function ReservationProvider({
       console.warn(
         "Reservation creation blocked: payment details do not satisfy the current admin payment settings.",
       );
+
       return null;
     }
 
@@ -899,7 +924,6 @@ export function ReservationProvider({
           : item,
     );
 
-    // Persist before updating React state.
     try {
       localStorage.setItem(
         RESERVATION_STORAGE_KEY,
@@ -1165,6 +1189,8 @@ export function ReservationProvider({
     const table = tables.find(
       (item) => item.id === reservation.tableId,
     );
+
+    // Physical availability is still required at check-in.
 
     if (!isTablePhysicallyAvailable(table)) {
       console.warn(
@@ -1467,7 +1493,10 @@ export function ReservationProvider({
     }
 
     return tables.filter((table) => {
-      if (!isTablePhysicallyAvailable(table)) {
+      // Disabled tables are excluded, but current physical
+      // occupancy/cleaning does not block a future reservation.
+
+      if (!isTableEnabledForReservation(table)) {
         return false;
       }
 

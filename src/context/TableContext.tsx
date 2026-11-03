@@ -1,4 +1,22 @@
 
+// =========================================================
+// SMART CAFE - TABLE CONTEXT
+// =========================================================
+//
+// Responsibilities:
+//
+// 1. Manage physical cafe tables.
+// 2. Persist original and dynamically added tables.
+// 3. Manage customer QR/table selection.
+// 4. Enable or disable tables for new assignments.
+// 5. Connect tables with orders safely.
+// 6. Protect order ownership and table lifecycle.
+// 7. Restore and repair stale saved table connections.
+// 8. Automatically release tables after the admin-configured
+//    cleaning duration.
+//
+// =========================================================
+
 import {
   createContext,
   useContext,
@@ -9,20 +27,30 @@ import {
   type ReactNode,
 } from "react";
 
-import {
-  initialTables,
-  getTableByQrToken,
-  getTableByNumber,
-} from "../data/tables";
+import { initialTables } from "../data/tables";
 
 import type { CafeTable, TableStatus } from "../types/Table";
+
 import { recordStaffHistoryEvent } from "../utils/staffHistory";
+
+import { useSettings } from "./SettingsContext";
+
+// =========================================================
+// STORAGE KEYS
+// =========================================================
 
 const TABLE_SESSION_KEY = "smart-cafe-table-session";
 const TABLE_STATUS_KEY = "smart-cafe-table-status";
 const ORDERS_STORAGE_KEY = "smart-cafe-orders";
 
+// Check cleaning tables every second.
+const CLEANING_CHECK_INTERVAL_MS = 1000;
+
 const TERMINAL_ORDER_STATUSES = ["completed", "cancelled"] as const;
+
+// =========================================================
+// CONTEXT TYPE
+// =========================================================
 
 interface TableContextType {
   selectedTable: CafeTable | null;
@@ -35,6 +63,8 @@ interface TableContextType {
   updateTableStatus: (tableId: string, status: TableStatus) => void;
 
   setTableEnabled: (tableId: string, enabled: boolean) => boolean;
+
+  addTable: (tableNumber: number, capacity: number) => boolean;
 
   setTableOrder: (
     tableId: string,
@@ -59,10 +89,15 @@ interface TableContextType {
   ) => boolean;
 
   releaseTable: (tableId: string) => boolean;
+
   getTableById: (tableId: string) => CafeTable | undefined;
 }
 
 const TableContext = createContext<TableContextType | undefined>(undefined);
+
+// =========================================================
+// ORDER STATUS HELPERS
+// =========================================================
 
 function isTerminalOrderStatus(status: string | undefined): boolean {
   return (
@@ -105,21 +140,104 @@ function isStoredOrderActive(orderId: string): boolean {
 
     return !isTerminalOrderStatus(status);
   } catch (error) {
-    console.error("Smart Cafe: Failed to inspect stored order:", error);
+    console.error(
+      "Smart Cafe: Failed to inspect stored order:",
+      error,
+    );
+
     return true;
   }
 }
 
+// =========================================================
+// TABLE NORMALIZATION
+// =========================================================
+
 /**
- * Older saved tables do not contain isEnabled.
- * Treat them as enabled to preserve existing installations.
+ * Normalize older saved tables.
+ *
+ * - Missing isEnabled means enabled.
+ * - Cleaning tables must have a valid cleaning start time.
+ * - Tables outside cleaning must not retain a cleaning timer.
  */
 function normalizeTable(table: CafeTable): CafeTable {
+  let cleaningStartedAt: string | undefined;
+
+  if (table.status === "cleaning") {
+    const savedTime = table.cleaningStartedAt;
+
+    cleaningStartedAt =
+      typeof savedTime === "string" &&
+      Number.isFinite(Date.parse(savedTime))
+        ? savedTime
+        : new Date().toISOString();
+  }
+
   return {
     ...table,
     isEnabled: table.isEnabled !== false,
+    cleaningStartedAt,
   };
 }
+
+// =========================================================
+// SAVED TABLE VALIDATION
+// =========================================================
+
+function isValidSavedTable(table: unknown): table is CafeTable {
+  if (typeof table !== "object" || table === null) {
+    return false;
+  }
+
+  if (
+    !("id" in table) ||
+    typeof table.id !== "string" ||
+    !table.id.trim()
+  ) {
+    return false;
+  }
+
+  if (
+    !("number" in table) ||
+    typeof table.number !== "number" ||
+    !Number.isInteger(table.number) ||
+    table.number <= 0
+  ) {
+    return false;
+  }
+
+  if (
+    !("capacity" in table) ||
+    typeof table.capacity !== "number" ||
+    !Number.isInteger(table.capacity) ||
+    table.capacity <= 0
+  ) {
+    return false;
+  }
+
+  if (
+    !("qrToken" in table) ||
+    typeof table.qrToken !== "string" ||
+    !table.qrToken.trim()
+  ) {
+    return false;
+  }
+
+  if (
+    !("status" in table) ||
+    !["available", "occupied", "reserved", "cleaning"].includes(
+      String(table.status),
+    )
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+// =========================================================
+// LOAD SAVED TABLES
+// =========================================================
 
 function loadSavedTables(): CafeTable[] {
   try {
@@ -139,56 +257,116 @@ function loadSavedTables(): CafeTable[] {
       return initialTables.map(normalizeTable);
     }
 
-    return initialTables.map((initialTable) => {
-      const savedTable = parsedTables.find(
-        (table: unknown) =>
-          typeof table === "object" &&
-          table !== null &&
-          "id" in table &&
-          table.id === initialTable.id,
+    const validSavedTables = parsedTables.filter(isValidSavedTable);
+
+    const mergedTables = new Map<string, CafeTable>();
+
+    // Restore original tables and their saved changes.
+    initialTables.forEach((initialTable) => {
+      const savedTable = validSavedTables.find(
+        (table) => table.id === initialTable.id,
       );
 
-      if (!savedTable) return normalizeTable(initialTable);
+      mergedTables.set(
+        initialTable.id,
+        normalizeTable({
+          ...initialTable,
+          ...savedTable,
+        }),
+      );
+    });
 
-      const mergedTable = normalizeTable({
-        ...initialTable,
-        ...savedTable,
-      } as CafeTable);
+    // Restore dynamically added tables.
+    validSavedTables.forEach((savedTable) => {
+      if (!mergedTables.has(savedTable.id)) {
+        mergedTables.set(
+          savedTable.id,
+          normalizeTable(savedTable),
+        );
+      }
+    });
 
-      const orderId = mergedTable.orderId;
+    const uniqueTables: CafeTable[] = [];
 
-      if (!orderId) return mergedTable;
+    const usedIds = new Set<string>();
+    const usedNumbers = new Set<number>();
+    const usedQrTokens = new Set<string>();
 
-      if (isStoredOrderActive(orderId)) {
-        return { ...mergedTable, status: "occupied" };
+    for (const table of mergedTables.values()) {
+      if (
+        usedIds.has(table.id) ||
+        usedNumbers.has(table.number) ||
+        usedQrTokens.has(table.qrToken)
+      ) {
+        console.warn(
+          "Smart Cafe: Skipping duplicate saved table:",
+          table,
+        );
+
+        continue;
       }
 
-      console.warn(
-        "Smart Cafe: Repairing stale table/order connection.",
-        {
-          tableId: initialTable.id,
-          orderId,
-        },
-      );
+      usedIds.add(table.id);
+      usedNumbers.add(table.number);
+      usedQrTokens.add(table.qrToken);
 
-      return {
-        ...mergedTable,
-        orderId: undefined,
-        status: "cleaning",
-      };
-    });
+      let normalizedTable = normalizeTable(table);
+
+      const orderId = normalizedTable.orderId;
+
+      if (orderId) {
+        if (isStoredOrderActive(orderId)) {
+          // An active order keeps ownership of its table.
+          normalizedTable = {
+            ...normalizedTable,
+            status: "occupied",
+            cleaningStartedAt: undefined,
+          };
+        } else {
+          // A stale order connection moves the table into cleaning.
+          console.warn(
+            "Smart Cafe: Repairing stale table/order connection.",
+            {
+              tableId: normalizedTable.id,
+              orderId,
+            },
+          );
+
+          normalizedTable = {
+            ...normalizedTable,
+            orderId: undefined,
+            status: "cleaning",
+            cleaningStartedAt: new Date().toISOString(),
+          };
+        }
+      }
+
+      uniqueTables.push(normalizedTable);
+    }
+
+    return uniqueTables;
   } catch (error) {
-    console.error("Smart Cafe: Failed to load saved table status:", error);
+    console.error(
+      "Smart Cafe: Failed to load saved table status:",
+      error,
+    );
 
     return initialTables.map(normalizeTable);
   }
 }
+
+// =========================================================
+// TABLE PROVIDER
+// =========================================================
 
 export function TableProvider({
   children,
 }: {
   children: ReactNode;
 }) {
+  // Read the cleaning duration from Admin Settings.
+  const { settings } = useSettings();
+
   const [selectedTable, setSelectedTable] =
     useState<CafeTable | null>(null);
 
@@ -196,15 +374,17 @@ export function TableProvider({
     loadSavedTables(),
   );
 
-  // Keep an immediate copy so ownership checks use the latest state.
+  // Keep an immediate copy for safe ownership checks.
   const tablesRef = useRef<CafeTable[]>(tables);
+
+  // =======================================================
+  // SAVE TABLE CHANGES
+  // =======================================================
 
   /**
    * Persist first, then update React state.
    *
-   * If localStorage fails, the state is not changed and callers
-   * receive false. This protects other contexts from assuming
-   * that an unsaved table operation succeeded.
+   * If localStorage fails, the state is not changed.
    */
   const commitTables = (
     updater: (currentTables: CafeTable[]) => CafeTable[],
@@ -231,7 +411,10 @@ export function TableProvider({
     return true;
   };
 
-  // Save normalized or repaired initial table data once on startup.
+  // =======================================================
+  // SAVE NORMALIZED TABLE DATA ON STARTUP
+  // =======================================================
+
   useEffect(() => {
     try {
       localStorage.setItem(
@@ -246,7 +429,134 @@ export function TableProvider({
     }
   }, []);
 
-  // Restore the saved customer table session.
+  // =======================================================
+  // AUTOMATIC TABLE CLEANING TIMER
+  // =======================================================
+
+  /**
+   * Automatically releases tables after the duration
+   * configured in Admin Settings.
+   *
+   * Safety checks:
+   * 1. Table must still be in cleaning.
+   * 2. Table must not have an orderId.
+   * 3. Its saved cleaning timestamp must be unchanged.
+   *
+   * Changing the configured duration does not restart
+   * the cleaning timestamp.
+   */
+  useEffect(() => {
+    const checkCleaningTables = () => {
+      const now = Date.now();
+
+      const cleaningDurationMs =
+        settings.cleaningDurationMinutes * 60 * 1000;
+
+      const dueTables = tablesRef.current.filter((table) => {
+        if (table.status !== "cleaning") return false;
+
+        if (table.orderId) return false;
+
+        if (!table.cleaningStartedAt) return false;
+
+        const startedAt = Date.parse(table.cleaningStartedAt);
+
+        if (!Number.isFinite(startedAt)) return false;
+
+        return now - startedAt >= cleaningDurationMs;
+      });
+
+      if (dueTables.length === 0) return;
+
+      const dueTableIds = new Set(
+        dueTables.map((table) => table.id),
+      );
+
+      const dueTimestamps = new Map(
+        dueTables.map((table) => [
+          table.id,
+          table.cleaningStartedAt,
+        ]),
+      );
+
+      const committed = commitTables((currentTables) =>
+        currentTables.map((table) => {
+          if (!dueTableIds.has(table.id)) return table;
+
+          // Recheck the latest state before releasing.
+          if (table.status !== "cleaning") return table;
+
+          if (table.orderId) return table;
+
+          // Do not release if a new cleaning cycle has started.
+          if (
+            table.cleaningStartedAt !==
+            dueTimestamps.get(table.id)
+          ) {
+            return table;
+          }
+
+          return {
+            ...table,
+            status: "available",
+            cleaningStartedAt: undefined,
+          };
+        }),
+      );
+
+      if (!committed) return;
+
+      // Record history only for tables actually released.
+      dueTables.forEach((oldTable) => {
+        const updatedTable = tablesRef.current.find(
+          (table) => table.id === oldTable.id,
+        );
+
+        if (
+          !updatedTable ||
+          updatedTable.status !== "available" ||
+          updatedTable.orderId ||
+          updatedTable.cleaningStartedAt
+        ) {
+          return;
+        }
+
+        recordStaffHistoryEvent({
+          dedupeKey: `table-auto-released-${oldTable.id}-${oldTable.cleaningStartedAt}`,
+          category: "table",
+          title: "Table Automatically Released",
+          description: `Table ${oldTable.number} completed its ${settings.cleaningDurationMinutes}-minute cleaning period and is available again.`,
+          entityId: oldTable.id,
+        });
+
+        console.log(
+          "Smart Cafe: Table automatically released after cleaning.",
+          {
+            tableId: oldTable.id,
+            tableNumber: oldTable.number,
+            cleaningDurationMinutes: settings.cleaningDurationMinutes,
+          },
+        );
+      });
+    };
+
+    // Check immediately and then at the configured interval.
+    checkCleaningTables();
+
+    const intervalId = window.setInterval(
+      checkCleaningTables,
+      CLEANING_CHECK_INTERVAL_MS,
+    );
+
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [settings.cleaningDurationMinutes]);
+
+  // =======================================================
+  // RESTORE CUSTOMER TABLE SESSION
+  // =======================================================
+
   useEffect(() => {
     try {
       const saved = localStorage.getItem(TABLE_SESSION_KEY);
@@ -290,7 +600,10 @@ export function TableProvider({
     }
   }, [tables]);
 
-  // Keep the selected table synchronized with live table state.
+  // =======================================================
+  // SYNCHRONIZE SELECTED TABLE
+  // =======================================================
+
   useEffect(() => {
     if (!selectedTable) return;
 
@@ -330,28 +643,27 @@ export function TableProvider({
     }
   }, [tables, selectedTable]);
 
-  // Restore QR table selection from ?table=QR-SMART-CAFE-T04.
+  // =======================================================
+  // RESTORE TABLE FROM QR URL
+  // =======================================================
+
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const qrToken = params.get("table");
 
     if (!qrToken) return;
 
-    const table = getTableByQrToken(qrToken);
+    const liveTable = tablesRef.current.find(
+      (item) => item.qrToken === qrToken,
+    );
 
-    if (!table) {
+    if (!liveTable) {
       console.warn(
         `Smart Cafe: No table found for QR token: ${qrToken}`,
       );
 
       return;
     }
-
-    const liveTable = tables.find(
-      (item) => item.id === table.id,
-    );
-
-    if (!liveTable) return;
 
     if (liveTable.isEnabled === false) {
       setSelectedTable(null);
@@ -387,10 +699,16 @@ export function TableProvider({
     }
   }, [tables]);
 
-  const setTableFromQrToken = (qrToken: string) => {
-    const table = getTableByQrToken(qrToken);
+  // =======================================================
+  // SELECT TABLE BY QR TOKEN
+  // =======================================================
 
-    if (!table) {
+  const setTableFromQrToken = (qrToken: string) => {
+    const liveTable = tablesRef.current.find(
+      (item) => item.qrToken === qrToken,
+    );
+
+    if (!liveTable) {
       console.warn(
         `Smart Cafe: No table found for QR token: ${qrToken}`,
       );
@@ -398,12 +716,6 @@ export function TableProvider({
       return;
     }
 
-    const liveTable = tablesRef.current.find(
-      (item) => item.id === table.id,
-    );
-
-    if (!liveTable) return;
-
     if (liveTable.isEnabled === false) {
       console.warn(
         `Smart Cafe: Table ${liveTable.number} is disabled.`,
@@ -427,10 +739,16 @@ export function TableProvider({
     }
   };
 
-  const setTableByNumber = (tableNumber: number) => {
-    const table = getTableByNumber(tableNumber);
+  // =======================================================
+  // SELECT TABLE BY NUMBER
+  // =======================================================
 
-    if (!table) {
+  const setTableByNumber = (tableNumber: number) => {
+    const liveTable = tablesRef.current.find(
+      (table) => table.number === tableNumber,
+    );
+
+    if (!liveTable) {
       console.warn(
         `Smart Cafe: No table found for table number: ${tableNumber}`,
       );
@@ -438,12 +756,6 @@ export function TableProvider({
       return;
     }
 
-    const liveTable = tablesRef.current.find(
-      (item) => item.id === table.id,
-    );
-
-    if (!liveTable) return;
-
     if (liveTable.isEnabled === false) {
       console.warn(
         `Smart Cafe: Table ${liveTable.number} is disabled.`,
@@ -466,6 +778,10 @@ export function TableProvider({
       );
     }
   };
+
+  // =======================================================
+  // CLEAR CUSTOMER TABLE SESSION
+  // =======================================================
 
   const clearTable = () => {
     setSelectedTable(null);
@@ -480,7 +796,10 @@ export function TableProvider({
     }
   };
 
-  // Update physical status without breaking active order ownership.
+  // =======================================================
+  // UPDATE PHYSICAL TABLE STATUS
+  // =======================================================
+
   const updateTableStatus = (
     tableId: string,
     requestedStatus: TableStatus,
@@ -509,10 +828,19 @@ export function TableProvider({
 
     if (currentTable.status === requestedStatus) return;
 
+    const cleaningStartedAt =
+      requestedStatus === "cleaning"
+        ? new Date().toISOString()
+        : undefined;
+
     const committed = commitTables((currentTables) =>
       currentTables.map((table) =>
         table.id === tableId
-          ? { ...table, status: requestedStatus }
+          ? {
+              ...table,
+              status: requestedStatus,
+              cleaningStartedAt,
+            }
           : table,
       ),
     );
@@ -528,7 +856,10 @@ export function TableProvider({
     });
   };
 
-  // Enable or disable a table without changing its physical status.
+  // =======================================================
+  // ENABLE OR DISABLE TABLE
+  // =======================================================
+
   const setTableEnabled = (
     tableId: string,
     enabled: boolean,
@@ -550,7 +881,7 @@ export function TableProvider({
       return true;
     }
 
-    // Never disable a table that still belongs to an active order.
+    // Never disable a table that still belongs to an order.
     if (!enabled && currentTable.orderId) {
       console.warn(
         "Smart Cafe: Cannot disable a table with an active order.",
@@ -585,15 +916,105 @@ export function TableProvider({
       dedupeKey: `table-enabled-${tableId}-${enabled}-${Date.now()}`,
       category: "table",
       title: enabled ? "Table Enabled" : "Table Disabled",
-      description: `Table ${currentTable.number} was ${enabled ? "enabled for" : "disabled for"} new customer assignments.`,
+      description: `Table ${currentTable.number} was ${
+        enabled ? "enabled for" : "disabled for"
+      } new customer assignments.`,
       entityId: tableId,
     });
 
     return true;
   };
 
-  // Connect an order to a table.
-  // A validated reservation or queue entry may claim a reserved table.
+  // =======================================================
+  // ADD NEW TABLE
+  // =======================================================
+
+  const addTable = (
+    tableNumber: number,
+    capacity: number,
+  ): boolean => {
+    if (
+      !Number.isInteger(tableNumber) ||
+      tableNumber <= 0 ||
+      !Number.isInteger(capacity) ||
+      capacity <= 0
+    ) {
+      console.warn(
+        "Smart Cafe: Invalid table number or capacity.",
+      );
+
+      return false;
+    }
+
+    const currentTables = tablesRef.current;
+
+    const duplicateNumber = currentTables.some(
+      (table) => table.number === tableNumber,
+    );
+
+    if (duplicateNumber) {
+      console.warn(
+        `Smart Cafe: Table number ${tableNumber} already exists.`,
+      );
+
+      return false;
+    }
+
+    const paddedNumber = String(tableNumber).padStart(2, "0");
+
+    const newTable: CafeTable = {
+      id: `T-${paddedNumber}`,
+      number: tableNumber,
+      capacity,
+      status: "available",
+      qrToken: `QR-SMART-CAFE-T${paddedNumber}`,
+      isEnabled: true,
+    };
+
+    const duplicateId = currentTables.some(
+      (table) => table.id === newTable.id,
+    );
+
+    const duplicateQrToken = currentTables.some(
+      (table) => table.qrToken === newTable.qrToken,
+    );
+
+    if (duplicateId || duplicateQrToken) {
+      console.warn(
+        "Smart Cafe: Generated table ID or QR token already exists.",
+        newTable,
+      );
+
+      return false;
+    }
+
+    const committed = commitTables((currentTables) => [
+      ...currentTables,
+      newTable,
+    ]);
+
+    if (!committed) return false;
+
+    recordStaffHistoryEvent({
+      dedupeKey: `table-created-${newTable.id}`,
+      category: "table",
+      title: "New Table Added",
+      description: `Table ${newTable.number} with capacity ${newTable.capacity} was added.`,
+      entityId: newTable.id,
+    });
+
+    console.log(
+      "Smart Cafe: New table added successfully.",
+      newTable,
+    );
+
+    return true;
+  };
+
+  // =======================================================
+  // CONNECT ORDER TO TABLE
+  // =======================================================
+
   const setTableOrder = (
     tableId: string,
     orderId: string,
@@ -688,6 +1109,7 @@ export function TableProvider({
           ...table,
           status: "occupied",
           orderId,
+          cleaningStartedAt: undefined,
         };
       }),
     );
@@ -725,7 +1147,10 @@ export function TableProvider({
     return assigned;
   };
 
-  // Clear only the order connection; do not automatically release the table.
+  // =======================================================
+  // CLEAR TABLE ORDER CONNECTION
+  // =======================================================
+
   const clearTableOrder = (
     tableId: string,
     expectedOrderId?: string,
@@ -804,7 +1229,14 @@ export function TableProvider({
     return cleared;
   };
 
-  // Only the owning order may move its table to cleaning.
+  // =======================================================
+  // MOVE OWNED TABLE TO CLEANING
+  // =======================================================
+
+  /**
+   * Only the owning order may move its table to cleaning.
+   * The cleaning timer starts at this transition.
+   */
   const moveOwnedTableToCleaning = (
     tableId: string,
     expectedOrderId: string,
@@ -847,6 +1279,8 @@ export function TableProvider({
       return false;
     }
 
+    const cleaningStartedAt = new Date().toISOString();
+
     const committed = commitTables((currentTables) =>
       currentTables.map((table) => {
         if (
@@ -860,6 +1294,7 @@ export function TableProvider({
           ...table,
           orderId: undefined,
           status: "cleaning",
+          cleaningStartedAt,
         };
       }),
     );
@@ -873,7 +1308,8 @@ export function TableProvider({
     const transitioned =
       updatedTable !== undefined &&
       updatedTable.orderId === undefined &&
-      updatedTable.status === "cleaning";
+      updatedTable.status === "cleaning" &&
+      updatedTable.cleaningStartedAt === cleaningStartedAt;
 
     if (transitioned) {
       recordStaffHistoryEvent({
@@ -892,12 +1328,17 @@ export function TableProvider({
         {
           tableId,
           orderId: expectedOrderId,
+          cleaningStartedAt,
         },
       );
     }
 
     return transitioned;
   };
+
+  // =======================================================
+  // CANCEL TABLE ORDER
+  // =======================================================
 
   const cancelTableOrder = (
     tableId: string,
@@ -909,6 +1350,10 @@ export function TableProvider({
       "cancelled",
     );
 
+  // =======================================================
+  // COMPLETE TABLE ORDER
+  // =======================================================
+
   const completeTableOrder = (
     tableId: string,
     expectedOrderId: string,
@@ -919,7 +1364,15 @@ export function TableProvider({
       "completed",
     );
 
-  // Staff/admin may release a table only after cleaning is complete.
+  // =======================================================
+  // MANUAL RELEASE TABLE
+  // =======================================================
+
+  /**
+   * Staff/admin may release a table manually while it is
+   * in cleaning. Automatic release also happens after the
+   * configured cleaning duration.
+   */
   const releaseTable = (tableId: string): boolean => {
     const currentTable = tablesRef.current.find(
       (table) => table.id === tableId,
@@ -970,6 +1423,7 @@ export function TableProvider({
           ...table,
           orderId: undefined,
           status: "available",
+          cleaningStartedAt: undefined,
         };
       }),
     );
@@ -1003,6 +1457,10 @@ export function TableProvider({
     return released;
   };
 
+  // =======================================================
+  // GET TABLE BY ID
+  // =======================================================
+
   const getTableById = (
     tableId: string,
   ): CafeTable | undefined =>
@@ -1010,20 +1468,29 @@ export function TableProvider({
       (table) => table.id === tableId,
     );
 
+  // =======================================================
+  // CONTEXT VALUE
+  // =======================================================
+
   const value = useMemo<TableContextType>(
     () => ({
       selectedTable,
       tables,
+
       setTableFromQrToken,
       setTableByNumber,
       clearTable,
+
       updateTableStatus,
       setTableEnabled,
+      addTable,
+
       setTableOrder,
       clearTableOrder,
       cancelTableOrder,
       completeTableOrder,
       releaseTable,
+
       getTableById,
     }),
     [selectedTable, tables],
@@ -1035,6 +1502,10 @@ export function TableProvider({
     </TableContext.Provider>
   );
 }
+
+// =========================================================
+// USE TABLE HOOK
+// =========================================================
 
 export function useTable(): TableContextType {
   const context = useContext(TableContext);

@@ -36,9 +36,10 @@ export default function AdminQueuePage() {
   const availableTables = useMemo(
     () =>
       tables.filter(
-        (table) =>
-          table.status === "available" &&
-          !table.orderId,
+       (table) =>
+      table.isEnabled !== false &&
+      table.status === "available" &&
+      !table.orderId, 
       ),
     [tables],
   );

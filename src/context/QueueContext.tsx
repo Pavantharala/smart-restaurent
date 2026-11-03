@@ -967,7 +967,11 @@ export function QueueProvider({
       return false;
     }
 
-    if (table.status !== "available" || table.orderId) {
+    if (
+      table.isEnabled === false ||
+      table.status !== "available" ||
+      table.orderId
+      ) {
       console.warn(`Table ${tableId} is not available.`);
       return false;
     }
@@ -1099,7 +1103,11 @@ export function QueueProvider({
       return false;
     }
 
-    if (newTable.status !== "available" || newTable.orderId) {
+    if (
+        newTable.isEnabled === false ||
+        newTable.status !== "available" ||
+        newTable.orderId
+      ) {
       console.warn(`Table ${newTableId} is not available.`);
       return false;
     }

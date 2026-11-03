@@ -9,6 +9,7 @@ import {
 
 import { useTable } from "../../context/TableContext";
 import type { TableStatus } from "../../types/Table";
+import AddTableForm from "../../components/admin/AddTableForm";
 
 export default function AdminTablesPage() {
   const {
@@ -18,7 +19,6 @@ export default function AdminTablesPage() {
     releaseTable,
   } = useTable();
 
-  // Count tables by their physical status.
   const availableCount = tables.filter(
     (table) => table.status === "available",
   ).length;
@@ -35,7 +35,6 @@ export default function AdminTablesPage() {
     (table) => table.status === "cleaning",
   ).length;
 
-  // Count enabled and disabled tables separately from physical status.
   const enabledCount = tables.filter(
     (table) => table.isEnabled !== false,
   ).length;
@@ -64,7 +63,6 @@ export default function AdminTablesPage() {
     }
   };
 
-  // Handle changes to the physical table status.
   const handleStatusChange = (
     tableId: string,
     requestedStatus: TableStatus,
@@ -119,7 +117,6 @@ export default function AdminTablesPage() {
     updateTableStatus(table.id, requestedStatus);
   };
 
-  // Enable or disable a table for new customer assignments.
   const handleToggleEnabled = (tableId: string) => {
     const table = tables.find((item) => item.id === tableId);
 
@@ -131,7 +128,6 @@ export default function AdminTablesPage() {
     const currentlyEnabled = table.isEnabled !== false;
     const nextEnabled = !currentlyEnabled;
 
-    // An order-owned table must remain enabled until its order ends.
     if (!nextEnabled && table.orderId) {
       window.alert(
         `Table ${table.number} has active order ${table.orderId}. Complete or cancel the order before disabling this table.`,
@@ -167,6 +163,9 @@ export default function AdminTablesPage() {
           </p>
         </div>
       </div>
+
+      {/* Add new table */}
+      <AddTableForm />
 
       {/* Physical table status summary */}
       <div className="admin-summary-grid">
@@ -224,7 +223,6 @@ export default function AdminTablesPage() {
                 key={table.id}
                 className={`admin-table-card status-${table.status}`}
               >
-                {/* Table header */}
                 <div className="admin-table-card-header">
                   <div>
                     <span className="admin-table-number">
@@ -241,7 +239,6 @@ export default function AdminTablesPage() {
                   </div>
                 </div>
 
-                {/* Table information */}
                 <div className="admin-table-info">
                   <div>
                     <span>Capacity</span>
@@ -273,7 +270,6 @@ export default function AdminTablesPage() {
                   </div>
                 </div>
 
-                {/* Enable/disable control */}
                 <div className="admin-table-actions">
                   <button
                     type="button"
@@ -293,7 +289,6 @@ export default function AdminTablesPage() {
                   )}
                 </div>
 
-                {/* Physical status control */}
                 <div className="admin-table-actions">
                   <label htmlFor={`status-${table.id}`}>
                     Change Physical Status

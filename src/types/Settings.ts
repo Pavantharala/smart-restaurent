@@ -18,6 +18,7 @@ export interface CafeSettings {
   gamingDurationMinutes: number;
   gamingClosingCountdownMinutes: number;
 
+  cleaningDurationMinutes: number;
   // Waiting Lounge / Queue
   queueWaitTimePerPositionMinutes: number;
   queueProjectedUsageMinutes: number;

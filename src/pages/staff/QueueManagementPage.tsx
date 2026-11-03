@@ -51,7 +51,13 @@ export default function QueueManagementPage() {
   );
 
   const availableTables = useMemo(
-    () => tables.filter((table) => table.status === "available" && !table.orderId),
+    () =>
+  tables.filter(
+    (table) =>
+      table.isEnabled !== false &&
+      table.status === "available" &&
+      !table.orderId,
+  ),
     [tables],
   );
 

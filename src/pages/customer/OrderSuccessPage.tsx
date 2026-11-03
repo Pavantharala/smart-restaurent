@@ -1,6 +1,6 @@
-// =========================================================
+
+//
 // SMART CAFE - ORDER SUCCESS PAGE
-// =========================================================
 //
 // Displays the order confirmation after checkout.
 //
@@ -14,7 +14,7 @@
 // - Status
 //
 // Gaming is intentionally NOT started here yet.
-// =========================================================
+//
 
 import {
   Link,
@@ -22,55 +22,35 @@ import {
 } from "react-router-dom";
 
 import { useOrder } from "../../context/OrderContext";
-
-import { getTableById } from "../../data/tables";
+import { useTable } from "../../context/TableContext";
 
 import { formatCurrency } from "../../utils/formatCurrency";
 
 import OrderStatusTracker from "../../components/orders/OrderStatusTracker";
 
 export default function OrderSuccessPage() {
-
-  // =======================================================
   // ORDER ID
-  // =======================================================
-
-  const {
-    orderId,
-  } = useParams<{
+  const { orderId } = useParams<{
     orderId: string;
   }>();
 
-  // =======================================================
   // ORDER CONTEXT
-  // =======================================================
+  const { getOrderById } = useOrder();
 
-  const {
-    getOrderById,
-  } = useOrder();
+  // LIVE TABLE CONTEXT
+  const { getTableById } = useTable();
 
-  // =======================================================
   // GET ORDER
-  // =======================================================
+  const order = orderId
+    ? getOrderById(orderId)
+    : undefined;
 
-  const order =
-    orderId
-      ? getOrderById(orderId)
-      : undefined;
-
-  // =======================================================
   // ORDER NOT FOUND
-  // =======================================================
-
   if (!order) {
     return (
       <main className="page-container">
-
         <div className="empty-state">
-
-          <h1>
-            Order Not Found
-          </h1>
+          <h1>Order Not Found</h1>
 
           <p>
             We could not find this order
@@ -83,26 +63,18 @@ export default function OrderSuccessPage() {
           >
             View Orders
           </Link>
-
         </div>
-
       </main>
     );
   }
 
-  // =======================================================
   // PAYMENT TEXT
-  // =======================================================
-
   const paymentText =
     order.paymentStatus === "paid"
       ? "Payment Successful"
       : "Payment Pending";
 
-  // =======================================================
   // ORDER TYPE
-  // =======================================================
-
   const orderTypeText =
     order.type === "dine-in"
       ? "Dine In"
@@ -110,178 +82,89 @@ export default function OrderSuccessPage() {
         ? "Waiting Lounge"
         : "Takeaway";
 
-  // =======================================================
-  // FIND TABLE
-  // =======================================================
-
-  const table =
-    order.tableId
-      ? getTableById(order.tableId)
-      : undefined;
-
-  // =======================================================
-  // RENDER
-  // =======================================================
+  // FIND TABLE USING LIVE TABLE CONTEXT
+  const table = order.tableId
+    ? getTableById(order.tableId)
+    : undefined;
 
   return (
     <main className="page-container order-success-page">
-
       <section className="order-success-card">
 
-        {/* =================================================
-          LIVE ORDER TRACKER
+        {/* LIVE ORDER TRACKER */}
+        <OrderStatusTracker order={order} />
 
-          The customer can immediately see the current
-          kitchen progress after placing the order.
-          ================================================= */}
-
-          <OrderStatusTracker order={order} />
-
-        {/* =================================================
-            SUCCESS ICON
-        ================================================= */}
-
+        {/* SUCCESS ICON */}
         <div className="order-success-icon">
           ✓
         </div>
 
-        {/* =================================================
-            TITLE
-        ================================================= */}
-
-        <h1>
-          Order Confirmed!
-        </h1>
+        {/* TITLE */}
+        <h1>Order Confirmed!</h1>
 
         <p className="order-success-message">
           Your order has been successfully
           created.
         </p>
 
-        {/* =================================================
-            ORDER ID
-        ================================================= */}
-
+        {/* ORDER ID */}
         <div className="order-success-id">
-
-          <span>
-            Order ID
-          </span>
-
-          <strong>
-            {order.id}
-          </strong>
-
+          <span>Order ID</span>
+          <strong>{order.id}</strong>
         </div>
 
-        {/* =================================================
-            ORDER DETAILS
-        ================================================= */}
-
+        {/* ORDER DETAILS */}
         <div className="order-success-details">
 
           {/* CUSTOMER */}
-
           <div>
-
-            <span>
-              Customer
-            </span>
-
-            <strong>
-              {order.customer.name}
-            </strong>
-
+            <span>Customer</span>
+            <strong>{order.customer.name}</strong>
           </div>
 
           {/* ORDER TYPE */}
-
           <div>
-
-            <span>
-              Order Type
-            </span>
-
-            <strong>
-              {orderTypeText}
-            </strong>
-
+            <span>Order Type</span>
+            <strong>{orderTypeText}</strong>
           </div>
 
-          {/* =================================================
-              TABLE
-          ================================================= */}
-
+          {/* TABLE */}
           {order.type === "dine-in" && (
             <div>
-
-              <span>
-                Table
-              </span>
+              <span>Table</span>
 
               <strong>
                 {table
                   ? `Table ${table.number}`
-                  : order.tableId
-                    ? order.tableId
-                    : "Table not assigned"}
+                  : order.tableId || "Table not assigned"}
               </strong>
-
             </div>
           )}
 
           {/* PAYMENT */}
-
           <div>
-
-            <span>
-              Payment
-            </span>
-
-            <strong>
-              {paymentText}
-            </strong>
-
+            <span>Payment</span>
+            <strong>{paymentText}</strong>
           </div>
 
           {/* TOTAL */}
-
           <div>
-
-            <span>
-              Total
-            </span>
+            <span>Total</span>
 
             <strong>
-              {formatCurrency(
-                order.totalAmount,
-              )}
+              {formatCurrency(order.totalAmount)}
             </strong>
-
           </div>
 
           {/* STATUS */}
-
           <div>
-
-            <span>
-              Status
-            </span>
-
-            <strong>
-              {order.status}
-            </strong>
-
+            <span>Status</span>
+            <strong>{order.status}</strong>
           </div>
-
         </div>
 
-        {/* =================================================
-            ACTIONS
-        ================================================= */}
-
+        {/* ACTIONS */}
         <div className="order-success-actions">
-
           <Link
             to="/orders"
             className="primary-button"
@@ -295,11 +178,9 @@ export default function OrderSuccessPage() {
           >
             Order More
           </Link>
-
         </div>
 
       </section>
-
     </main>
   );
 }

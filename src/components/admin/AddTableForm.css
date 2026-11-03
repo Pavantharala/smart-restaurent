@@ -1,0 +1,132 @@
+.add-table-card {
+  width: 100%;
+  padding: 24px;
+  margin-bottom: 24px;
+  background: var(--card-bg, #ffffff);
+  border: 1px solid var(--border-color, #e5e7eb);
+  border-radius: 16px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.04);
+}
+
+.add-table-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.add-table-icon {
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--brand, #6b1028);
+  background: rgba(107, 16, 40, 0.08);
+  border-radius: 12px;
+}
+
+.add-table-header h2 {
+  margin: 0 0 5px;
+  color: var(--text-primary, #222222);
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.add-table-header p {
+  margin: 0;
+  color: var(--text-secondary, #777777);
+  font-size: 13px;
+}
+
+.add-table-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.add-table-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.add-table-field label {
+  color: var(--text-primary, #333333);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.add-table-field input {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  color: var(--text-primary, #222222);
+  background: var(--input-bg, #ffffff);
+  border: 1px solid var(--border-color, #dddddd);
+  border-radius: 9px;
+  outline: none;
+  font: inherit;
+}
+
+.add-table-field input:focus {
+  border-color: var(--brand, #6b1028);
+  box-shadow: 0 0 0 3px rgba(107, 16, 40, 0.08);
+}
+
+.add-table-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 20px;
+  padding: 0 20px;
+  color: #ffffff;
+  background: var(--brand, #6b1028);
+  border: none;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.add-table-submit:hover {
+  opacity: 0.9;
+  transform: translateY(-1px);
+}
+
+.add-table-message {
+  margin: 14px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.add-table-message.success {
+  color: #16803c;
+}
+
+.add-table-message.error {
+  color: #dc2626;
+}
+
+.add-table-note {
+  margin: 14px 0 0;
+  color: var(--text-secondary, #777777);
+  font-size: 12px;
+}
+
+@media (max-width: 600px) {
+  .add-table-card {
+    padding: 18px;
+  }
+
+  .add-table-fields {
+    grid-template-columns: 1fr;
+  }
+
+  .add-table-submit {
+    width: 100%;
+  }
+}

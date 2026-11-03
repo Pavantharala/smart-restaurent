@@ -1,54 +1,24 @@
+
 //
 // SMART CAFE - CUSTOMER ORDERS
 //
 // Phase 17.8
-// CUSTOMER ORDER STATUS
 //
-// This page displays the customer's current and previous orders.
+// Displays current and previous customer orders.
 //
-// IMPORTANT ARCHITECTURE:
-// - OrderContext is the single source of truth.
-// - Kitchen/staff changes the order status.
-// - Customer only reads the current status.
-// - Payment information is visible to the customer.
+// OrderContext remains the single source of truth.
+// TableContext provides live table information.
 //
-// ORDER STATUS:
-// - Created
-// - Payment Pending
-// - Confirmed
-// - Accepted
-// - Preparing
-// - Ready
-// - Served
-// - Completed
-// - Cancelled
-//
-// GAMING:
-// - Dine-in        → Gaming allowed
-// - Waiting Lounge → Gaming allowed
-// - Takeaway       → Gaming not allowed
-//
-// =========================================================
 
 import { Link } from "react-router-dom";
 
 import { useOrder } from "../../context/OrderContext";
-import { getTableById } from "../../data/tables";
+import { useTable } from "../../context/TableContext";
 import { formatCurrency } from "../../utils/formatCurrency";
 
 import "./OrdersPage.css";
 
-// =========================================================
-// STATUS LABEL
-//
-// Converts the internal order status into customer-friendly
-// text.
-//
-// Example:
-// "payment-pending" → "Payment Pending"
-// "preparing"       → "Preparing"
-// =========================================================
-
+// CUSTOMER-FRIENDLY STATUS LABEL
 function getStatusLabel(status: string) {
   switch (status) {
     case "created":
@@ -87,17 +57,7 @@ function getStatusLabel(status: string) {
   }
 }
 
-// =========================================================
 // CUSTOMER STATUS MESSAGE
-//
-// Gives the customer a useful explanation of the current
-// order status.
-//
-// This is only presentation logic.
-// It does NOT change the order.
-//
-// =========================================================
-
 function getStatusMessage(status: string) {
   switch (status) {
     case "created":
@@ -132,26 +92,14 @@ function getStatusMessage(status: string) {
   }
 }
 
-// =========================================================
-// COMPONENT
-// =========================================================
-
 export default function OrdersPage() {
-  // =========================================================
   // GET ORDERS FROM ORDER CONTEXT
-  //
-  // The same OrderContext is used by customer and staff.
-  //
-  // When the kitchen changes an order status, the customer
-  // page reads the updated status from the same source.
-  // =========================================================
-
   const { orders } = useOrder();
 
-  // =========================================================
-  // EMPTY STATE
-  // =========================================================
+  // GET LIVE TABLE LOOKUP FROM TABLE CONTEXT
+  const { getTableById } = useTable();
 
+  // EMPTY STATE
   if (orders.length === 0) {
     return (
       <main className="page-container">
@@ -173,18 +121,11 @@ export default function OrdersPage() {
     );
   }
 
-  // =========================================================
-  // DISPLAY ORDERS
-  // =========================================================
-
   return (
     <main className="page-container">
       <section className="orders-page">
 
-        {/* =================================================
-            PAGE HEADER
-        ================================================= */}
-
+        {/* PAGE HEADER */}
         <div className="page-header">
           <p className="page-eyebrow">
             SMART CAFE
@@ -197,25 +138,15 @@ export default function OrdersPage() {
           </p>
         </div>
 
-        {/* =================================================
-            ORDERS LIST
-        ================================================= */}
-
+        {/* ORDERS LIST */}
         <div className="orders-list">
           {orders.map((order) => {
-
-            // =================================================
-            // FIND TABLE INFORMATION
-            // =================================================
-
+            // FIND TABLE USING LIVE TABLE CONTEXT
             const table = order.tableId
               ? getTableById(order.tableId)
               : undefined;
 
-            // =================================================
             // ORDER TYPE
-            // =================================================
-
             const orderTypeText =
               order.type === "dine-in"
                 ? "Dine In"
@@ -223,10 +154,7 @@ export default function OrdersPage() {
                   ? "Waiting Lounge"
                   : "Takeaway";
 
-            // =================================================
             // PAYMENT STATUS
-            // =================================================
-
             const paymentText =
               order.paymentStatus === "paid"
                 ? "Paid"
@@ -238,20 +166,14 @@ export default function OrdersPage() {
                       ? "Refunded"
                       : order.paymentStatus;
 
-            // =================================================
             // ORDER STATUS
-            // =================================================
-
             const statusText =
               getStatusLabel(order.status);
 
             const statusMessage =
               getStatusMessage(order.status);
 
-            // =================================================
             // DATE / TIME
-            // =================================================
-
             const orderDate = new Date(
               order.createdAt,
             );
@@ -275,207 +197,113 @@ export default function OrdersPage() {
                 },
               );
 
-            // =================================================
             // GAMING ACCESS
-            //
-            // Dine-in and Waiting Lounge are eligible.
-            // Takeaway is not eligible.
-            // =================================================
-
             const canPlayGames =
               order.type === "dine-in" ||
               order.type === "waiting-lounge";
-
-            // =================================================
-            // RETURN ORDER CARD
-            // =================================================
 
             return (
               <article
                 key={order.id}
                 className="order-card"
               >
-
-                {/* =========================================
-                    ORDER HEADER
-                ========================================== */}
-
+                {/* ORDER HEADER */}
                 <div className="order-card-header">
                   <div>
                     <span className="order-label">
                       Order ID
                     </span>
 
-                    <strong>
-                      {order.id}
-                    </strong>
+                    <strong>{order.id}</strong>
                   </div>
 
                   <div className="order-date">
-                    <span>
-                      {formattedDate}
-                    </span>
-
-                    <span>
-                      {formattedTime}
-                    </span>
+                    <span>{formattedDate}</span>
+                    <span>{formattedTime}</span>
                   </div>
                 </div>
 
-                {/* =========================================
-                    CURRENT ORDER STATUS
-                ========================================== */}
-
+                {/* CURRENT ORDER STATUS */}
                 <div className="customer-order-status">
-
                   <span className="order-label">
                     Current Order Status
                   </span>
 
-                  <h3>
-                    {statusText}
-                  </h3>
+                  <h3>{statusText}</h3>
 
                   <p className="order-status-message">
                     {statusMessage}
                   </p>
-
                 </div>
 
-                {/* =========================================
-                    ORDER INFORMATION
-                ========================================== */}
-
+                {/* ORDER INFORMATION */}
                 <div className="order-info-grid">
-
                   <div>
-                    <span>
-                      Order Type
-                    </span>
-
-                    <strong>
-                      {orderTypeText}
-                    </strong>
+                    <span>Order Type</span>
+                    <strong>{orderTypeText}</strong>
                   </div>
-
-                  {/* ---------------------------------------
-                      TABLE
-                  ---------------------------------------- */}
 
                   {order.type === "dine-in" && (
                     <div>
-                      <span>
-                        Table
-                      </span>
+                      <span>Table</span>
 
                       <strong>
                         {table
                           ? `Table ${table.number}`
-                          : order.tableId
-                            ? order.tableId
-                            : "Not assigned"}
+                          : order.tableId || "Not assigned"}
                       </strong>
                     </div>
                   )}
 
-                  {/* ---------------------------------------
-                      PAYMENT
-                  ---------------------------------------- */}
-
                   <div>
-                    <span>
-                      Payment
-                    </span>
-
-                    <strong>
-                      {paymentText}
-                    </strong>
+                    <span>Payment</span>
+                    <strong>{paymentText}</strong>
                   </div>
 
-                  {/* ---------------------------------------
-                      STATUS
-                  ---------------------------------------- */}
-
                   <div>
-                    <span>
-                      Status
-                    </span>
-
-                    <strong>
-                      {statusText}
-                    </strong>
+                    <span>Status</span>
+                    <strong>{statusText}</strong>
                   </div>
-
                 </div>
 
-                {/* =========================================
-                    ORDER ITEMS
-                ========================================== */}
-
+                {/* ORDER ITEMS */}
                 <div className="order-items">
+                  <h3>Items</h3>
 
-                  <h3>
-                    Items
-                  </h3>
+                  {order.items.map((item, index) => (
+                    <div
+                      key={`${order.id}-${item.menuItemId}-${index}`}
+                      className="order-item-row"
+                    >
+                      <div>
+                        <strong>{item.name}</strong>
 
-                  {order.items.map(
-                    (item, index) => (
-                      <div
-                        key={`${order.id}-${item.menuItemId}-${index}`}
-                        className="order-item-row"
-                      >
-
-                        <div>
-                          <strong>
-                            {item.name}
-                          </strong>
-
-                          <span>
-                            Qty: {item.quantity}
-                          </span>
-                        </div>
-
-                        <strong>
-                          {formatCurrency(
-                            item.unitPrice *
-                              item.quantity,
-                          )}
-                        </strong>
-
+                        <span>
+                          Qty: {item.quantity}
+                        </span>
                       </div>
-                    ),
-                  )}
 
+                      <strong>
+                        {formatCurrency(
+                          item.unitPrice * item.quantity,
+                        )}
+                      </strong>
+                    </div>
+                  ))}
                 </div>
 
-                {/* =========================================
-                    ORDER FOOTER
-                ========================================== */}
-
+                {/* ORDER FOOTER */}
                 <div className="order-card-footer">
-
                   <div>
-                    <span>
-                      Total Amount
-                    </span>
+                    <span>Total Amount</span>
 
                     <strong>
-                      {formatCurrency(
-                        order.totalAmount,
-                      )}
+                      {formatCurrency(order.totalAmount)}
                     </strong>
                   </div>
 
-                  {/* =======================================
-                      ACTION BUTTONS
-                  ====================================== */}
-
+                  {/* ACTION BUTTONS */}
                   <div className="order-action-buttons">
-
-                    {/* -------------------------------------
-                        PLAY GAMES
-                    -------------------------------------- */}
-
                     {canPlayGames &&
                       order.status !== "cancelled" && (
                         <Link
@@ -486,21 +314,14 @@ export default function OrdersPage() {
                         </Link>
                       )}
 
-                    {/* -------------------------------------
-                        VIEW ORDER
-                    -------------------------------------- */}
-
                     <Link
                       to={`/order-success/${order.id}`}
                       className="secondary-button"
                     >
                       View Order
                     </Link>
-
                   </div>
-
                 </div>
-
               </article>
             );
           })}
