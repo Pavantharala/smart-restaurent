@@ -1,5 +1,4 @@
 
-
 import {
   createContext,
   useContext,
@@ -30,6 +29,12 @@ import {
 
 const RESERVATION_STORAGE_KEY = "smart-cafe-table-reservations";
 
+const RESERVATION_CANCEL_REQUEST_EVENT =
+  "smart-cafe-reservation-cancel-request";
+
+const RESERVATION_AUTO_EXPIRY_REQUEST_EVENT =
+  "smart-cafe-reservation-auto-expiry-request";
+
 // =========================================================
 // INPUT TYPES
 // =========================================================
@@ -59,6 +64,7 @@ interface ReservationContextValue {
 
   cancelReservation: (reservationId: string) => boolean;
   confirmReservation: (reservationId: string) => boolean;
+
   checkInReservation: (reservationId: string) => boolean;
 
   rollbackReservationCheckIn: (
@@ -68,7 +74,7 @@ interface ReservationContextValue {
 
   sendReservationToWaiting: (reservationId: string) => boolean;
   completeReservation: (reservationId: string) => void;
-  markReservationNoShow: (reservationId: string) => void;
+  markReservationNoShow: (reservationId: string) => boolean;
 
   linkReservationToOrder: (
     reservationId: string,
@@ -511,15 +517,33 @@ export function ReservationProvider({
     reservationsRef.current = reservations;
   }, [reservations]);
 
-  useEffect(() => {
+  // =======================================================
+  // CENTRALIZED PERSISTENCE
+  // =======================================================
+
+  const persistReservations = (
+    nextReservations: TableReservation[],
+    operation: string,
+  ): boolean => {
     try {
       localStorage.setItem(
         RESERVATION_STORAGE_KEY,
-        JSON.stringify(reservations),
+        JSON.stringify(nextReservations),
       );
+
+      return true;
     } catch (error) {
-      console.error("Failed to save reservations:", error);
+      console.error(
+        `Failed to persist reservations during ${operation}:`,
+        error,
+      );
+
+      return false;
     }
+  };
+
+  useEffect(() => {
+    persistReservations(reservations, "state synchronization");
   }, [reservations]);
 
   const recordReservationEvent = (
@@ -547,28 +571,6 @@ export function ReservationProvider({
   // =======================================================
   // TABLE VALIDATION
   // =======================================================
-
-  // Used for physical check-in only.
-  // It must NOT decide future reservation availability.
-
-  const isTablePhysicallyAvailable = (
-    table: CafeTable | undefined,
-  ): boolean => {
-    if (!table || table.isEnabled === false) {
-      return false;
-    }
-
-    if (table.orderId) {
-      return false;
-    }
-
-    return (
-      table.status === "available" ||
-      table.status === "reserved"
-    );
-  };
-
-  // Future reservations only require the table to be enabled.
 
   const isTableEnabledForReservation = (
     table: CafeTable | undefined,
@@ -652,9 +654,6 @@ export function ReservationProvider({
     const table = tables.find(
       (item) => item.id === tableId,
     );
-
-    // Current physical occupancy or cleaning does not block
-    // a future reservation.
 
     if (!isTableEnabledForReservation(table)) {
       return false;
@@ -823,7 +822,6 @@ export function ReservationProvider({
       id: `RES-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       tableId: input.tableId,
 
-      // Connect this reservation to the saved customer profile.
       customerId:
         typeof input.customerId === "string" &&
         input.customerId.trim()
@@ -846,6 +844,15 @@ export function ReservationProvider({
       ...reservationsRef.current,
       reservation,
     ];
+
+    if (
+      !persistReservations(
+        nextReservations,
+        "reservation creation",
+      )
+    ) {
+      return null;
+    }
 
     reservationsRef.current = nextReservations;
     setReservations(nextReservations);
@@ -927,17 +934,12 @@ export function ReservationProvider({
           : item,
     );
 
-    try {
-      localStorage.setItem(
-        RESERVATION_STORAGE_KEY,
-        JSON.stringify(nextReservations),
-      );
-    } catch (error) {
-      console.error(
-        "Failed to persist reservation status update:",
-        error,
-      );
-
+    if (
+      !persistReservations(
+        nextReservations,
+        `status update to ${nextStatus}`,
+      )
+    ) {
       return false;
     }
 
@@ -948,6 +950,212 @@ export function ReservationProvider({
   };
 
   // =======================================================
+  // AUTOMATIC RESERVATION EXPIRY
+  // =======================================================
+
+  const processAutomaticReservationExpiry = () => {
+    if (settings.reservationAutoExpiryEnabled !== true) {
+      return;
+    }
+
+    const configuredGraceMinutes = Number(
+      settings.reservationExpiryGraceMinutes,
+    );
+
+    const graceMinutes =
+      Number.isInteger(configuredGraceMinutes) &&
+      configuredGraceMinutes >= 1 &&
+      configuredGraceMinutes <= 120
+        ? configuredGraceMinutes
+        : 5;
+
+    const now = Date.now();
+
+    const expiredReservations =
+      reservationsRef.current.filter((reservation) => {
+        if (
+          !["pending", "confirmed", "waiting"].includes(
+            reservation.status,
+          )
+        ) {
+          return false;
+        }
+
+        // Never expire a reservation already linked to an order.
+        if (reservation.orderId) {
+          return false;
+        }
+
+        if (!isValidReservationSlot(reservation.slot)) {
+          return false;
+        }
+
+        // Construct local restaurant time from the stored date and end time.
+        const slotEnd = new Date(
+          `${reservation.slot.date}T${reservation.slot.endTime}:00`,
+        );
+
+        const slotEndTime = slotEnd.getTime();
+
+        if (!Number.isFinite(slotEndTime)) {
+          return false;
+        }
+
+        const expiryTime =
+          slotEndTime + graceMinutes * 60 * 1000;
+
+        return now >= expiryTime;
+      });
+
+    expiredReservations.forEach((expiredReservation) => {
+      // Recheck current state before processing.
+      const currentReservation =
+        reservationsRef.current.find(
+          (item) => item.id === expiredReservation.id,
+        );
+
+      if (
+        !currentReservation ||
+        !["pending", "confirmed", "waiting"].includes(
+          currentReservation.status,
+        ) ||
+        currentReservation.orderId
+      ) {
+        return;
+      }
+
+      const detail: {
+        reservationId: string;
+        tableId: string;
+        handled: boolean;
+        success: boolean;
+        reason?: string;
+      } = {
+        reservationId: currentReservation.id,
+        tableId: currentReservation.tableId,
+        handled: false,
+        success: false,
+      };
+
+      // QueueContext must synchronously cancel any linked active
+      // queue entry and safely release the reserved table.
+      window.dispatchEvent(
+        new CustomEvent(
+          RESERVATION_AUTO_EXPIRY_REQUEST_EVENT,
+          { detail },
+        ),
+      );
+
+      // Fail safely if QueueContext is unavailable or cleanup fails.
+      if (!detail.handled || !detail.success) {
+        console.warn(
+          "Automatic reservation expiry skipped because queue/table cleanup was unsuccessful.",
+          {
+            reservationId: currentReservation.id,
+            reason: detail.reason,
+          },
+        );
+
+        return;
+      }
+
+      // Recheck once more in case another operation changed the status.
+      const latestReservation =
+        reservationsRef.current.find(
+          (item) => item.id === currentReservation.id,
+        );
+
+      if (
+        !latestReservation ||
+        !["pending", "confirmed", "waiting"].includes(
+          latestReservation.status,
+        ) ||
+        latestReservation.orderId
+      ) {
+        return;
+      }
+
+      if (
+        !updateReservationStatus(
+          latestReservation.id,
+          "no-show",
+        )
+      ) {
+        console.error(
+          "Queue/table cleanup completed, but automatic reservation expiry could not persist the no-show status.",
+          { reservationId: latestReservation.id },
+        );
+
+        return;
+      }
+
+      recordReservationEvent(
+        latestReservation,
+        "no-show",
+        "Reservation Automatically Expired",
+        `Reservation ${latestReservation.id} expired after its scheduled end time and the configured ${graceMinutes}-minute grace period.`,
+      );
+    });
+  };
+
+  // =======================================================
+  // AUTOMATIC EXPIRY SCHEDULER
+  // =======================================================
+
+  useEffect(() => {
+    if (settings.reservationAutoExpiryEnabled !== true) {
+      return;
+    }
+
+    // Initial check runs after child effects have had an opportunity
+    // to register the QueueContext event listener.
+    const initialCheck = window.setTimeout(() => {
+      processAutomaticReservationExpiry();
+    }, 0);
+
+    // Check periodically while the application is open.
+    const expiryInterval = window.setInterval(() => {
+      processAutomaticReservationExpiry();
+    }, 30 * 1000);
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        processAutomaticReservationExpiry();
+      }
+    };
+
+    const handleWindowFocus = () => {
+      processAutomaticReservationExpiry();
+    };
+
+    document.addEventListener(
+      "visibilitychange",
+      handleVisibilityChange,
+    );
+
+    window.addEventListener("focus", handleWindowFocus);
+
+    return () => {
+      window.clearTimeout(initialCheck);
+      window.clearInterval(expiryInterval);
+
+      document.removeEventListener(
+        "visibilitychange",
+        handleVisibilityChange,
+      );
+
+      window.removeEventListener(
+        "focus",
+        handleWindowFocus,
+      );
+    };
+  }, [
+    reservations,
+    settings.reservationAutoExpiryEnabled,
+    settings.reservationExpiryGraceMinutes,
+  ]);
+
+  // =======================================================
   // RESERVATION ↔ ORDER LINKING
   // =======================================================
 
@@ -956,7 +1164,8 @@ export function ReservationProvider({
     orderId: string,
   ): boolean => {
     if (
-      !reservationId ||
+      typeof reservationId !== "string" ||
+      !reservationId.trim() ||
       typeof orderId !== "string" ||
       !orderId.trim()
     ) {
@@ -996,6 +1205,15 @@ export function ReservationProvider({
           ? { ...item, orderId }
           : item,
     );
+
+    if (
+      !persistReservations(
+        nextReservations,
+        "linking reservation to order",
+      )
+    ) {
+      return false;
+    }
 
     reservationsRef.current = nextReservations;
     setReservations(nextReservations);
@@ -1076,6 +1294,15 @@ export function ReservationProvider({
       },
     );
 
+    if (
+      !persistReservations(
+        nextReservations,
+        "unlinking reservation from order",
+      )
+    ) {
+      return false;
+    }
+
     reservationsRef.current = nextReservations;
     setReservations(nextReservations);
 
@@ -1105,12 +1332,58 @@ export function ReservationProvider({
       return false;
     }
 
+    const allowedTransitions =
+      ALLOWED_RESERVATION_TRANSITIONS[reservation.status];
+
+    if (!allowedTransitions.includes("cancelled")) {
+      console.warn(
+        `Reservation cancellation blocked for status: ${reservation.status}`,
+      );
+
+      return false;
+    }
+
+    const detail: {
+      reservationId: string;
+      handled: boolean;
+      success: boolean;
+      reason?: string;
+    } = {
+      reservationId,
+      handled: false,
+      success: false,
+    };
+
+    window.dispatchEvent(
+      new CustomEvent(
+        RESERVATION_CANCEL_REQUEST_EVENT,
+        { detail },
+      ),
+    );
+
+    if (!detail.handled || !detail.success) {
+      console.warn(
+        "Reservation cancellation stopped because its queue entry could not be safely cancelled.",
+        {
+          reservationId,
+          reason: detail.reason,
+        },
+      );
+
+      return false;
+    }
+
     if (
       !updateReservationStatus(
         reservationId,
         "cancelled",
       )
     ) {
+      console.error(
+        "Queue entry was cancelled, but reservation status could not be persisted.",
+        { reservationId },
+      );
+
       return false;
     }
 
@@ -1187,7 +1460,10 @@ export function ReservationProvider({
       (item) => item.id === reservationId,
     );
 
-    if (!reservation) {
+    if (
+      !reservation ||
+      !["confirmed", "waiting"].includes(reservation.status)
+    ) {
       return false;
     }
 
@@ -1195,11 +1471,42 @@ export function ReservationProvider({
       (item) => item.id === reservation.tableId,
     );
 
-    // Physical availability is required at check-in.
-
-    if (!isTablePhysicallyAvailable(table)) {
+    if (!table || table.isEnabled === false) {
       console.warn(
-        "Reservation check-in blocked: the assigned table is unavailable.",
+        "Reservation check-in blocked: assigned table is missing or disabled.",
+        {
+          reservationId,
+          tableId: reservation.tableId,
+        },
+      );
+
+      return false;
+    }
+
+    if (
+      table.status !== "available" &&
+      table.status !== "reserved"
+    ) {
+      console.warn(
+        "Reservation check-in blocked: assigned table is unavailable.",
+        {
+          reservationId,
+          tableId: table.id,
+          tableStatus: table.status,
+        },
+      );
+
+      return false;
+    }
+
+    if (table.orderId) {
+      console.warn(
+        "Reservation check-in blocked: assigned table is already owned by an order.",
+        {
+          reservationId,
+          tableId: table.id,
+          orderId: table.orderId,
+        },
       );
 
       return false;
@@ -1268,17 +1575,12 @@ export function ReservationProvider({
           : item,
     );
 
-    try {
-      localStorage.setItem(
-        RESERVATION_STORAGE_KEY,
-        JSON.stringify(nextReservations),
-      );
-    } catch (error) {
-      console.error(
-        "Failed to persist reservation check-in rollback:",
-        error,
-      );
-
+    if (
+      !persistReservations(
+        nextReservations,
+        "reservation check-in rollback",
+      )
+    ) {
       return false;
     }
 
@@ -1354,7 +1656,7 @@ export function ReservationProvider({
       reservation,
       "completed",
       "Reservation Completed",
-      `Reservation ${reservation.id} was completed.`,
+      `Reservation ${reservationId} was completed.`,
     );
   };
 
@@ -1364,13 +1666,13 @@ export function ReservationProvider({
 
   const markReservationNoShow = (
     reservationId: string,
-  ) => {
+  ): boolean => {
     const reservation = reservationsRef.current.find(
       (item) => item.id === reservationId,
     );
 
     if (!reservation) {
-      return;
+      return false;
     }
 
     if (
@@ -1379,15 +1681,17 @@ export function ReservationProvider({
         "no-show",
       )
     ) {
-      return;
+      return false;
     }
 
     recordReservationEvent(
       reservation,
       "no-show",
       "Reservation Marked No-Show",
-      `Reservation ${reservation.id} was marked as a no-show.`,
+      `Reservation ${reservationId} was marked as a no-show.`,
     );
+
+    return true;
   };
 
   // =======================================================
@@ -1498,10 +1802,6 @@ export function ReservationProvider({
     }
 
     return tables.filter((table) => {
-      // Disabled tables are excluded.
-      // Current physical occupancy/cleaning does not block
-      // a future reservation.
-
       if (!isTableEnabledForReservation(table)) {
         return false;
       }
@@ -1565,6 +1865,8 @@ export function ReservationProvider({
       settings.reservationTurnoverBufferMinutes,
       settings.reservationBookingWindowDays,
       settings.defaultReservationDurationMinutes,
+      settings.reservationAutoExpiryEnabled,
+      settings.reservationExpiryGraceMinutes,
     ],
   );
 

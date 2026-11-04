@@ -22,7 +22,8 @@ type NumericSettingKey =
   | "reservationPartialPaymentAmount"
   | "reservationBookingWindowDays"
   | "defaultReservationDurationMinutes"
-  | "reservationSlotIntervalMinutes";
+  | "reservationSlotIntervalMinutes"
+  | "reservationExpiryGraceMinutes";
 
 type MealTimeKey =
   | "lunchStartTime"
@@ -43,8 +44,6 @@ export default function AdminSettingsPage() {
   const [hasChanges, setHasChanges] = useState(false);
   const [validationError, setValidationError] = useState("");
 
-  // Update only the local draft.
-  // Settings are persisted when the admin clicks Save Changes.
   function updateDraft(updates: Partial<CafeSettings>) {
     setDraftSettings((current) => ({ ...current, ...updates }));
     setHasChanges(true);
@@ -62,7 +61,6 @@ export default function AdminSettingsPage() {
     key: NumericSettingKey,
     value: string,
   ) {
-    // Allow decimal values but prevent invalid characters.
     if (value !== "" && !/^\d*\.?\d*$/.test(value)) {
       return;
     }
@@ -92,7 +90,6 @@ export default function AdminSettingsPage() {
       return "Restaurant name is required.";
     }
 
-    // GST validation
     if (
       !Number.isFinite(values.gstRate) ||
       values.gstRate < 0 ||
@@ -216,6 +213,14 @@ export default function AdminSettingsPage() {
     }
 
     if (
+      !Number.isInteger(values.reservationExpiryGraceMinutes) ||
+      values.reservationExpiryGraceMinutes < 1 ||
+      values.reservationExpiryGraceMinutes > 120
+    ) {
+      return "Reservation expiry grace period must be a whole number between 1 and 120 minutes.";
+    }
+
+    if (
       values.reservationAmount < 0 ||
       values.reservationPartialPaymentAmount < 0
     ) {
@@ -250,6 +255,7 @@ export default function AdminSettingsPage() {
       "reservationBookingWindowDays",
       "defaultReservationDurationMinutes",
       "reservationSlotIntervalMinutes",
+      "reservationExpiryGraceMinutes",
     ];
 
     for (const key of numericKeys) {
@@ -300,8 +306,6 @@ export default function AdminSettingsPage() {
     }
 
     resetSettings();
-
-    // Reload to display all restored default settings.
     window.location.reload();
   }
 
@@ -466,7 +470,6 @@ export default function AdminSettingsPage() {
         <div className="admin-settings-grid">
           <label className="admin-settings-field">
             <span>Restaurant Name</span>
-
             <input
               value={draftSettings.restaurantName}
               onChange={(event) =>
@@ -479,7 +482,6 @@ export default function AdminSettingsPage() {
 
           <label className="admin-settings-field">
             <span>Phone Number</span>
-
             <input
               value={draftSettings.restaurantPhone}
               onChange={(event) =>
@@ -492,7 +494,6 @@ export default function AdminSettingsPage() {
 
           <label className="admin-settings-field admin-settings-full">
             <span>Address</span>
-
             <textarea
               rows={3}
               value={draftSettings.restaurantAddress}
@@ -506,7 +507,6 @@ export default function AdminSettingsPage() {
 
           <label className="admin-settings-field">
             <span>Restaurant Opening Time</span>
-
             <input
               type="time"
               value={draftSettings.restaurantOpeningTime}
@@ -520,7 +520,6 @@ export default function AdminSettingsPage() {
 
           <label className="admin-settings-field">
             <span>Restaurant Closing Time</span>
-
             <input
               type="time"
               value={draftSettings.restaurantClosingTime}
@@ -549,7 +548,6 @@ export default function AdminSettingsPage() {
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>GST & Billing</h2>
-
           <p>
             Configure the GST percentage applied to new customer orders.
           </p>
@@ -574,7 +572,6 @@ export default function AdminSettingsPage() {
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Reservation Meal Timings</h2>
-
           <p>
             These times are editable. Change them here, then select
             Save Changes.
@@ -646,7 +643,6 @@ export default function AdminSettingsPage() {
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Table Cleaning</h2>
-
           <p>
             Configure how long tables remain in cleaning before
             becoming available automatically.
@@ -704,10 +700,7 @@ export default function AdminSettingsPage() {
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Reservations</h2>
-
-          <p>
-            Booking rules, duration and payment settings.
-          </p>
+          <p>Booking rules, duration and payment settings.</p>
         </div>
 
         {toggleField(
@@ -784,11 +777,51 @@ export default function AdminSettingsPage() {
         )}
       </section>
 
+      {/* AUTOMATIC RESERVATION EXPIRY */}
+      <section className="admin-settings-card">
+        <div className="admin-settings-card-header">
+          <h2>Automatic Reservation Expiry</h2>
+
+          <p>
+            Configure when unchecked-in reservations should expire
+            automatically after their booked slot ends.
+          </p>
+        </div>
+
+        {toggleField(
+          "Enable Automatic Expiry",
+          draftSettings.reservationAutoExpiryEnabled
+            ? "Unattended reservations can expire automatically."
+            : "Automatic reservation expiry is disabled.",
+          draftSettings.reservationAutoExpiryEnabled,
+          (checked) =>
+            updateDraft({
+              reservationAutoExpiryEnabled: checked,
+            }),
+          "Enable automatic reservation expiry",
+        )}
+
+        <div className="admin-settings-grid">
+          {numberField(
+            "reservationExpiryGraceMinutes",
+            "Expiry Grace Period (minutes)",
+            1,
+            120,
+            "Default: 5 minutes. Range: 1–120 minutes after the reservation end time.",
+          )}
+        </div>
+
+        <div className="admin-settings-notice">
+          Example: A reservation ending at 6:00 PM with a 5-minute
+          grace period becomes eligible for expiry at 6:05 PM.
+          Checked-in reservations must be protected from this rule.
+        </div>
+      </section>
+
       {/* LUCKY DRAW */}
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Lucky Draw</h2>
-
           <p>
             Control whether Lucky Draw is available to customers.
           </p>
@@ -825,7 +858,6 @@ export default function AdminSettingsPage() {
       <section className="admin-settings-card admin-settings-reset-card">
         <div>
           <h2>Reset Settings</h2>
-
           <p>
             Restore all settings to their original default values.
           </p>

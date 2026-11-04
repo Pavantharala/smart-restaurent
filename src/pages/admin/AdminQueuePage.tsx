@@ -11,6 +11,7 @@ import {
 
 import { useQueue } from "../../context/QueueContext";
 import { useTable } from "../../context/TableContext";
+import { useReservation } from "../../context/ReservationContext";
 
 type QueueFilter =
   | "active"
@@ -28,18 +29,19 @@ export default function AdminQueuePage() {
   } = useQueue();
 
   const { tables } = useTable();
+  const { getReservationById } = useReservation();
 
   const [filter, setFilter] = useState<QueueFilter>("active");
 
-  // Only show tables that are available and not linked to an order.
-  // QueueContext still performs the final validation before assignment.
+  // Only show enabled, available tables without active orders.
+  // QueueContext performs the final assignment validation.
   const availableTables = useMemo(
     () =>
       tables.filter(
-       (table) =>
-      table.isEnabled !== false &&
-      table.status === "available" &&
-      !table.orderId, 
+        (table) =>
+          table.isEnabled !== false &&
+          table.status === "available" &&
+          !table.orderId,
       ),
     [tables],
   );
@@ -99,7 +101,8 @@ export default function AdminQueuePage() {
     });
   }, [queue, filter]);
 
-  // Assign a table. QueueContext validates its current state.
+  // Assign a table. Reservation-linked entries must use
+  // the exact table attached to their reservation.
   const handleAssignTable = (
     queueEntryId: string,
     tableId: string,
@@ -117,13 +120,9 @@ export default function AdminQueuePage() {
       return;
     }
 
-    if (
-      !table ||
-      table.status !== "available" ||
-      table.orderId
-    ) {
+    if (!table || !availableTables.some((item) => item.id === tableId)) {
       alert(
-        "This table is no longer available. Please select another table.",
+        "This table is no longer available. Please refresh and try again.",
       );
       return;
     }
@@ -133,15 +132,36 @@ export default function AdminQueuePage() {
       return;
     }
 
+    if (entry.reservationId) {
+      const reservation = getReservationById(entry.reservationId);
+
+      if (
+        !reservation ||
+        reservation.status !== "waiting" ||
+        reservation.tableId !== tableId
+      ) {
+        alert(
+          "This reservation must use its originally reserved table. Please verify the reservation.",
+        );
+        return;
+      }
+    }
+
     try {
-      assignTable(queueEntryId, tableId);
+      const assigned = assignTable(queueEntryId, tableId);
+
+      if (assigned === false) {
+        alert(
+          "Table assignment was rejected. Please refresh and verify the queue and table status.",
+        );
+      }
     } catch (error) {
       console.error("Table assignment failed:", error);
       alert("Table assignment failed. Please refresh and try again.");
     }
   };
 
-  // Change a table only when the queue entry is still table-ready.
+  // Reservation-linked queue entries cannot change to another table.
   const handleChangeTable = (
     queueEntryId: string,
     tableId: string,
@@ -154,19 +174,19 @@ export default function AdminQueuePage() {
       (item) => item.id === tableId,
     );
 
-    if (
-      !entry ||
-      entry.status !== "table-ready"
-    ) {
+    if (!entry || entry.status !== "table-ready") {
       alert("This queue entry is no longer ready for a table change.");
       return;
     }
 
-    if (
-      !table ||
-      table.status !== "available" ||
-      table.orderId
-    ) {
+    if (entry.reservationId) {
+      alert(
+        "This customer has a reservation. Their reserved table cannot be changed through the queue.",
+      );
+      return;
+    }
+
+    if (!table || !availableTables.some((item) => item.id === tableId)) {
       alert(
         "This table is no longer available. Please select another table.",
       );
@@ -179,7 +199,13 @@ export default function AdminQueuePage() {
     }
 
     try {
-      changeAssignedTable(queueEntryId, tableId);
+      const changed = changeAssignedTable(queueEntryId, tableId);
+
+      if (changed === false) {
+        alert(
+          "The table change was rejected. Please refresh and verify the table status.",
+        );
+      }
     } catch (error) {
       console.error("Table change failed:", error);
       alert("Table change failed. Please refresh and try again.");
@@ -214,7 +240,6 @@ export default function AdminQueuePage() {
     try {
       const cancelled = cancelQueueEntry(queueEntryId);
 
-      // QueueContext may return false when cancellation is rejected.
       if (cancelled === false) {
         alert("The queue entry could not be cancelled.");
       }
@@ -224,7 +249,7 @@ export default function AdminQueuePage() {
     }
   };
 
-  // Seat the customer only when a valid assigned table still exists.
+  // Seat the customer only when a valid assigned table exists.
   const handleMarkAsSeated = (
     queueEntryId: string,
     queueToken: string,
@@ -247,6 +272,31 @@ export default function AdminQueuePage() {
       return;
     }
 
+    if (
+      assignedTable.isEnabled === false ||
+      assignedTable.orderId
+    ) {
+      alert(
+        "The assigned table is no longer available for seating. Please verify its status.",
+      );
+      return;
+    }
+
+    if (entry.reservationId) {
+      const reservation = getReservationById(entry.reservationId);
+
+      if (
+        !reservation ||
+        reservation.status !== "waiting" ||
+        reservation.tableId !== assignedTable.id
+      ) {
+        alert(
+          "The linked reservation or its assigned table is no longer valid. Please verify the reservation.",
+        );
+        return;
+      }
+    }
+
     const confirmed = window.confirm(
       `Mark ${queueToken} as seated at Table ${assignedTable.number}?`,
     );
@@ -256,7 +306,13 @@ export default function AdminQueuePage() {
     }
 
     try {
-      markAsSeated(queueEntryId);
+      const seated = markAsSeated(queueEntryId);
+
+      if (seated === false) {
+        alert(
+          "The seating operation was rejected. Please verify the reservation and table status.",
+        );
+      }
     } catch (error) {
       console.error("Seating operation failed:", error);
       alert("The customer could not be marked as seated.");
@@ -414,15 +470,53 @@ export default function AdminQueuePage() {
                 )
               : undefined;
 
+            const linkedReservation = entry.reservationId
+              ? getReservationById(entry.reservationId)
+              : undefined;
+
             const canManage =
               entry.status === "waiting" ||
               entry.status === "table-ready";
 
-            const suitableTables = availableTables.filter(
-              (table) =>
-                table.capacity >= entry.partySize &&
-                table.id !== entry.assignedTableId,
-            );
+            // Reservation-linked queue entries can only use
+            // their reservation's designated table.
+            const suitableTables = availableTables.filter((table) => {
+              if (table.capacity < entry.partySize) {
+                return false;
+              }
+
+              if (table.id === entry.assignedTableId) {
+                return false;
+              }
+
+              if (entry.reservationId) {
+                return (
+                  linkedReservation?.status === "waiting" &&
+                  linkedReservation.tableId === table.id
+                );
+              }
+
+              return true;
+            });
+
+            const reservationProblem =
+              Boolean(entry.reservationId) &&
+              (
+                !linkedReservation ||
+                linkedReservation.status !== "waiting" ||
+                !linkedReservation.tableId
+              );
+
+            const reservationTableAvailable =
+              Boolean(entry.reservationId) &&
+              Boolean(
+                linkedReservation?.tableId &&
+                availableTables.some(
+                  (table) =>
+                    table.id === linkedReservation.tableId &&
+                    table.capacity >= entry.partySize,
+                ),
+              );
 
             return (
               <article
@@ -500,6 +594,46 @@ export default function AdminQueuePage() {
                   </div>
                 </div>
 
+                {/* RESERVATION INFORMATION */}
+                {entry.reservationId && (
+                  <div className="admin-queue-reservation-info">
+                    <strong>Reservation-linked queue entry</strong>
+
+                    <p>
+                      Reserved table:{" "}
+                      {linkedReservation?.tableId
+                        ? tables.find(
+                            (table) =>
+                              table.id === linkedReservation.tableId,
+                          )
+                          ? `Table ${
+                              tables.find(
+                                (table) =>
+                                  table.id === linkedReservation.tableId,
+                              )?.number
+                            }`
+                          : "Reserved table not found"
+                        : "Not available"}
+                    </p>
+
+                    {reservationProblem && (
+                      <p>
+                        Reservation details need verification before
+                        assigning or seating this customer.
+                      </p>
+                    )}
+
+                    {!reservationProblem &&
+                      entry.status === "waiting" &&
+                      !reservationTableAvailable && (
+                        <p>
+                          The reserved table is not currently available
+                          for assignment. Please verify its status.
+                        </p>
+                      )}
+                  </div>
+                )}
+
                 {/* ACTIONS */}
                 {canManage && (
                   <div className="admin-queue-actions">
@@ -508,6 +642,13 @@ export default function AdminQueuePage() {
                         key={`${entry.id}-${entry.status}`}
                         defaultValue=""
                         aria-label={`Assign table to ${entry.queueToken}`}
+                        disabled={
+                          reservationProblem ||
+                          (
+                            Boolean(entry.reservationId) &&
+                            !reservationTableAvailable
+                          )
+                        }
                         onChange={(event) => {
                           const tableId = event.target.value;
 
@@ -519,7 +660,11 @@ export default function AdminQueuePage() {
                           event.target.value = "";
                         }}
                       >
-                        <option value="">Assign Table</option>
+                        <option value="">
+                          {entry.reservationId
+                            ? "Assign Reserved Table"
+                            : "Assign Table"}
+                        </option>
 
                         {suitableTables.map((table) => (
                           <option key={table.id} value={table.id}>
@@ -531,29 +676,31 @@ export default function AdminQueuePage() {
 
                     {entry.status === "table-ready" && (
                       <>
-                        <select
-                          key={`${entry.id}-${entry.assignedTableId}`}
-                          defaultValue=""
-                          aria-label={`Change table for ${entry.queueToken}`}
-                          onChange={(event) => {
-                            const tableId = event.target.value;
+                        {!entry.reservationId && (
+                          <select
+                            key={`${entry.id}-${entry.assignedTableId}`}
+                            defaultValue=""
+                            aria-label={`Change table for ${entry.queueToken}`}
+                            onChange={(event) => {
+                              const tableId = event.target.value;
 
-                            if (!tableId) {
-                              return;
-                            }
+                              if (!tableId) {
+                                return;
+                              }
 
-                            handleChangeTable(entry.id, tableId);
-                            event.target.value = "";
-                          }}
-                        >
-                          <option value="">Change Table</option>
+                              handleChangeTable(entry.id, tableId);
+                              event.target.value = "";
+                            }}
+                          >
+                            <option value="">Change Table</option>
 
-                          {suitableTables.map((table) => (
-                            <option key={table.id} value={table.id}>
-                              Table {table.number} — {table.capacity} seats
-                            </option>
-                          ))}
-                        </select>
+                            {suitableTables.map((table) => (
+                              <option key={table.id} value={table.id}>
+                                Table {table.number} — {table.capacity} seats
+                              </option>
+                            ))}
+                          </select>
+                        )}
 
                         <button
                           type="button"

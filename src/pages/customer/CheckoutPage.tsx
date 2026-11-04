@@ -1,3 +1,4 @@
+
 import {
   useEffect,
   useMemo,
@@ -41,14 +42,144 @@ import "./CheckoutPage.css";
 
 // ============================================================
 // SMART CAFE - PREMIUM CUSTOMER CHECKOUT
-// Phase 31.9.5 - Checkout Integration & Retry Protection
+// Phase 32.3.3 - Durable Waiting Lounge Retry Recovery
 // ============================================================
 
 const CURRENT_QUEUE_ENTRY_KEY =
   "smart-cafe-current-queue-entry";
 
+const PENDING_QUEUE_RETRY_KEY =
+  "smart-cafe-pending-queue-retry";
+
 const MIN_PARTY_SIZE = 1;
 const MAX_PARTY_SIZE = 20;
+
+// ============================================================
+// WAITING LOUNGE RETRY DATA
+// ============================================================
+
+interface PendingQueueRetry {
+  orderId: string;
+  partySize: number;
+}
+
+// ============================================================
+// SAVE PENDING QUEUE RETRY
+// ============================================================
+
+function savePendingQueueRetry(
+  orderId: string,
+  partySize: number,
+): void {
+  localStorage.setItem(
+    PENDING_QUEUE_RETRY_KEY,
+    JSON.stringify({
+      orderId,
+      partySize,
+    }),
+  );
+}
+
+// ============================================================
+// LOAD PENDING QUEUE RETRY
+// ============================================================
+
+function loadPendingQueueRetry(): PendingQueueRetry | null {
+  try {
+    const stored = localStorage.getItem(
+      PENDING_QUEUE_RETRY_KEY,
+    );
+
+    if (!stored) {
+      return null;
+    }
+
+    const parsed: unknown = JSON.parse(stored);
+
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      !("orderId" in parsed) ||
+      !("partySize" in parsed)
+    ) {
+      localStorage.removeItem(
+        PENDING_QUEUE_RETRY_KEY,
+      );
+
+      return null;
+    }
+
+    const orderId = parsed.orderId;
+    const partySize = Number(parsed.partySize);
+
+    if (
+      typeof orderId !== "string" ||
+      !orderId.trim() ||
+      !Number.isInteger(partySize) ||
+      partySize < MIN_PARTY_SIZE ||
+      partySize > MAX_PARTY_SIZE
+    ) {
+      localStorage.removeItem(
+        PENDING_QUEUE_RETRY_KEY,
+      );
+
+      return null;
+    }
+
+    return {
+      orderId,
+      partySize,
+    };
+  } catch (error) {
+    console.error(
+      "Smart Cafe: Unable to read pending queue retry.",
+      error,
+    );
+
+    return null;
+  }
+}
+
+// ============================================================
+// CLEAR PENDING QUEUE RETRY
+// ============================================================
+
+function clearPendingQueueRetry(): void {
+  try {
+    localStorage.removeItem(
+      PENDING_QUEUE_RETRY_KEY,
+    );
+  } catch (error) {
+    console.error(
+      "Smart Cafe: Unable to clear pending queue retry.",
+      error,
+    );
+  }
+}
+
+// ============================================================
+// SAVE CURRENT QUEUE ENTRY
+// ============================================================
+
+function saveCurrentQueueEntry(
+  queueEntryId: string,
+): void {
+  try {
+    localStorage.setItem(
+      CURRENT_QUEUE_ENTRY_KEY,
+      queueEntryId,
+    );
+  } catch (error) {
+    console.error(
+      "Smart Cafe: Unable to save current queue entry.",
+      error,
+    );
+  }
+}
+
+// ============================================================
+// COMPONENT
+// ============================================================
 
 export default function CheckoutPage() {
   const navigate = useNavigate();
@@ -67,7 +198,10 @@ export default function CheckoutPage() {
   // ORDER
   // ==========================================================
 
-  const { createOrder } = useOrder();
+  const {
+    createOrder,
+    orders,
+  } = useOrder();
 
   // ==========================================================
   // CUSTOMER PROFILE
@@ -98,6 +232,7 @@ export default function CheckoutPage() {
   // ==========================================================
 
   // GST is controlled by Admin Settings.
+
   const { settings } = useSettings();
 
   // ==========================================================
@@ -123,7 +258,9 @@ export default function CheckoutPage() {
   // partySizeInput stores what the customer is typing.
 
   const [partySize, setPartySize] = useState(2);
-  const [partySizeInput, setPartySizeInput] = useState("2");
+
+  const [partySizeInput, setPartySizeInput] =
+    useState("2");
 
   // ==========================================================
   // SELECTED TABLE
@@ -150,20 +287,72 @@ export default function CheckoutPage() {
   // ==========================================================
 
   const [submitError, setSubmitError] = useState("");
-  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const [isSubmitting, setIsSubmitting] =
+    useState(false);
 
   // ==========================================================
   // WAITING LOUNGE RETRY PROTECTION
   // ==========================================================
 
-  // Stores an order that was successfully created but could
+  // Stores an order that was created successfully but could
   // not be added to the Waiting Lounge queue.
-  //
-  // When the customer retries, we reuse this order instead
-  // of creating another order.
 
   const [pendingQueueOrder, setPendingQueueOrder] =
-    useState<ReturnType<typeof createOrder> | null>(null);
+    useState<ReturnType<typeof createOrder> | null>(
+      null,
+    );
+
+  // ==========================================================
+  // RESTORE PENDING ORDER AFTER REFRESH
+  // ==========================================================
+
+  // The order already exists in OrderContext/localStorage.
+  // We restore that order instead of creating another one.
+
+  useEffect(() => {
+    const savedRetry = loadPendingQueueRetry();
+
+    if (!savedRetry) {
+      return;
+    }
+
+    const existingOrder = orders.find(
+      (order) => order.id === savedRetry.orderId,
+    );
+
+    // The saved order no longer exists.
+    // Remove stale retry information.
+
+    if (
+      !existingOrder ||
+      existingOrder.type !== "waiting-lounge"
+    ) {
+      clearPendingQueueRetry();
+      return;
+    }
+
+    // Restore the original order.
+
+    setPendingQueueOrder(existingOrder);
+
+    // Restore the original party size.
+
+    setPartySize(savedRetry.partySize);
+
+    setPartySizeInput(
+      String(savedRetry.partySize),
+    );
+
+    // Lock checkout to the original order type.
+
+    setOrderType("waiting-lounge");
+
+    console.log(
+      "Smart Cafe: Pending Waiting Lounge order restored:",
+      existingOrder.id,
+    );
+  }, [orders]);
 
   // ==========================================================
   // SUITABLE TABLES
@@ -254,6 +443,7 @@ export default function CheckoutPage() {
 
   function handlePartySizeChange(value: string) {
     // Allow only numeric characters.
+
     if (!/^\d*$/.test(value)) {
       return;
     }
@@ -342,6 +532,7 @@ export default function CheckoutPage() {
     event.preventDefault();
 
     // Prevent repeated submissions.
+
     if (isSubmitting) {
       return;
     }
@@ -351,6 +542,8 @@ export default function CheckoutPage() {
     // ========================================================
     // WAITING LOUNGE PARTY SIZE VALIDATION
     // ========================================================
+
+    let submittedPartySize = partySize;
 
     if (orderType === "waiting-lounge") {
       const parsedPartySize = Number(partySizeInput);
@@ -368,8 +561,13 @@ export default function CheckoutPage() {
         return;
       }
 
+      submittedPartySize = parsedPartySize;
+
       setPartySize(parsedPartySize);
-      setPartySizeInput(String(parsedPartySize));
+
+      setPartySizeInput(
+        String(parsedPartySize),
+      );
     }
 
     setIsSubmitting(true);
@@ -378,44 +576,64 @@ export default function CheckoutPage() {
     // RETRY EXISTING WAITING LOUNGE ORDER
     // ========================================================
 
-    // If an order was already created but queue creation
+    // If the order was already created but queue creation
     // failed, retry only the queue operation.
     //
-    // This prevents creating another order for the same
-    // checkout attempt.
+    // Never create another order for this retry attempt.
 
     if (
       orderType === "waiting-lounge" &&
       pendingQueueOrder
     ) {
       try {
+        // Prefer the originally saved party size.
+        // This protects the retry from changed/stale state.
+
+        const savedRetry = loadPendingQueueRetry();
+
+        const retryPartySize =
+          savedRetry?.orderId === pendingQueueOrder.id
+            ? savedRetry.partySize
+            : submittedPartySize;
+
+        // Refresh the retry record before attempting queue
+        // creation. If storage is unavailable, the current
+        // session can still attempt the queue operation.
+
+        try {
+          savePendingQueueRetry(
+            pendingQueueOrder.id,
+            retryPartySize,
+          );
+        } catch (storageError) {
+          console.error(
+            "Smart Cafe: Unable to persist retry information.",
+            storageError,
+          );
+        }
+
         const queueEntry = addToQueue({
           customerId:
             pendingQueueOrder.customerId ??
             `guest-${pendingQueueOrder.id}`,
 
           orderId: pendingQueueOrder.id,
-          partySize,
+
+          partySize: retryPartySize,
+
           notifyWhenReady: true,
         });
 
-        // Save the current queue entry.
-        try {
-          localStorage.setItem(
-            CURRENT_QUEUE_ENTRY_KEY,
-            queueEntry.id,
-          );
-        } catch (storageError) {
-          console.error(
-            "Smart Cafe: Unable to save current queue entry.",
-            storageError,
-          );
-        }
+        saveCurrentQueueEntry(queueEntry.id);
 
         // Queue creation succeeded.
+
+        clearPendingQueueRetry();
+
         setPendingQueueOrder(null);
 
         // Complete checkout.
+
         clearCart();
 
         navigate("/waiting-lounge");
@@ -427,7 +645,7 @@ export default function CheckoutPage() {
         );
 
         setSubmitError(
-          "Your order is saved, but queue creation is still pending. Please retry or contact staff.",
+          "Your original order is saved, but queue creation is still pending. Please retry. Do not create another order.",
         );
 
         setIsSubmitting(false);
@@ -466,6 +684,7 @@ export default function CheckoutPage() {
       }
 
       // Read the live table immediately before order creation.
+
       const liveSelectedTable = tables.find(
         (table) => table.id === selectedTableId,
       );
@@ -523,6 +742,7 @@ export default function CheckoutPage() {
       order = createOrder({
         // Optional local customer profile ID.
         // Guest checkout remains supported.
+
         customerId: profile?.id,
 
         customer: {
@@ -585,10 +805,25 @@ export default function CheckoutPage() {
     // ========================================================
 
     if (orderType === "waiting-lounge") {
-      // Remember the order before attempting queue creation.
-      // If queue creation fails, the next submission reuses it.
+      // Remember the original order before attempting
+      // queue creation.
 
       setPendingQueueOrder(order);
+
+      // Persist recovery information immediately.
+      // This allows recovery after a page refresh.
+
+      try {
+        savePendingQueueRetry(
+          order.id,
+          submittedPartySize,
+        );
+      } catch (storageError) {
+        console.error(
+          "Smart Cafe: Unable to persist pending queue retry.",
+          storageError,
+        );
+      }
 
       try {
         const queueEntry = addToQueue({
@@ -596,24 +831,18 @@ export default function CheckoutPage() {
             order.customerId ?? `guest-${order.id}`,
 
           orderId: order.id,
-          partySize,
+
+          partySize: submittedPartySize,
+
           notifyWhenReady: true,
         });
 
-        // Save the current queue entry.
-        try {
-          localStorage.setItem(
-            CURRENT_QUEUE_ENTRY_KEY,
-            queueEntry.id,
-          );
-        } catch (storageError) {
-          console.error(
-            "Smart Cafe: Unable to save current queue entry.",
-            storageError,
-          );
-        }
+        saveCurrentQueueEntry(queueEntry.id);
 
         // Queue creation succeeded.
+
+        clearPendingQueueRetry();
+
         setPendingQueueOrder(null);
       } catch (error) {
         console.error(
@@ -622,7 +851,7 @@ export default function CheckoutPage() {
         );
 
         setSubmitError(
-          "Your order was created, but queue creation failed. Please click Place Order again to retry without creating a duplicate order.",
+          "Your order was created, but queue creation failed. Please click Retry Queue Creation to reuse your original order.",
         );
 
         setIsSubmitting(false);

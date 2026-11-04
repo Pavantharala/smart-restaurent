@@ -41,6 +41,10 @@ export interface CafeSettings {
   reservationBookingWindowDays: number;
   defaultReservationDurationMinutes: number;
 
+  // Automatic reservation expiry
+  reservationAutoExpiryEnabled: boolean;
+  reservationExpiryGraceMinutes: number;
+
   // Reservation Payment
   reservationAmount: number;
   reservationPartialPaymentAmount: number;

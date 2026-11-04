@@ -166,8 +166,7 @@ export default function StaffReservationsPage() {
         ["waiting", "table-ready"].includes(entry.status),
     );
 
-  // Do not change reservation status if its active queue entry
-  // cannot be cancelled.
+  // Cancel a linked active queue entry.
   const cancelLinkedQueueEntry = (
     reservationId: string,
   ): boolean => {
@@ -228,15 +227,19 @@ export default function StaffReservationsPage() {
       return;
     }
 
-    // Update reservation status only. The table/order lifecycle
-    // remains responsible for physical table occupancy.
+    // Reservation status changes only after physical table validation.
     const success = checkInReservation(reservation.id);
 
     if (!success) {
       window.alert(
         "Check-in failed. The reservation may have changed. Refresh and try again.",
       );
+      return;
     }
+
+    window.alert(
+      `Reservation ${reservation.id} was checked in successfully.`,
+    );
   };
 
   // ----------------------------------------------------------
@@ -284,13 +287,12 @@ export default function StaffReservationsPage() {
         notifyWhenReady: true,
       });
 
-      // The context now returns false if this transition is invalid.
+      // Change reservation status after queue creation.
       const reservationUpdated = sendReservationToWaiting(
         reservation.id,
       );
 
       if (!reservationUpdated) {
-        // Roll back the queue entry to avoid a queue/reservation mismatch.
         const rollbackSucceeded = cancelQueueEntry(
           createdQueueEntry.id,
         );
@@ -325,7 +327,7 @@ export default function StaffReservationsPage() {
         error,
       );
 
-      // If a queue entry was already created, attempt to cancel it.
+      // Roll back the queue entry if it was already created.
       if (createdQueueEntry) {
         const rollbackSucceeded = cancelQueueEntry(
           createdQueueEntry.id,
@@ -381,14 +383,29 @@ export default function StaffReservationsPage() {
       return;
     }
 
-    if (!cancelLinkedQueueEntry(reservation.id)) {
+    // Update the reservation first.
+    const success = markReservationNoShow(reservation.id);
+
+    if (!success) {
       window.alert(
-        "The queue entry could not be cancelled. The reservation was not changed.",
+        "The reservation could not be marked as no-show. The queue was not changed.",
       );
       return;
     }
 
-    markReservationNoShow(reservation.id);
+    // Cancel the linked queue entry only after reservation succeeds.
+    const queueSuccess = cancelLinkedQueueEntry(reservation.id);
+
+    if (!queueSuccess) {
+      window.alert(
+        "The reservation was marked as no-show, but its queue entry could not be cancelled. Refresh the page and verify the queue.",
+      );
+      return;
+    }
+
+    window.alert(
+      `Reservation ${reservation.id} was marked as no-show.`,
+    );
   };
 
   // ----------------------------------------------------------
@@ -424,14 +441,29 @@ export default function StaffReservationsPage() {
       return;
     }
 
-    if (!cancelLinkedQueueEntry(reservation.id)) {
+    // Cancel the reservation first.
+    const success = cancelReservation(reservation.id);
+
+    if (!success) {
       window.alert(
-        "The queue entry could not be cancelled. The reservation was not changed.",
+        "The reservation could not be cancelled. The queue was not changed.",
       );
       return;
     }
 
-    cancelReservation(reservation.id);
+    // Cancel the linked queue entry after reservation succeeds.
+    const queueSuccess = cancelLinkedQueueEntry(reservation.id);
+
+    if (!queueSuccess) {
+      window.alert(
+        "The reservation was cancelled, but its queue entry could not be cancelled. Refresh the page and verify the queue.",
+      );
+      return;
+    }
+
+    window.alert(
+      `Reservation ${reservation.id} was cancelled.`,
+    );
   };
 
   // ----------------------------------------------------------

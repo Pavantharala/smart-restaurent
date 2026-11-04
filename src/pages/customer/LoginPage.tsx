@@ -1,12 +1,70 @@
-// SMART CAFE - LOCAL DEVELOPMENT LOGIN
-// Temporary access for local development only.
+// SMART CAFE - FIREBASE STAFF / ADMIN LOGIN
+// Production login uses Firebase Authentication.
+// Local development access is available only in DEV mode.
 
+import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 
 export default function LoginPage() {
-  const { loginLocal } = useAuth();
+  const {
+    loginLocal,
+    loginWithEmailPassword,
+    loading,
+  } = useAuth();
+
   const navigate = useNavigate();
+
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    setError("");
+    setSubmitting(true);
+
+    try {
+      const role = await loginWithEmailPassword(
+        email,
+        password,
+      );
+
+      if (role === "admin") {
+        navigate("/admin", { replace: true });
+      } else if (role === "staff") {
+        navigate("/staff", { replace: true });
+      } else {
+        setError("This account does not have staff or admin access.");
+      }
+    } catch (err: unknown) {
+      const errorCode =
+        typeof err === "object" &&
+        err !== null &&
+        "code" in err &&
+        typeof err.code === "string"
+          ? err.code
+          : "";
+
+      if (errorCode === "auth/invalid-credential") {
+        setError("Incorrect email or password.");
+      } else if (errorCode === "auth/too-many-requests") {
+        setError("Too many attempts. Please try again later.");
+      } else if (errorCode === "auth/network-request-failed") {
+        setError("Network error. Check your internet connection.");
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Login failed. Please try again.",
+        );
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   function handleLocalLogin(role: "admin" | "staff") {
     if (!import.meta.env.DEV) return;
@@ -18,16 +76,12 @@ export default function LoginPage() {
     });
   }
 
-  if (!import.meta.env.DEV) {
+  if (loading && !submitting) {
     return (
       <main className="login-page">
         <section className="login-card">
           <h1>Smart Cafe</h1>
-          <h2>Login unavailable</h2>
-          <p>
-            Local development login is disabled outside
-            development mode.
-          </p>
+          <p>Checking authentication...</p>
         </section>
       </main>
     );
@@ -37,33 +91,73 @@ export default function LoginPage() {
     <main className="login-page">
       <section className="login-card">
         <h1>Smart Cafe</h1>
-        <h2>Local Development Access</h2>
+        <h2>Staff & Admin Login</h2>
 
         <p>
-          Temporary access for testing the existing application.
-          No Firebase account is used.
+          Sign in using your authorized Smart Cafe account.
         </p>
 
-        <button
-          type="button"
-          onClick={() => handleLocalLogin("admin")}
-        >
-          Continue as Admin
-        </button>
+        <form onSubmit={handleSubmit}>
+          <label htmlFor="login-email">Email address</label>
 
-        <button
-          type="button"
-          onClick={() => handleLocalLogin("staff")}
-        >
-          Continue as Staff
-        </button>
+          <input
+            id="login-email"
+            type="email"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="Enter your email"
+            autoComplete="username"
+            required
+          />
+
+          <label htmlFor="login-password">Password</label>
+
+          <input
+            id="login-password"
+            type="password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            placeholder="Enter your password"
+            autoComplete="current-password"
+            required
+          />
+
+          {error && (
+            <p className="login-error" role="alert">
+              {error}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            disabled={submitting || loading}
+          >
+            {submitting ? "Signing in..." : "Sign In"}
+          </button>
+        </form>
+
+        {import.meta.env.DEV && (
+          <div>
+            <p>Local development testing</p>
+
+            <button
+              type="button"
+              onClick={() => handleLocalLogin("admin")}
+            >
+              Continue as Admin (Local)
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleLocalLogin("staff")}
+            >
+              Continue as Staff (Local)
+            </button>
+          </div>
+        )}
 
         <p>
           <Link to="/">Return to Customer Home</Link>
-        </p>
-
-        <p className="login-error" role="note">
-          Development only. Do not deploy this access method.
         </p>
       </section>
     </main>

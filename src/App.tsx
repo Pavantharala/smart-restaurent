@@ -127,13 +127,13 @@ interface ProtectedRouteProps {
   children: ReactNode;
 }
 
+
 function ProtectedRoute({
   allowedRoles,
   children,
 }: ProtectedRouteProps) {
-  const { user, role, active, loading } = useAuth();
+  const { user, role, active, loading, logout } = useAuth();
 
-  // Wait until Firebase finishes checking the user's role.
   if (loading) {
     return (
       <main
@@ -149,63 +149,50 @@ function ProtectedRoute({
     );
   }
 
-  // A signed-out user must log in.
+  // Signed-out users must authenticate first.
   if (!user) {
     return <Navigate to="/login" replace />;
   }
 
-  // TEMPORARY DIAGNOSTIC:
-  // Explain why a signed-in user cannot open this route.
+  // Signed-in users without the required role are denied access.
   if (!active || !role || !allowedRoles.includes(role)) {
     return (
       <main
         style={{
           maxWidth: "600px",
-          margin: "40px auto",
-          padding: "24px",
+          margin: "60px auto",
+          padding: "32px 24px",
+          textAlign: "center",
           fontFamily: "Arial, sans-serif",
-          lineHeight: 1.8,
+          lineHeight: 1.7,
         }}
       >
-        <h2>Account Permission Check</h2>
+        <h1>Access Denied</h1>
 
         <p>
-          <strong>Signed-in email:</strong>{" "}
-          {user.email ?? "No email available"}
+          Your account does not have permission to access
+          this section of Smart Cafe.
         </p>
 
         <p>
-          <strong>Verified role:</strong>{" "}
-          {role ?? "No role detected"}
-        </p>
-
-        <p>
-          <strong>Account active:</strong>{" "}
-          {active ? "Yes" : "No"}
-        </p>
-
-        <p>
-          <strong>Required role:</strong>{" "}
-          {allowedRoles.join(" or ")}
-        </p>
-
-        <p>
-          Your account has not passed the permission check.
+          Please contact the project administrator if you
+          believe this is a mistake.
         </p>
 
         <button
           type="button"
-          onClick={() => window.location.assign("/")}
+          onClick={() => void logout()}
         >
-          Return to Home
+          Sign Out
         </button>
       </main>
     );
   }
 
-  // Render the protected page only after authorization succeeds.
+  // Render protected content only after role verification.
   return <>{children}</>;
 }
+
 
 // =========================================================
 // APPLICATION

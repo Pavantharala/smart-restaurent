@@ -1,5 +1,7 @@
-// SMART CAFE - REGISTRATION PLACEHOLDER
-// Firebase registration is paused temporarily.
+
+// SMART CAFE - PUBLIC REGISTRATION DISABLED
+// Only authorized staff and administrators can access the system.
+// Accounts are created through a trusted administrative process.
 
 import { Link } from "react-router-dom";
 
@@ -8,14 +10,28 @@ export default function RegisterPage() {
     <main className="login-page">
       <section className="login-card">
         <h1>Smart Cafe</h1>
-        <h2>Registration temporarily unavailable</h2>
+        <h2>Registration is unavailable</h2>
 
         <p>
-          Account registration is paused while authentication
-          is being rebuilt.
+          Customer account registration is not required.
+          Customers can browse the menu and place orders
+          without creating an account.
         </p>
 
-        <Link to="/login">Continue to Local Development Login</Link>
+        <p>
+          Staff and administrators must receive an
+          authorized account before signing in.
+        </p>
+
+        <Link to="/login">
+          Staff & Admin Login
+        </Link>
+
+        <p>
+          <Link to="/">
+            Return to Customer Home
+          </Link>
+        </p>
       </section>
     </main>
   );

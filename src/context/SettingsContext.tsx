@@ -1,7 +1,7 @@
 
- // =========================================================
- // SMART CAFE - SETTINGS CONTEXT
- // =========================================================
+// =========================================================
+// SMART CAFE - SETTINGS CONTEXT
+// =========================================================
 
 import {
   createContext,
@@ -31,19 +31,16 @@ const DEFAULT_SETTINGS: CafeSettings = {
   restaurantClosingTime: "22:00",
   reservationsEnabled: true,
 
-  // GST configuration (percentage)
   gstRate: 5,
 
   gamingDurationMinutes: 60,
   gamingClosingCountdownMinutes: 5,
 
-  // Table cleaning
   cleaningDurationMinutes: 5,
 
   queueWaitTimePerPositionMinutes: 10,
   queueProjectedUsageMinutes: 60,
 
-  // Admin-configurable meal periods
   lunchStartTime: "12:00",
   lunchEndTime: "18:00",
   dinnerStartTime: "18:00",
@@ -53,6 +50,10 @@ const DEFAULT_SETTINGS: CafeSettings = {
   reservationTurnoverBufferMinutes: 10,
   reservationBookingWindowDays: 30,
   defaultReservationDurationMinutes: 60,
+
+  // Automatic reservation expiry
+  reservationAutoExpiryEnabled: true,
+  reservationExpiryGraceMinutes: 5,
 
   reservationAmount: 200,
   reservationPartialPaymentAmount: 100,
@@ -188,7 +189,6 @@ function normalizeSettings(
         ? merged.reservationsEnabled
         : DEFAULT_SETTINGS.reservationsEnabled,
 
-    // GST configuration
     gstRate: safeNumber(
       merged.gstRate,
       DEFAULT_SETTINGS.gstRate,
@@ -210,7 +210,6 @@ function normalizeSettings(
       60,
     ),
 
-    // Table cleaning duration
     cleaningDurationMinutes: safeInteger(
       merged.cleaningDurationMinutes,
       DEFAULT_SETTINGS.cleaningDurationMinutes,
@@ -232,7 +231,6 @@ function normalizeSettings(
       1440,
     ),
 
-    // Meal timings
     lunchStartTime: normalizeTime(
       merged.lunchStartTime,
       DEFAULT_SETTINGS.lunchStartTime,
@@ -260,7 +258,6 @@ function normalizeSettings(
       120,
     ),
 
-    // Reservation rules
     reservationTurnoverBufferMinutes: safeNumber(
       merged.reservationTurnoverBufferMinutes,
       DEFAULT_SETTINGS.reservationTurnoverBufferMinutes,
@@ -282,8 +279,21 @@ function normalizeSettings(
       480,
     ),
 
-    // Reservation payment
+    // Automatic reservation expiry
+    reservationAutoExpiryEnabled:
+      typeof merged.reservationAutoExpiryEnabled === "boolean"
+        ? merged.reservationAutoExpiryEnabled
+        : DEFAULT_SETTINGS.reservationAutoExpiryEnabled,
+
+    reservationExpiryGraceMinutes: safeInteger(
+      merged.reservationExpiryGraceMinutes,
+      DEFAULT_SETTINGS.reservationExpiryGraceMinutes,
+      1,
+      120,
+    ),
+
     reservationAmount,
+
     reservationPartialPaymentAmount: Math.min(
       reservationAmount,
       partialPaymentAmount,
@@ -293,7 +303,6 @@ function normalizeSettings(
       merged.reservationPaymentRequired,
     ),
 
-    // Notifications
     queueNotificationsEnabled: Boolean(
       merged.queueNotificationsEnabled,
     ),
@@ -302,7 +311,6 @@ function normalizeSettings(
       merged.reservationNotificationsEnabled,
     ),
 
-    // Lucky Draw
     luckyDrawEnabled:
       typeof merged.luckyDrawEnabled === "boolean"
         ? merged.luckyDrawEnabled
@@ -367,12 +375,10 @@ export function SettingsProvider({
     loadSettings,
   );
 
-  // Keep local storage synchronized with React state.
   useEffect(() => {
     persistSettings(settings);
   }, [settings]);
 
-  // Update settings and persist them immediately.
   const updateSettings = useCallback(
     (updates: Partial<CafeSettings>) => {
       const nextSettings = normalizeSettings({
@@ -386,7 +392,6 @@ export function SettingsProvider({
     [settings],
   );
 
-  // Reset settings both in the UI and in local storage.
   const resetSettings = useCallback(() => {
     const defaultSettings = { ...DEFAULT_SETTINGS };
 

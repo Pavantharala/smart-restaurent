@@ -7,7 +7,7 @@ import { useQueue } from "../../context/QueueContext";
 
 // =========================================================
 // SMART CAFE - ADMIN RESERVATIONS
-// PHASE 28.2.2: RESERVATION / QUEUE SYNCHRONIZATION
+// PHASE 32.3.2: RESERVATION / QUEUE SYNCHRONIZATION
 // =========================================================
 
 // Format a date for the admin dashboard.
@@ -113,7 +113,6 @@ export default function AdminReservationsPage() {
   // =======================================================
 
   function handleConfirm(reservationId: string) {
-    // Recheck the latest reservation state before changing it.
     const reservation = reservations.find(
       (item) => item.id === reservationId,
     );
@@ -123,16 +122,21 @@ export default function AdminReservationsPage() {
       return;
     }
 
-    const confirmed = confirmReservation(reservationId);
+    try {
+      const confirmed = confirmReservation(reservationId);
 
-    if (!confirmed) {
-      alert(
-        "This reservation cannot be confirmed because the table has a conflicting reservation.",
-      );
-      return;
+      if (!confirmed) {
+        alert(
+          "This reservation cannot be confirmed because the table has a conflicting reservation or the reservation is no longer valid.",
+        );
+        return;
+      }
+
+      alert("Reservation confirmed successfully.");
+    } catch (error) {
+      console.error("Reservation confirmation failed:", error);
+      alert("Reservation confirmation failed. Please refresh and try again.");
     }
-
-    alert("Reservation confirmed successfully.");
   }
 
   // =======================================================
@@ -149,10 +153,9 @@ export default function AdminReservationsPage() {
       return;
     }
 
-    // Do not cancel completed, cancelled, no-show, or
-    // checked-in reservations through this action.
-    // A checked-in reservation may already be linked to
-    // an occupied table or an active order.
+    // Only these reservation statuses can be cancelled here.
+    // Checked-in reservations may already own a physical table
+    // or have an associated order.
     const cancellableStatuses = [
       "pending",
       "confirmed",
@@ -174,27 +177,54 @@ export default function AdminReservationsPage() {
       return;
     }
 
-    // Cancel the linked active queue entry first.
-    // Never blindly cancel seated/completed queue entries.
     const activeQueueEntry = getActiveQueueEntry(reservationId);
 
-    if (activeQueueEntry) {
-      const queueCancelled = cancelQueueEntry(activeQueueEntry.id);
+    // Cancel the reservation first. If this fails, the queue
+    // remains unchanged.
+    try {
+      const reservationCancelled = cancelReservation(reservationId);
 
-      if (!queueCancelled) {
+      if (reservationCancelled === false) {
         alert(
-          "The linked queue entry could not be cancelled. The reservation was not changed.",
+          "Reservation cancellation was rejected. The queue entry was not changed.",
+        );
+        return;
+      }
+    } catch (error) {
+      console.error("Reservation cancellation failed:", error);
+
+      alert(
+        "Reservation cancellation failed. The queue entry was not changed.",
+      );
+      return;
+    }
+
+    // Only after reservation cancellation succeeds do we
+    // synchronize its active queue entry.
+    if (activeQueueEntry) {
+      try {
+        const queueCancelled = cancelQueueEntry(activeQueueEntry.id);
+
+        if (queueCancelled === false) {
+          alert(
+            "The reservation was cancelled, but its queue entry could not be cancelled. Please refresh the page and verify the queue before further action.",
+          );
+          return;
+        }
+      } catch (error) {
+        console.error(
+          "Reservation queue synchronization failed:",
+          error,
+        );
+
+        alert(
+          "The reservation was cancelled, but queue synchronization failed. Please refresh the page and verify the queue entry.",
         );
         return;
       }
     }
 
-    // Update the reservation only after queue synchronization
-    // succeeds. Reservation and physical table statuses remain
-    // separate; table state is managed by TableContext/QueueContext.
-    cancelReservation(reservationId);
-
-    alert("Reservation cancelled successfully.");
+    alert("Reservation and linked queue entry cancelled successfully.");
   }
 
   // =======================================================
@@ -350,7 +380,9 @@ export default function AdminReservationsPage() {
           }}
         >
           <h2>No Reservations</h2>
-          <p>There are no reservations matching the selected filters.</p>
+          <p>
+            There are no reservations matching the selected filters.
+          </p>
         </div>
       )}
 
@@ -362,7 +394,10 @@ export default function AdminReservationsPage() {
 
           const amountDue = payment?.amountDue ?? 0;
           const amountPaid = payment?.amountPaid ?? 0;
-          const remainingBalance = Math.max(amountDue - amountPaid, 0);
+          const remainingBalance = Math.max(
+            amountDue - amountPaid,
+            0,
+          );
 
           const paymentStatus = payment?.status ?? "not-paid";
           const paymentMethod = payment?.method ?? "no-payment";
@@ -423,7 +458,9 @@ export default function AdminReservationsPage() {
                 <div>
                   <strong>Customer</strong>
                   <p>{reservation.customerName}</p>
-                  <p>Phone: {reservation.customerPhone || "Not provided"}</p>
+                  <p>
+                    Phone: {reservation.customerPhone || "Not provided"}
+                  </p>
                   <p>Party Size: {reservation.partySize}</p>
                 </div>
 
@@ -451,10 +488,12 @@ export default function AdminReservationsPage() {
                     {getPaymentStatusLabel(paymentStatus)}
                   </p>
                   <p>
-                    Amount Due: <strong>{formatCurrency(amountDue)}</strong>
+                    Amount Due:{" "}
+                    <strong>{formatCurrency(amountDue)}</strong>
                   </p>
                   <p>
-                    Amount Paid: <strong>{formatCurrency(amountPaid)}</strong>
+                    Amount Paid:{" "}
+                    <strong>{formatCurrency(amountPaid)}</strong>
                   </p>
                   <p>
                     Remaining Balance:{" "}
@@ -480,7 +519,13 @@ export default function AdminReservationsPage() {
               )}
 
               {/* ACTIONS */}
-              <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "10px",
+                }}
+              >
                 {reservation.status === "pending" && (
                   <button
                     type="button"
@@ -529,7 +574,9 @@ function SummaryCard({
       }}
     >
       <strong>{label}</strong>
-      <div style={{ fontSize: "24px", fontWeight: 700 }}>{value}</div>
+      <div style={{ fontSize: "24px", fontWeight: 700 }}>
+        {value}
+      </div>
     </div>
   );
 }
