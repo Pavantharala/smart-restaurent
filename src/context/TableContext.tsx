@@ -8,12 +8,14 @@
 // 1. Manage physical cafe tables.
 // 2. Persist original and dynamically added tables.
 // 3. Manage customer QR/table selection.
-// 4. Enable or disable tables for new assignments.
-// 5. Connect tables with orders safely.
-// 6. Protect order ownership and table lifecycle.
-// 7. Restore and repair stale saved table connections.
-// 8. Automatically release tables after the admin-configured
-//    cleaning duration.
+// 4. Track QR and manual table sessions separately.
+// 5. Lock QR customers to their scanned table.
+// 6. Enable or disable tables for new assignments.
+// 7. Connect tables with orders safely.
+// 8. Protect order ownership and table lifecycle.
+// 9. Restore and repair stale saved table connections.
+// 10. Automatically release tables after the admin-configured
+//     cleaning duration.
 //
 // =========================================================
 
@@ -43,10 +45,25 @@ const TABLE_SESSION_KEY = "smart-cafe-table-session";
 const TABLE_STATUS_KEY = "smart-cafe-table-status";
 const ORDERS_STORAGE_KEY = "smart-cafe-orders";
 
-// Check cleaning tables every second.
 const CLEANING_CHECK_INTERVAL_MS = 1000;
 
 const TERMINAL_ORDER_STATUSES = ["completed", "cancelled"] as const;
+
+// =========================================================
+// TABLE SESSION TYPES
+// =========================================================
+
+// Identifies how the customer selected the table.
+type TableSelectionSource = "qr" | "manual" | null;
+
+// Only the necessary session information is stored.
+// We do not store an entire CafeTable object.
+interface StoredTableSession {
+  id: string;
+  source: "qr" | "manual";
+  qrToken?: string;
+  orderId?: string;
+}
 
 // =========================================================
 // CONTEXT TYPE
@@ -55,6 +72,10 @@ const TERMINAL_ORDER_STATUSES = ["completed", "cancelled"] as const;
 interface TableContextType {
   selectedTable: CafeTable | null;
   tables: CafeTable[];
+
+  // Customer table session information.
+  tableSelectionSource: TableSelectionSource;
+  isQrTableLocked: boolean;
 
   setTableFromQrToken: (qrToken: string) => void;
   setTableByNumber: (tableNumber: number) => void;
@@ -153,13 +174,6 @@ function isStoredOrderActive(orderId: string): boolean {
 // TABLE NORMALIZATION
 // =========================================================
 
-/**
- * Normalize older saved tables.
- *
- * - Missing isEnabled means enabled.
- * - Cleaning tables must have a valid cleaning start time.
- * - Tables outside cleaning must not retain a cleaning timer.
- */
 function normalizeTable(table: CafeTable): CafeTable {
   let cleaningStartedAt: string | undefined;
 
@@ -356,6 +370,51 @@ function loadSavedTables(): CafeTable[] {
 }
 
 // =========================================================
+// VALIDATE SAVED CUSTOMER SESSION
+// =========================================================
+
+function isValidStoredSession(
+  value: unknown,
+): value is StoredTableSession {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+
+  if (
+    !("id" in value) ||
+    typeof value.id !== "string" ||
+    !value.id.trim()
+  ) {
+    return false;
+  }
+
+  if (
+    !("source" in value) ||
+    (value.source !== "qr" && value.source !== "manual")
+  ) {
+    return false;
+  }
+
+  if (
+    "qrToken" in value &&
+    value.qrToken !== undefined &&
+    typeof value.qrToken !== "string"
+  ) {
+    return false;
+  }
+
+  if (
+    "orderId" in value &&
+    value.orderId !== undefined &&
+    typeof value.orderId !== "string"
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+// =========================================================
 // TABLE PROVIDER
 // =========================================================
 
@@ -364,11 +423,13 @@ export function TableProvider({
 }: {
   children: ReactNode;
 }) {
-  // Read the cleaning duration from Admin Settings.
   const { settings } = useSettings();
 
   const [selectedTable, setSelectedTable] =
     useState<CafeTable | null>(null);
+
+  const [tableSelectionSource, setTableSelectionSource] =
+    useState<TableSelectionSource>(null);
 
   const [tables, setTables] = useState<CafeTable[]>(() =>
     loadSavedTables(),
@@ -381,11 +442,6 @@ export function TableProvider({
   // SAVE TABLE CHANGES
   // =======================================================
 
-  /**
-   * Persist first, then update React state.
-   *
-   * If localStorage fails, the state is not changed.
-   */
   const commitTables = (
     updater: (currentTables: CafeTable[]) => CafeTable[],
   ): boolean => {
@@ -412,6 +468,59 @@ export function TableProvider({
   };
 
   // =======================================================
+  // CUSTOMER SESSION HELPERS
+  // =======================================================
+
+  /**
+   * Save only the information needed to restore a session.
+   */
+  const saveTableSession = (
+    table: CafeTable,
+    source: "qr" | "manual",
+    orderId?: string,
+  ): boolean => {
+    const session: StoredTableSession = {
+      id: table.id,
+      source,
+      ...(source === "qr" ? { qrToken: table.qrToken } : {}),
+      ...(orderId ? { orderId } : {}),
+    };
+
+    try {
+      localStorage.setItem(
+        TABLE_SESSION_KEY,
+        JSON.stringify(session),
+      );
+
+      return true;
+    } catch (error) {
+      console.error(
+        "Smart Cafe: Failed to save table session:",
+        error,
+      );
+
+      return false;
+    }
+  };
+
+  /**
+   * Clear the selected table and its saved session.
+   */
+  const clearSavedTableSession = () => {
+    setSelectedTable(null);
+    setTableSelectionSource(null);
+
+    try {
+      localStorage.removeItem(TABLE_SESSION_KEY);
+    } catch (error) {
+      console.error(
+        "Smart Cafe: Failed to clear table session:",
+        error,
+      );
+    }
+  };
+
+  // =======================================================
   // SAVE NORMALIZED TABLE DATA ON STARTUP
   // =======================================================
 
@@ -433,18 +542,6 @@ export function TableProvider({
   // AUTOMATIC TABLE CLEANING TIMER
   // =======================================================
 
-  /**
-   * Automatically releases tables after the duration
-   * configured in Admin Settings.
-   *
-   * Safety checks:
-   * 1. Table must still be in cleaning.
-   * 2. Table must not have an orderId.
-   * 3. Its saved cleaning timestamp must be unchanged.
-   *
-   * Changing the configured duration does not restart
-   * the cleaning timestamp.
-   */
   useEffect(() => {
     const checkCleaningTables = () => {
       const now = Date.now();
@@ -483,12 +580,10 @@ export function TableProvider({
         currentTables.map((table) => {
           if (!dueTableIds.has(table.id)) return table;
 
-          // Recheck the latest state before releasing.
           if (table.status !== "cleaning") return table;
 
           if (table.orderId) return table;
 
-          // Do not release if a new cleaning cycle has started.
           if (
             table.cleaningStartedAt !==
             dueTimestamps.get(table.id)
@@ -506,7 +601,6 @@ export function TableProvider({
 
       if (!committed) return;
 
-      // Record history only for tables actually released.
       dueTables.forEach((oldTable) => {
         const updatedTable = tablesRef.current.find(
           (table) => table.id === oldTable.id,
@@ -540,7 +634,6 @@ export function TableProvider({
       });
     };
 
-    // Check immediately and then at the configured interval.
     checkCleaningTables();
 
     const intervalId = window.setInterval(
@@ -554,41 +647,37 @@ export function TableProvider({
   }, [settings.cleaningDurationMinutes]);
 
   // =======================================================
-  // RESTORE CUSTOMER TABLE SESSION
+  // RESTORE AND VALIDATE CUSTOMER TABLE SESSION
   // =======================================================
 
+  /**
+   * QR URL has priority over a previous manual session.
+   *
+   * A QR session can be restored when:
+   * 1. Its table is available for a new order; or
+   * 2. Its saved orderId still owns the occupied table.
+   *
+   * A manual session follows the same ownership rule,
+   * but it does not lock the customer to a QR token.
+   */
   useEffect(() => {
+    let savedSession: StoredTableSession | null = null;
+
     try {
       const saved = localStorage.getItem(TABLE_SESSION_KEY);
 
-      if (!saved) return;
+      if (saved) {
+        const parsed: unknown = JSON.parse(saved);
 
-      const parsed: unknown = JSON.parse(saved);
-
-      if (
-        typeof parsed !== "object" ||
-        parsed === null ||
-        !("id" in parsed) ||
-        typeof parsed.id !== "string"
-      ) {
-        localStorage.removeItem(TABLE_SESSION_KEY);
-        return;
+        if (isValidStoredSession(parsed)) {
+          savedSession = parsed;
+        } else {
+          localStorage.removeItem(TABLE_SESSION_KEY);
+        }
       }
-
-      const liveTable = tables.find(
-        (table) => table.id === parsed.id,
-      );
-
-      if (!liveTable || liveTable.isEnabled === false) {
-        localStorage.removeItem(TABLE_SESSION_KEY);
-        setSelectedTable(null);
-        return;
-      }
-
-      setSelectedTable(liveTable);
     } catch (error) {
       console.error(
-        "Smart Cafe: Failed to restore table session:",
+        "Smart Cafe: Failed to read saved table session:",
         error,
       );
 
@@ -598,105 +687,117 @@ export function TableProvider({
         // Browser storage may be unavailable.
       }
     }
-  }, [tables]);
 
-  // =======================================================
-  // SYNCHRONIZE SELECTED TABLE
-  // =======================================================
-
-  useEffect(() => {
-    if (!selectedTable) return;
-
-    const liveTable = tables.find(
-      (table) => table.id === selectedTable.id,
-    );
-
-    if (!liveTable || liveTable.isEnabled === false) {
-      setSelectedTable(null);
-
-      try {
-        localStorage.removeItem(TABLE_SESSION_KEY);
-      } catch (error) {
-        console.error(
-          "Smart Cafe: Failed to clear table session:",
-          error,
-        );
-      }
-
-      return;
-    }
-
-    if (JSON.stringify(liveTable) !== JSON.stringify(selectedTable)) {
-      setSelectedTable(liveTable);
-
-      try {
-        localStorage.setItem(
-          TABLE_SESSION_KEY,
-          JSON.stringify(liveTable),
-        );
-      } catch (error) {
-        console.error(
-          "Smart Cafe: Failed to save selected table:",
-          error,
-        );
-      }
-    }
-  }, [tables, selectedTable]);
-
-  // =======================================================
-  // RESTORE TABLE FROM QR URL
-  // =======================================================
-
-  useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const qrToken = params.get("table");
 
-    if (!qrToken) return;
+    // -----------------------------------------------------
+    // QR URL RESTORATION
+    // -----------------------------------------------------
 
-    const liveTable = tablesRef.current.find(
-      (item) => item.qrToken === qrToken,
-    );
+    if (qrToken) {
+      const liveTable = tables.find(
+        (table) => table.qrToken === qrToken,
+      );
 
-    if (!liveTable) {
+      if (!liveTable || liveTable.isEnabled === false) {
+        clearSavedTableSession();
+
+        console.warn(
+          "Smart Cafe: QR table not found or disabled.",
+          qrToken,
+        );
+
+        return;
+      }
+
+      const sameSavedQrSession =
+        savedSession !== null &&
+        savedSession.source === "qr" &&
+        savedSession.id === liveTable.id &&
+        savedSession.qrToken === liveTable.qrToken;
+
+      // Check whether the table is available for a new QR session.
+      const tableAvailable =
+        liveTable.status === "available" &&
+        !liveTable.orderId;
+
+      // Check whether the saved QR session belongs to
+      // the order currently occupying this table.
+      const sameActiveOrder =
+      sameSavedQrSession &&
+      savedSession !== null &&
+      Boolean(savedSession.orderId) &&
+      liveTable.status === "occupied" &&
+      liveTable.orderId === savedSession.orderId;
+
+      if (tableAvailable) {
+        setSelectedTable(liveTable);
+        setTableSelectionSource("qr");
+        saveTableSession(liveTable, "qr");
+        return;
+      }
+
+      // Keep an existing QR session only for its own order.
+      if (sameActiveOrder) {
+        setSelectedTable(liveTable);
+        setTableSelectionSource("qr");
+        return;
+      }
+
+      clearSavedTableSession();
+
       console.warn(
-        `Smart Cafe: No table found for QR token: ${qrToken}`,
+        `Smart Cafe: Table ${liveTable.number} is not available for a new QR session.`,
       );
 
       return;
     }
 
-    if (liveTable.isEnabled === false) {
+    // -----------------------------------------------------
+    // NO QR URL - RESTORE SAVED SESSION
+    // -----------------------------------------------------
+
+    if (!savedSession) {
       setSelectedTable(null);
+      setTableSelectionSource(null);
+      return;
+    }
 
-      try {
-        localStorage.removeItem(TABLE_SESSION_KEY);
-      } catch (error) {
-        console.error(
-          "Smart Cafe: Failed to clear disabled table session:",
-          error,
-        );
-      }
+    const liveTable = tables.find(
+      (table) => table.id === savedSession.id,
+    );
 
-      console.warn(
-        `Smart Cafe: Table ${liveTable.number} is currently disabled.`,
-      );
+    if (!liveTable || liveTable.isEnabled === false) {
+      clearSavedTableSession();
+      return;
+    }
 
+    // QR sessions must still use the original QR token.
+    if (
+      savedSession.source === "qr" &&
+      savedSession.qrToken !== liveTable.qrToken
+    ) {
+      clearSavedTableSession();
+      return;
+    }
+
+    const tableAvailable =
+      liveTable.status === "available" &&
+      !liveTable.orderId;
+
+    const sameActiveOrder =
+      Boolean(savedSession.orderId) &&
+      liveTable.status === "occupied" &&
+      liveTable.orderId === savedSession.orderId;
+
+    if (!tableAvailable && !sameActiveOrder) {
+      clearSavedTableSession();
       return;
     }
 
     setSelectedTable(liveTable);
-
-    try {
-      localStorage.setItem(
-        TABLE_SESSION_KEY,
-        JSON.stringify(liveTable),
-      );
-    } catch (error) {
-      console.error(
-        "Smart Cafe: Failed to save QR table session:",
-        error,
-      );
-    }
+    setTableSelectionSource(savedSession.source);
   }, [tables]);
 
   // =======================================================
@@ -705,7 +806,7 @@ export function TableProvider({
 
   const setTableFromQrToken = (qrToken: string) => {
     const liveTable = tablesRef.current.find(
-      (item) => item.qrToken === qrToken,
+      (table) => table.qrToken === qrToken,
     );
 
     if (!liveTable) {
@@ -716,27 +817,22 @@ export function TableProvider({
       return;
     }
 
-    if (liveTable.isEnabled === false) {
+    if (
+      liveTable.isEnabled === false ||
+      liveTable.status !== "available" ||
+      liveTable.orderId
+    ) {
       console.warn(
-        `Smart Cafe: Table ${liveTable.number} is disabled.`,
+        `Smart Cafe: Table ${liveTable.number} is not available for a new QR session.`,
       );
 
       return;
     }
 
     setSelectedTable(liveTable);
+    setTableSelectionSource("qr");
 
-    try {
-      localStorage.setItem(
-        TABLE_SESSION_KEY,
-        JSON.stringify(liveTable),
-      );
-    } catch (error) {
-      console.error(
-        "Smart Cafe: Failed to save table session:",
-        error,
-      );
-    }
+    saveTableSession(liveTable, "qr");
   };
 
   // =======================================================
@@ -744,6 +840,15 @@ export function TableProvider({
   // =======================================================
 
   const setTableByNumber = (tableNumber: number) => {
+    // A QR customer cannot switch to another table manually.
+    if (tableSelectionSource === "qr") {
+      console.warn(
+        "Smart Cafe: QR-selected table cannot be changed manually.",
+      );
+
+      return;
+    }
+
     const liveTable = tablesRef.current.find(
       (table) => table.number === tableNumber,
     );
@@ -756,27 +861,22 @@ export function TableProvider({
       return;
     }
 
-    if (liveTable.isEnabled === false) {
+    if (
+      liveTable.isEnabled === false ||
+      liveTable.status !== "available" ||
+      liveTable.orderId
+    ) {
       console.warn(
-        `Smart Cafe: Table ${liveTable.number} is disabled.`,
+        `Smart Cafe: Table ${liveTable.number} is not available.`,
       );
 
       return;
     }
 
     setSelectedTable(liveTable);
+    setTableSelectionSource("manual");
 
-    try {
-      localStorage.setItem(
-        TABLE_SESSION_KEY,
-        JSON.stringify(liveTable),
-      );
-    } catch (error) {
-      console.error(
-        "Smart Cafe: Failed to save table session:",
-        error,
-      );
-    }
+    saveTableSession(liveTable, "manual");
   };
 
   // =======================================================
@@ -784,16 +884,7 @@ export function TableProvider({
   // =======================================================
 
   const clearTable = () => {
-    setSelectedTable(null);
-
-    try {
-      localStorage.removeItem(TABLE_SESSION_KEY);
-    } catch (error) {
-      console.error(
-        "Smart Cafe: Failed to clear table session:",
-        error,
-      );
-    }
+    clearSavedTableSession();
   };
 
   // =======================================================
@@ -881,7 +972,6 @@ export function TableProvider({
       return true;
     }
 
-    // Never disable a table that still belongs to an order.
     if (!enabled && currentTable.orderId) {
       console.warn(
         "Smart Cafe: Cannot disable a table with an active order.",
@@ -1125,6 +1215,33 @@ export function TableProvider({
       committedTable.status === "occupied";
 
     if (assigned && committedTable) {
+      // Keep the customer's session linked to the order.
+      // This allows the same customer to refresh during
+      // their active order without losing their table.
+      try {
+        const saved = localStorage.getItem(TABLE_SESSION_KEY);
+
+        if (saved) {
+          const parsed: unknown = JSON.parse(saved);
+
+          if (
+            isValidStoredSession(parsed) &&
+            parsed.id === tableId
+          ) {
+            saveTableSession(
+              committedTable,
+              parsed.source,
+              orderId,
+            );
+          }
+        }
+      } catch (error) {
+        console.error(
+          "Smart Cafe: Failed to update saved order session:",
+          error,
+        );
+      }
+
       recordStaffHistoryEvent({
         dedupeKey: `table-order-assigned-${tableId}-${orderId}`,
         category: "table",
@@ -1236,6 +1353,9 @@ export function TableProvider({
   /**
    * Only the owning order may move its table to cleaning.
    * The cleaning timer starts at this transition.
+   *
+   * The customer's saved session is invalidated here,
+   * preventing reuse of the completed/cancelled order session.
    */
   const moveOwnedTableToCleaning = (
     tableId: string,
@@ -1300,6 +1420,29 @@ export function TableProvider({
     );
 
     if (!committed) return false;
+
+    // Invalidate the saved customer session only when
+    // it belongs to the order that just ended.
+    try {
+      const saved = localStorage.getItem(TABLE_SESSION_KEY);
+
+      if (saved) {
+        const parsed: unknown = JSON.parse(saved);
+
+        if (
+          isValidStoredSession(parsed) &&
+          parsed.id === tableId &&
+          parsed.orderId === expectedOrderId
+        ) {
+          clearSavedTableSession();
+        }
+      }
+    } catch (error) {
+      console.error(
+        "Smart Cafe: Failed to invalidate completed customer session:",
+        error,
+      );
+    }
 
     const updatedTable = tablesRef.current.find(
       (table) => table.id === tableId,
@@ -1368,11 +1511,6 @@ export function TableProvider({
   // MANUAL RELEASE TABLE
   // =======================================================
 
-  /**
-   * Staff/admin may release a table manually while it is
-   * in cleaning. Automatic release also happens after the
-   * configured cleaning duration.
-   */
   const releaseTable = (tableId: string): boolean => {
     const currentTable = tablesRef.current.find(
       (table) => table.id === tableId,
@@ -1477,6 +1615,9 @@ export function TableProvider({
       selectedTable,
       tables,
 
+      tableSelectionSource,
+      isQrTableLocked: tableSelectionSource === "qr",
+
       setTableFromQrToken,
       setTableByNumber,
       clearTable,
@@ -1493,7 +1634,7 @@ export function TableProvider({
 
       getTableById,
     }),
-    [selectedTable, tables],
+    [selectedTable, tables, tableSelectionSource],
   );
 
   return (

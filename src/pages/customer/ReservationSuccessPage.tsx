@@ -1,414 +1,310 @@
-// =========================================================
-// SMART CAFE - RESERVATION SUCCESS PAGE
-// =========================================================
-//
-// Shows the customer the details of their newly created
-// table reservation.
-//
-// URL:
-// /reservation-success/:reservationId
-//
-// The reservation ID comes from the URL and is used to
-// retrieve the reservation from ReservationContext.
-// =========================================================
 
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useReservation } from "../../context/ReservationContext";
 import { useTable } from "../../context/TableContext";
+import "./ReservationSuccessPage.css";
 
 export default function ReservationSuccessPage() {
-  // =======================================================
-  // URL PARAMETER
-  // =======================================================
-
   const { reservationId } = useParams<{ reservationId: string }>();
-
-  // =======================================================
-  // NAVIGATION
-  // =======================================================
-
   const navigate = useNavigate();
 
-  // =======================================================
-  // CONTEXTS
-  // =======================================================
-
-  const {
-    getReservationById,
-    cancelReservation,
-  } = useReservation();
-
+  const { getReservationById, cancelReservation } = useReservation();
   const { getTableById } = useTable();
-
-  // =======================================================
-  // FIND RESERVATION
-  // =======================================================
 
   const reservation = reservationId
     ? getReservationById(reservationId)
     : undefined;
 
-  // =======================================================
-  // RESERVATION NOT FOUND
-  // =======================================================
-
   if (!reservation) {
     return (
-      <div className="page-container">
-        <div className="card">
+      <main className="reservation-success-page">
+        <section className="reservation-not-found">
+          <div className="reservation-not-found-icon">?</div>
+          <span className="reservation-eyebrow">SMART CAFE</span>
           <h1>Reservation Not Found</h1>
-
           <p>
-            We could not find the reservation you are looking for.
+            We couldn't find this reservation. It may have been removed
+            or the reservation link may be incorrect.
           </p>
-
-          <Link to="/reserve-table">
+          <Link to="/reserve-table" className="reservation-primary-button">
             Make a New Reservation
           </Link>
-        </div>
-      </div>
+        </section>
+      </main>
     );
   }
 
-  // =======================================================
-  // TABLE
-  // =======================================================
-
   const table = getTableById(reservation.tableId);
-
-  // =======================================================
-  // PAYMENT CALCULATIONS
-  // =======================================================
 
   const amountDue = reservation.payment?.amountDue ?? 0;
   const amountPaid = reservation.payment?.amountPaid ?? 0;
+  const remainingAmount = Math.max(0, amountDue - amountPaid);
 
-  const remainingAmount = Math.max(
-    0,
-    amountDue - amountPaid,
-  );
-
-  // =======================================================
-  // CANCEL RESERVATION
-  // =======================================================
+  const isPending = reservation.status === "pending";
+  const isConfirmed = reservation.status === "confirmed";
+  const isCancelled = reservation.status === "cancelled";
 
   const handleCancel = () => {
     const confirmed = window.confirm(
       "Are you sure you want to cancel this reservation?",
     );
 
-    if (!confirmed) {
-      return;
-    }
+    if (!confirmed) return;
 
     cancelReservation(reservation.id);
-
     alert("Reservation cancelled successfully.");
-
     navigate("/reservations");
   };
-
-  // =======================================================
-  // STATUS LABEL
-  // =======================================================
 
   const getStatusLabel = () => {
     switch (reservation.status) {
       case "pending":
         return "Pending";
-
       case "confirmed":
         return "Confirmed";
-
+      case "waiting":
+        return "Waiting";
+      case "checked-in":
+        return "Checked In";
       case "cancelled":
         return "Cancelled";
-
       case "completed":
         return "Completed";
-
       case "no-show":
         return "No Show";
-
       default:
         return reservation.status;
     }
   };
 
-  // =======================================================
-  // PAYMENT STATUS LABEL
-  // =======================================================
-
   const getPaymentStatusLabel = () => {
     switch (reservation.payment?.status) {
       case "not-paid":
         return "Not Paid";
-
       case "partially-paid":
         return "Partially Paid";
-
       case "fully-paid":
         return "Fully Paid";
-
       case "refunded":
         return "Refunded";
-
       default:
         return "Not Paid";
     }
   };
-
-  // =======================================================
-  // PAYMENT METHOD LABEL
-  // =======================================================
 
   const getPaymentMethodLabel = () => {
     switch (reservation.payment?.method) {
       case "upi":
         return "UPI";
-
       case "card":
         return "Card";
-
       case "cash":
         return "Cash";
-
       case "no-payment":
         return "Pay Later";
-
       default:
         return "Pay Later";
     }
   };
 
-  // =======================================================
-  // MAIN UI
-  // =======================================================
+  const formatDate = (date: string) => {
+    const parsedDate = new Date(`${date}T00:00:00`);
+
+    if (Number.isNaN(parsedDate.getTime())) return date;
+
+    return parsedDate.toLocaleDateString("en-IN", {
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+    });
+  };
+
+  const formatAmount = (amount: number) =>
+    `₹${amount.toFixed(2)}`;
 
   return (
-    <div className="page-container">
+    <main className="reservation-success-page">
+      <div className="reservation-success-container">
 
-      {/* ===================================================
-          SUCCESS HEADER
-      =================================================== */}
-
-      <div className="card reservation-success-header">
-
-        <div className="success-icon">
-          ✓
-        </div>
-
-        <h1>
-          Reservation Created Successfully
-        </h1>
-
-        <p>
-          Your table reservation has been recorded.
-        </p>
-
-        <div className="reservation-id-box">
-          <span>Reservation ID</span>
-
-          <strong>
-            {reservation.id}
-          </strong>
-        </div>
-
-      </div>
-
-
-      {/* ===================================================
-          RESERVATION DETAILS
-      =================================================== */}
-
-      <div className="card">
-
-        <h2>
-          Reservation Details
-        </h2>
-
-        <div className="details-grid">
-
-          <div className="detail-item">
-            <span>Customer</span>
-            <strong>
-              {reservation.customerName}
-            </strong>
+        {/* RESERVATION STATUS HEADER */}
+        <section className={`reservation-hero ${isPending ? "is-pending" : ""} ${isCancelled ? "is-cancelled" : ""}`}>
+          <div className="reservation-hero-icon">
+            {isCancelled ? "×" : isPending ? "…" : "✓"}
           </div>
 
-          <div className="detail-item">
-            <span>Table</span>
-            <strong>
-              {table
-                ? `Table ${table.number}`
-                : "Table unavailable"}
-            </strong>
+          <span className="reservation-eyebrow">SMART CAFE</span>
+
+          <h1>
+            {isCancelled
+              ? "Reservation Cancelled"
+              : isPending
+                ? "Reservation Request Received"
+                : isConfirmed
+                  ? "Your Table Is Confirmed!"
+                  : "Reservation Details"}
+          </h1>
+
+          <p>
+            {isCancelled
+              ? "This reservation has been cancelled."
+              : isPending
+                ? "Your reservation request has been recorded. Please wait for the restaurant staff to confirm your booking."
+                : isConfirmed
+                  ? "Your table reservation is confirmed. We look forward to welcoming you!"
+                  : "Your reservation details are available below."}
+          </p>
+
+          <div className="reservation-id-card">
+            <span>YOUR RESERVATION ID</span>
+            <strong>{reservation.id}</strong>
           </div>
 
-          <div className="detail-item">
-            <span>Date</span>
-            <strong>
-              {reservation.slot.date}
-            </strong>
+          <div className={`reservation-status-pill status-${reservation.status}`}>
+            <span className="reservation-status-dot" />
+            {getStatusLabel()}
+          </div>
+        </section>
+
+        {/* BOOKING DETAILS */}
+        <section className="reservation-info-card">
+          <div className="reservation-section-heading">
+            <div>
+              <span className="reservation-eyebrow">YOUR BOOKING</span>
+              <h2>Reservation Details</h2>
+            </div>
+            <span className="reservation-section-icon">▦</span>
           </div>
 
-          <div className="detail-item">
-            <span>Time</span>
-            <strong>
-              {reservation.slot.startTime}
-              {" - "}
-              {reservation.slot.endTime}
-            </strong>
-          </div>
+          <div className="reservation-details-grid">
+            <div className="reservation-detail-item">
+              <span>Customer Name</span>
+              <strong>{reservation.customerName}</strong>
+            </div>
 
-          <div className="detail-item">
-            <span>Party Size</span>
-            <strong>
-              {reservation.partySize}{" "}
-              {reservation.partySize === 1
-                ? "Person"
-                : "People"}
-            </strong>
-          </div>
-
-          <div className="detail-item">
-            <span>Reservation Status</span>
-            <strong>
-              {getStatusLabel()}
-            </strong>
-          </div>
-
-        </div>
-
-      </div>
-
-
-      {/* ===================================================
-          PAYMENT DETAILS
-      =================================================== */}
-
-      <div className="card">
-
-        <h2>
-          Payment Details
-        </h2>
-
-        <div className="details-grid">
-
-          <div className="detail-item">
-            <span>Payment Status</span>
-            <strong>
-              {getPaymentStatusLabel()}
-            </strong>
-          </div>
-
-          <div className="detail-item">
-            <span>Payment Method</span>
-            <strong>
-              {getPaymentMethodLabel()}
-            </strong>
-          </div>
-
-          <div className="detail-item">
-            <span>Amount Due</span>
-            <strong>
-              ₹{amountDue.toFixed(2)}
-            </strong>
-          </div>
-
-          <div className="detail-item">
-            <span>Amount Paid</span>
-            <strong>
-              ₹{amountPaid.toFixed(2)}
-            </strong>
-          </div>
-
-          <div className="detail-item">
-            <span>Remaining Amount</span>
-            <strong>
-              ₹{remainingAmount.toFixed(2)}
-            </strong>
-          </div>
-
-          {reservation.payment?.transactionId && (
-            <div className="detail-item">
-              <span>Transaction ID</span>
-
+            <div className="reservation-detail-item">
+              <span>Table Number</span>
               <strong>
-                {reservation.payment.transactionId}
+                {table ? `Table ${table.number}` : "Table unavailable"}
               </strong>
             </div>
-          )}
 
+            <div className="reservation-detail-item">
+              <span>Reservation Date</span>
+              <strong>{formatDate(reservation.slot.date)}</strong>
+            </div>
+
+            <div className="reservation-detail-item">
+              <span>Time Slot</span>
+              <strong>
+                {reservation.slot.startTime} – {reservation.slot.endTime}
+              </strong>
+            </div>
+
+            <div className="reservation-detail-item">
+              <span>Number of Guests</span>
+              <strong>
+                {reservation.partySize}{" "}
+                {reservation.partySize === 1 ? "Person" : "People"}
+              </strong>
+            </div>
+
+            <div className="reservation-detail-item">
+              <span>Booking Status</span>
+              <strong>{getStatusLabel()}</strong>
+            </div>
+          </div>
+        </section>
+
+        {/* PAYMENT DETAILS */}
+        <section className="reservation-info-card">
+          <div className="reservation-section-heading">
+            <div>
+              <span className="reservation-eyebrow">PAYMENT SUMMARY</span>
+              <h2>Payment Details</h2>
+            </div>
+            <span className="reservation-section-icon">₹</span>
+          </div>
+
+          <div className="reservation-details-grid">
+            <div className="reservation-detail-item">
+              <span>Payment Status</span>
+              <strong>{getPaymentStatusLabel()}</strong>
+            </div>
+
+            <div className="reservation-detail-item">
+              <span>Payment Method</span>
+              <strong>{getPaymentMethodLabel()}</strong>
+            </div>
+
+            <div className="reservation-detail-item">
+              <span>Amount Due</span>
+              <strong>{formatAmount(amountDue)}</strong>
+            </div>
+
+            <div className="reservation-detail-item">
+              <span>Amount Paid</span>
+              <strong>{formatAmount(amountPaid)}</strong>
+            </div>
+
+            <div className="reservation-detail-item reservation-remaining">
+              <span>Remaining Amount</span>
+              <strong>{formatAmount(remainingAmount)}</strong>
+            </div>
+
+            {reservation.payment?.transactionId && (
+              <div className="reservation-detail-item">
+                <span>Transaction Reference</span>
+                <strong className="reservation-transaction-id">
+                  {reservation.payment.transactionId}
+                </strong>
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* VISIT INFORMATION */}
+        <section className="reservation-visit-card">
+          <div className="reservation-visit-icon">i</div>
+          <div>
+            <h2>Before You Visit</h2>
+            <ul>
+              <li>Please arrive around your reservation start time.</li>
+              <li>Keep your reservation ID available when you arrive.</li>
+              <li>Restaurant staff manage the physical table status.</li>
+              <li>
+                If your table is not ready, staff may assist you through
+                the Waiting Lounge.
+              </li>
+            </ul>
+          </div>
+        </section>
+
+        {/* ACTION BUTTONS */}
+        <div className="reservation-success-actions">
+          <Link to="/reservations" className="reservation-primary-button">
+            My Reservations
+          </Link>
+
+          <Link to="/menu" className="reservation-secondary-button">
+            Browse Menu
+          </Link>
+
+          {(reservation.status === "pending" ||
+            reservation.status === "confirmed") && (
+            <button
+              type="button"
+              className="reservation-cancel-button"
+              onClick={handleCancel}
+            >
+              Cancel Reservation
+            </button>
+          )}
         </div>
 
+        <p className="reservation-footer-note">
+          Thank you for choosing Smart Cafe.
+        </p>
       </div>
-
-
-      {/* ===================================================
-          IMPORTANT INFORMATION
-      =================================================== */}
-
-      <div className="card">
-
-        <h2>
-          Before You Visit
-        </h2>
-
-        <ul>
-          <li>
-            Please arrive around your reservation start time.
-          </li>
-
-          <li>
-            Your reservation is associated with the selected table.
-          </li>
-
-          <li>
-            The restaurant staff controls the physical table status.
-          </li>
-
-          <li>
-            If the table is not ready, staff may assist you through
-            the Waiting Lounge.
-          </li>
-        </ul>
-
-      </div>
-
-
-      {/* ===================================================
-          ACTIONS
-      =================================================== */}
-
-      <div className="reservation-actions">
-
-        <Link
-          to="/reservations"
-          className="button secondary-button"
-        >
-          My Reservations
-        </Link>
-
-        <Link
-          to="/menu"
-          className="button"
-        >
-          Browse Menu
-        </Link>
-
-        {(reservation.status === "pending" ||
-          reservation.status === "confirmed") && (
-          <button
-            type="button"
-            className="button danger-button"
-            onClick={handleCancel}
-          >
-            Cancel Reservation
-          </button>
-        )}
-
-      </div>
-
-    </div>
+    </main>
   );
 }

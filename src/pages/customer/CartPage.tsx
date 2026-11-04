@@ -1,33 +1,24 @@
 
 // ============================================================
-// SMART RESTAURANT - CART PAGE
-// ============================================================
-// Displays all products currently inside the customer's cart.
-//
-// Features:
-// - Product list
-// - Increase/decrease quantity
-// - Remove individual cart configuration
-// - Show selected customizations
-// - Show customization prices
-// - Show special instructions
-// - Correct subtotal
-// - Proceed to Checkout
-//
-// Updated for Phase 6B.
+// SMART CAFE - PREMIUM CUSTOMER CART
 // ============================================================
 
 import {
   ArrowLeft,
+  ArrowRight,
   Minus,
   Plus,
   ShoppingBag,
   Trash2,
+  UtensilsCrossed,
 } from "lucide-react";
+
 import { Link } from "react-router-dom";
 
 import { useCart } from "../../context/CartContext";
 import { formatCurrency } from "../../utils/formatCurrency";
+
+import "./CartPage.css";
 
 export default function CartPage() {
   const {
@@ -40,274 +31,334 @@ export default function CartPage() {
   } = useCart();
 
   // ----------------------------------------------------------
-  // Empty cart
+  // EMPTY CART
   // ----------------------------------------------------------
 
   if (items.length === 0) {
     return (
-      <div className="cart-page">
+      <main className="cart-page">
         <section className="cart-empty-state">
           <div className="cart-empty-icon">
-            <ShoppingBag size={42} />
+            <ShoppingBag size={38} />
           </div>
 
-          <h1>Your cart is empty</h1>
+          <span className="cart-eyebrow">
+            YOUR CART
+          </span>
+
+          <h1>Your table is waiting.</h1>
 
           <p>
-            Add some delicious items from our menu
-            to get started.
+            Your cart is currently empty.
+            Explore our menu and discover something delicious.
           </p>
 
           <Link
             to="/menu"
-            className="primary-button"
+            className="cart-primary-button"
           >
-            Browse Menu
+            Explore Menu
+            <ArrowRight size={17} />
           </Link>
         </section>
-      </div>
+      </main>
     );
   }
 
-  return (
-    <div className="cart-page">
-      {/* ----------------------------------------------------
-          Page heading
-      ----------------------------------------------------- */}
+  // ----------------------------------------------------------
+  // CART PAGE
+  // ----------------------------------------------------------
 
-      <section className="cart-header">
-        <div>
-          <span className="section-eyebrow">
-            YOUR ORDER
+  return (
+    <main className="cart-page">
+
+      {/* PAGE HEADER */}
+
+      <header className="cart-header">
+        <div className="cart-header-content">
+          <span className="cart-eyebrow">
+            SMART CAFE / YOUR ORDER
           </span>
 
-          <h1>Shopping Cart</h1>
+          <h1>Your Shopping Cart</h1>
 
           <p>
-            {itemCount}{" "}
-            {itemCount === 1
-              ? "item"
-              : "items"}{" "}
-            in your cart
+            Review your selections before proceeding to checkout.
           </p>
         </div>
 
-        <button
-          type="button"
-          className="clear-cart-button"
-          onClick={clearCart}
-        >
-          <Trash2 size={18} />
-          Clear Cart
-        </button>
-      </section>
+        <div className="cart-header-count">
+          <ShoppingBag size={19} />
 
-      {/* ----------------------------------------------------
-          Cart content
-      ----------------------------------------------------- */}
+          <span>
+            {itemCount} {itemCount === 1 ? "item" : "items"}
+          </span>
+        </div>
+      </header>
+
+      {/* BACK TO MENU */}
+
+      <Link
+        to="/menu"
+        className="cart-back-link"
+      >
+        <ArrowLeft size={16} />
+        Continue browsing menu
+      </Link>
+
+      {/* MAIN CART CONTENT */}
 
       <div className="cart-layout">
-        {/* --------------------------------------------------
-            Items
-        --------------------------------------------------- */}
 
-        <section className="cart-items">
-          {items.map((item) => (
-            <article
-              key={item.cartItemId}
-              className="cart-item"
+        {/* CART ITEMS */}
+
+        <section className="cart-items-section">
+
+          <div className="cart-section-heading">
+            <div>
+              <h2>Your selections</h2>
+              <p>
+                Your food, prepared just the way you like it.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              className="cart-clear-button"
+              onClick={clearCart}
             >
-              {/* ------------------------------------------------
-                  Product image
-              ------------------------------------------------- */}
+              <Trash2 size={15} />
+              Clear cart
+            </button>
+          </div>
 
-              <div className="cart-item-image">
-                {item.image ? (
-                  <img
-                    src={item.image}
-                    alt={item.name}
-                  />
-                ) : (
-                  <span>🍽️</span>
-                )}
-              </div>
+          <div className="cart-items">
 
-              {/* ------------------------------------------------
-                  Product information
-              ------------------------------------------------- */}
+            {items.map((item) => (
+              <article
+                key={item.cartItemId}
+                className="cart-item"
+              >
 
-              <div className="cart-item-info">
-                <h2>{item.name}</h2>
+                {/* PRODUCT IMAGE */}
 
-                {/* Base price */}
-                <p>
-                  Base price:{" "}
-                  {formatCurrency(item.basePrice)}
-                </p>
+                <div className="cart-item-image">
+                  {item.image ? (
+                    <img
+                      src={item.image}
+                      alt={item.name}
+                    />
+                  ) : (
+                    <UtensilsCrossed size={30} />
+                  )}
+                </div>
 
-                {/* ------------------------------------------------
-                    Customizations
-                ------------------------------------------------- */}
+                {/* PRODUCT DETAILS */}
 
-                {item.customizations.length > 0 && (
-                  <div className="cart-item-customizations">
-                    <strong>Customizations:</strong>
+                <div className="cart-item-info">
 
-                    {item.customizations.map(
-                      (customization) => (
+                  <div className="cart-item-title-row">
+                    <h3>{item.name}</h3>
+
+                    <button
+                      type="button"
+                      className="cart-mobile-remove"
+                      onClick={() =>
+                        removeItem(item.cartItemId)
+                      }
+                      aria-label={`Remove ${item.name}`}
+                    >
+                      <Trash2 size={17} />
+                    </button>
+                  </div>
+
+                  <p className="cart-base-price">
+                    Base price: {formatCurrency(item.basePrice)}
+                  </p>
+
+                  {/* CUSTOMIZATIONS */}
+
+                  {item.customizations.length > 0 && (
+                    <div className="cart-item-customizations">
+                      <strong>Selected add-ons</strong>
+
+                      {item.customizations.map((customization) => (
                         <div
                           key={customization.id}
                           className="cart-customization"
                         >
-                          <span>
-                            {customization.name}
-                          </span>
+                          <span>{customization.name}</span>
 
                           <span>
-                            +
-                            {formatCurrency(
-                              customization.price ?? 0,
-                            )}
+                            +{formatCurrency(customization.price ?? 0)}
                           </span>
                         </div>
-                      ),
-                    )}
-                  </div>
-                )}
-
-                {/* ------------------------------------------------
-                    Final unit price
-                ------------------------------------------------- */}
-
-                <p className="cart-item-unit-price">
-                  {formatCurrency(item.unitPrice)}
-                  {" "}each
-                </p>
-
-                {/* ------------------------------------------------
-                    Special instructions
-                ------------------------------------------------- */}
-
-                {item.specialInstructions && (
-                  <div className="cart-special-instructions">
-                    <strong>Note:</strong>{" "}
-                    {item.specialInstructions}
-                  </div>
-                )}
-
-                {/* ------------------------------------------------
-                    Quantity controls
-                ------------------------------------------------- */}
-
-                <div className="quantity-controls">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateQuantity(
-                        item.cartItemId,
-                        item.quantity - 1,
-                      )
-                    }
-                    aria-label={`Decrease ${item.name}`}
-                  >
-                    <Minus size={16} />
-                  </button>
-
-                  <span>{item.quantity}</span>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      updateQuantity(
-                        item.cartItemId,
-                        item.quantity + 1,
-                      )
-                    }
-                    aria-label={`Increase ${item.name}`}
-                  >
-                    <Plus size={16} />
-                  </button>
-                </div>
-              </div>
-
-              {/* ------------------------------------------------
-                  Item total
-              ------------------------------------------------- */}
-
-              <div className="cart-item-right">
-                <strong>
-                  {formatCurrency(
-                    item.unitPrice *
-                      item.quantity,
+                      ))}
+                    </div>
                   )}
-                </strong>
 
-                <button
-                  type="button"
-                  className="remove-item-button"
-                  onClick={() =>
-                    removeItem(item.cartItemId)
-                  }
-                  aria-label={`Remove ${item.name}`}
-                >
-                  <Trash2 size={18} />
-                </button>
-              </div>
-            </article>
-          ))}
+                  <div className="cart-item-price">
+                    {formatCurrency(item.unitPrice)}
+                    <span> / item</span>
+                  </div>
+
+                  {/* SPECIAL INSTRUCTIONS */}
+
+                  {item.specialInstructions && (
+                    <div className="cart-special-instructions">
+                      <strong>Kitchen note:</strong>{" "}
+                      {item.specialInstructions}
+                    </div>
+                  )}
+
+                  {/* QUANTITY */}
+
+                  <div className="cart-item-bottom">
+
+                    <div className="cart-quantity-control">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateQuantity(
+                            item.cartItemId,
+                            item.quantity - 1,
+                          )
+                        }
+                        aria-label={`Decrease ${item.name}`}
+                      >
+                        <Minus size={15} />
+                      </button>
+
+                      <span>{item.quantity}</span>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateQuantity(
+                            item.cartItemId,
+                            item.quantity + 1,
+                          )
+                        }
+                        aria-label={`Increase ${item.name}`}
+                      >
+                        <Plus size={15} />
+                      </button>
+                    </div>
+
+                    <strong className="cart-item-total-mobile">
+                      {formatCurrency(
+                        item.unitPrice * item.quantity,
+                      )}
+                    </strong>
+
+                  </div>
+                </div>
+
+                {/* ITEM TOTAL */}
+
+                <div className="cart-item-right">
+
+                  <strong>
+                    {formatCurrency(
+                      item.unitPrice * item.quantity,
+                    )}
+                  </strong>
+
+                  <button
+                    type="button"
+                    className="remove-item-button"
+                    onClick={() =>
+                      removeItem(item.cartItemId)
+                    }
+                    aria-label={`Remove ${item.name}`}
+                  >
+                    <Trash2 size={17} />
+                    Remove
+                  </button>
+
+                </div>
+
+              </article>
+            ))}
+
+          </div>
+
+          {/* CONTINUE SHOPPING */}
+
+          <Link
+            to="/menu"
+            className="cart-continue-button"
+          >
+            <ArrowLeft size={16} />
+            Add more delicious items
+          </Link>
+
         </section>
 
-        {/* --------------------------------------------------
-            Order summary
-        --------------------------------------------------- */}
+        {/* ORDER SUMMARY */}
 
         <aside className="cart-summary">
-          <h2>Order Summary</h2>
 
-          <div className="summary-row">
-            <span>Items</span>
-
-            <span>{itemCount}</span>
+          <div className="cart-summary-heading">
+            <span>YOUR BILL</span>
+            <h2>Order Summary</h2>
           </div>
 
-          <div className="summary-row">
+          <div className="cart-summary-item-count">
+            <span>Items in your cart</span>
+            <strong>{itemCount}</strong>
+          </div>
+
+          <div className="cart-summary-divider" />
+
+          <div className="cart-summary-row">
             <span>Subtotal</span>
-
-            <span>
-              {formatCurrency(subtotal)}
-            </span>
-          </div>
-
-          <div className="summary-divider" />
-
-          <div className="summary-total">
-            <span>Total</span>
 
             <strong>
               {formatCurrency(subtotal)}
             </strong>
           </div>
 
-          {/* ------------------------------------------------
-              Checkout
-          ------------------------------------------------- */}
+          <div className="cart-summary-row">
+            <span>Tax</span>
+
+            <span className="cart-tax-note">
+              Calculated at checkout
+            </span>
+          </div>
+
+          <div className="cart-summary-divider" />
+
+          <div className="cart-summary-total">
+            <span>Cart total</span>
+
+            <strong>
+              {formatCurrency(subtotal)}
+            </strong>
+          </div>
+
+          <p className="cart-summary-note">
+            Final amount including applicable tax will be shown
+            during checkout.
+          </p>
 
           <Link
             to="/checkout"
-            className="checkout-button"
+            className="cart-checkout-button"
           >
             Proceed to Checkout
+            <ArrowRight size={18} />
           </Link>
 
-          <Link
-            to="/menu"
-            className="continue-shopping-link"
-          >
-            <ArrowLeft size={16} />
-            Continue Shopping
-          </Link>
+          <div className="cart-secure-note">
+            <span>✓</span>
+            Review your order before placing it
+          </div>
+
         </aside>
+
       </div>
-    </div>
+
+    </main>
   );
 }

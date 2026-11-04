@@ -1,93 +1,160 @@
-//
-// SMART CAFE - CUSTOMER HOME PAGE
-//
-// PHASE 13.1
-//
-// This is the main customer landing page.
-//
-// It connects the homepage to:
-// - MenuContext
-// - TableContext
-// - Existing customer routes
-//
-// IMPORTANT:
-// The homepage does NOT create new order/table/gaming logic.
-// It only provides a better entry point into features
-// that already exist.
-//
+
+/* =========================================================
+   SMART CAFE - CUSTOMER HOME PAGE
+   PHASE 31.2 - PREMIUM CUSTOMER HOMEPAGE
+
+   Uses existing MenuContext and TableContext.
+   Does not modify order, table or gaming business logic.
+========================================================= */
 
 import { Link } from "react-router-dom";
+
+import {
+  ArrowRight,
+  Armchair,
+  CalendarDays,
+  Clock3,
+  Coffee,
+  Gamepad2,
+  ShoppingBag,
+  Sparkles,
+  UtensilsCrossed,
+} from "lucide-react";
 
 import { useMenu } from "../../context/MenuContext";
 import { useTable } from "../../context/TableContext";
 
+import "./HomePage.css";
+
 export default function HomePage() {
-  // =========================================================
-  // EXISTING APPLICATION DATA
-  // =========================================================
-
+  // Read existing menu and table information.
   const { menuItems } = useMenu();
-
   const { selectedTable } = useTable();
 
-  // =========================================================
-  // FEATURED MENU ITEMS
-  //
-  // For now we simply take the first 4 available items.
-  //
-  // Later we can add:
-  // - Popular items
-  // - Best sellers
-  // - Admin-controlled featured items
-  // =========================================================
-
+  // Display up to four available menu items.
   const featuredItems = menuItems
     .filter((item) => item.isAvailable)
     .slice(0, 4);
 
-  // =========================================================
-  // PAGE
-  // =========================================================
+  // Customer homepage navigation shortcuts.
+  const quickActions = [
+    {
+      title: "Explore Menu",
+      description: "Discover delicious food and refreshing drinks.",
+      link: "/menu",
+      icon: UtensilsCrossed,
+      label: "ORDER FOOD",
+    },
+    {
+      title: "Reserve a Table",
+      description: "Plan your visit and reserve your favourite table.",
+      link: "/reserve-table",
+      icon: CalendarDays,
+      label: "BOOK A TABLE",
+    },
+    {
+      title: "Gaming Zone",
+      description: "Enjoy exciting games during your cafe visit.",
+      link: "/games",
+      icon: Gamepad2,
+      label: "PLAY GAMES",
+    },
+    {
+      title: "Waiting Lounge",
+      description: "Relax comfortably while waiting for your table.",
+      link: "/waiting-lounge",
+      icon: Armchair,
+      label: "RELAX",
+    },
+  ];
 
   return (
-    <main className="smart-cafe-home">
+    <main className="home-v2">
 
       {/* =====================================================
-          HERO SECTION
+          1. HERO SECTION
       ===================================================== */}
 
-      <section className="home-hero">
+      <section className="home-v2-hero">
 
-        <div className="home-hero-content">
+        <div className="home-v2-hero-content">
 
-          <p className="home-eyebrow">
-            WELCOME TO SMART CAFE
-          </p>
+          <div className="home-v2-eyebrow">
+            <Sparkles size={15} />
+            <span>WELCOME TO SMART CAFE</span>
+          </div>
 
           <h1>
-            Eat. Play. Relax.
+            Good food.
+            <br />
+            Great moments.
+            <br />
+            <span>One smart experience.</span>
           </h1>
 
-          <p className="home-hero-description">
-            Enjoy delicious food, refreshing drinks, gaming,
-            and a smarter cafe experience.
+          <p className="home-v2-hero-description">
+            Discover delicious food, refreshing drinks and
+            exciting games. Everything you love about a cafe,
+            brought together in one place.
           </p>
 
-          <div className="home-hero-actions">
+          <div className="home-v2-hero-actions">
 
-            <Link
-              to="/menu"
-              className="primary-button"
-            >
-              🍔 Order Food
+            <Link to="/menu" className="home-v2-primary-btn">
+              Explore Menu
+              <ArrowRight size={18} />
             </Link>
 
-            <Link
-              to="/games"
-              className="secondary-button"
-            >
-              🎮 Play Games
+            <Link to="/reserve-table" className="home-v2-outline-btn">
+              Reserve a Table
             </Link>
+
+          </div>
+
+          <div className="home-v2-hero-note">
+            <span className="home-v2-status-dot" />
+            <span>
+              Food, fun and comfort — all in one place
+            </span>
+          </div>
+
+        </div>
+
+        {/* Hero visual */}
+
+        <div className="home-v2-hero-visual">
+
+          <div className="home-v2-visual-glow" />
+
+          <div className="home-v2-coffee-art">
+
+            <div className="home-v2-coffee-circle">
+              <Coffee size={92} strokeWidth={1.1} />
+            </div>
+
+            <span>YOUR HAPPY PLACE</span>
+
+          </div>
+
+          <div className="home-v2-floating-card home-v2-floating-top">
+
+            <UtensilsCrossed size={19} />
+
+            <div>
+              <strong>Fresh & Delicious</strong>
+              <small>Made for your moments</small>
+            </div>
+
+          </div>
+
+          <div className="home-v2-floating-card home-v2-floating-bottom">
+
+            <Gamepad2 size={20} />
+
+            <div>
+              <strong>Eat. Play. Enjoy.</strong>
+              <small>More than just a cafe</small>
+            </div>
 
           </div>
 
@@ -96,16 +163,19 @@ export default function HomePage() {
       </section>
 
       {/* =====================================================
-          CURRENT TABLE
+          2. CURRENT TABLE INFORMATION
       ===================================================== */}
 
       {selectedTable && (
-        <section className="home-table-card">
+        <section className="home-v2-table-banner">
 
-          <div>
-            <p className="home-section-label">
-              YOUR TABLE
-            </p>
+          <div className="home-v2-table-icon">
+            <Coffee size={23} />
+          </div>
+
+          <div className="home-v2-table-info">
+
+            <span>YOUR CURRENT TABLE</span>
 
             <h2>
               Table {selectedTable.number}
@@ -114,244 +184,252 @@ export default function HomePage() {
             <p>
               Capacity: {selectedTable.capacity} people
             </p>
+
           </div>
 
-          <Link
-            to="/menu"
-            className="primary-button"
-          >
+          <Link to="/menu" className="home-v2-table-btn">
             Start Ordering
+            <ArrowRight size={17} />
           </Link>
 
         </section>
       )}
 
       {/* =====================================================
-          QUICK ACTIONS
+          3. CUSTOMER QUICK ACTIONS
       ===================================================== */}
 
-      <section className="home-section">
+      <section className="home-v2-section">
 
-        <div className="home-section-heading">
+        <div className="home-v2-section-heading">
 
-          <p className="home-section-label">
-            QUICK ACCESS
-          </p>
+          <div>
+            <span className="home-v2-section-label">
+              EXPLORE SMART CAFE
+            </span>
 
-          <h2>
-            What would you like to do?
-          </h2>
+            <h2>
+              What are you in the mood for?
+            </h2>
+
+            <p>
+              Everything you need for a great cafe experience.
+            </p>
+          </div>
 
         </div>
 
-        <div className="home-quick-grid">
+        <div className="home-v2-action-grid">
 
-          {/* ORDER FOOD */}
+          {quickActions.map((action) => {
+            const ActionIcon = action.icon;
 
-          <Link
-            to="/menu"
-            className="home-action-card"
-          >
-            <span className="home-action-icon">
-              🍔
-            </span>
+            return (
+              <Link
+                key={action.title}
+                to={action.link}
+                className="home-v2-action-card"
+              >
 
-            <h3>
-              Order Food
-            </h3>
+                <div className="home-v2-action-icon">
+                  <ActionIcon size={25} strokeWidth={1.8} />
+                </div>
 
-            <p>
-              Browse our menu and order your favourite food.
-            </p>
-          </Link>
+                <span className="home-v2-action-label">
+                  {action.label}
+                </span>
 
-          {/* GAMES */}
+                <h3>
+                  {action.title}
+                </h3>
 
-          <Link
-            to="/games"
-            className="home-action-card"
-          >
-            <span className="home-action-icon">
-              🎮
-            </span>
+                <p>
+                  {action.description}
+                </p>
 
-            <h3>
-              Play Games
-            </h3>
+                <span className="home-v2-card-arrow">
+                  <ArrowRight size={18} />
+                </span>
 
-            <p>
-              Enjoy gaming while your cafe experience continues.
-            </p>
-          </Link>
-
-          {/* WAITING LOUNGE */}
-
-          <Link
-            to="/waiting-lounge"
-            className="home-action-card"
-          >
-            <span className="home-action-icon">
-              🛋️
-            </span>
-
-            <h3>
-              Waiting Lounge
-            </h3>
-
-            <p>
-              No table available? Relax and enjoy the lounge.
-            </p>
-          </Link>
-
-          {/* MY ORDERS */}
-
-          <Link
-            to="/orders"
-            className="home-action-card"
-          >
-            <span className="home-action-icon">
-              📦
-            </span>
-
-            <h3>
-              My Orders
-            </h3>
-
-            <p>
-              Track your current and previous orders.
-            </p>
-          </Link>
+              </Link>
+            );
+          })}
 
         </div>
 
       </section>
 
       {/* =====================================================
-          FEATURED FOOD
+          4. FEATURED FOOD ITEMS
       ===================================================== */}
 
-      <section className="home-section">
+      <section className="home-v2-featured-section">
 
-        <div className="home-section-heading home-heading-row">
+        <div className="home-v2-section-heading home-v2-heading-row">
 
           <div>
 
-            <p className="home-section-label">
-              FEATURED
-            </p>
+            <span className="home-v2-section-label">
+              MADE WITH CARE
+            </span>
 
             <h2>
-              Popular from our menu
+              Discover our menu
             </h2>
+
+            <p>
+              Take a look at some of our available favourites.
+            </p>
 
           </div>
 
-          <Link
-            to="/menu"
-            className="home-view-all"
-          >
-            View Menu →
+          <Link to="/menu" className="home-v2-view-all">
+            View Full Menu
+            <ArrowRight size={17} />
           </Link>
 
         </div>
 
-        <div className="home-food-grid">
+        {featuredItems.length > 0 ? (
 
-          {featuredItems.map((item) => (
+          <div className="home-v2-food-grid">
 
-            <Link
-              key={item.id}
-              to={`/menu/${item.id}`}
-              className="home-food-card"
-            >
+            {featuredItems.map((item) => (
 
-              {/* IMAGE */}
+              <Link
+                key={item.id}
+                to={`/menu/${item.id}`}
+                className="home-v2-food-card"
+              >
 
-              <div className="home-food-image">
+                <div className="home-v2-food-image">
 
-                {item.image ? (
-                  <img
-                    src={item.image}
-                    alt={item.name}
-                  />
-                ) : (
-                  <span>
-                    🍽️
+                  {item.image ? (
+
+                    <img
+                      src={item.image}
+                      alt={item.name}
+                      loading="lazy"
+                    />
+
+                  ) : (
+
+                    <div className="home-v2-food-placeholder">
+                      <Coffee size={42} />
+                    </div>
+
+                  )}
+
+                  <span className="home-v2-available-tag">
+                    Available
                   </span>
-                )}
 
-              </div>
+                </div>
 
-              {/* INFORMATION */}
+                <div className="home-v2-food-content">
 
-              <div className="home-food-content">
+                  <span className="home-v2-food-category">
+                    {item.category}
+                  </span>
 
-                <p className="home-food-category">
-                  {item.category}
-                </p>
+                  <h3>
+                    {item.name}
+                  </h3>
 
-                <h3>
-                  {item.name}
-                </h3>
+                  <p>
+                    {item.description ||
+                      "Deliciously prepared just for you."}
+                  </p>
 
-                <p className="home-food-description">
-                  {item.description ||
-                    "Deliciously prepared just for you."}
-                </p>
+                  <div className="home-v2-food-bottom">
 
-                <strong>
-                  ₹{item.price}
-                </strong>
+                    <strong>
+                      ₹{item.price}
+                    </strong>
 
-              </div>
+                    <span>
+                      View Item
+                      <ArrowRight size={15} />
+                    </span>
 
-            </Link>
+                  </div>
 
-          ))}
+                </div>
 
-        </div>
+              </Link>
+
+            ))}
+
+          </div>
+
+        ) : (
+
+          <div className="home-v2-empty-menu">
+
+            <Coffee size={35} />
+
+            <h3>
+              Our menu is being prepared
+            </h3>
+
+            <p>
+              Please check back soon for delicious options.
+            </p>
+
+          </div>
+
+        )}
 
       </section>
 
       {/* =====================================================
-          SMART CAFE EXPERIENCE
+          5. CUSTOMER ACTIVITIES
       ===================================================== */}
 
-      <section className="home-experience">
+      <section className="home-v2-activities">
 
-        <div className="home-experience-content">
+        <div>
 
-          <p className="home-section-label">
-            MORE THAN A CAFE
-          </p>
+          <span className="home-v2-section-label">
+            YOUR CAFE EXPERIENCE
+          </span>
 
           <h2>
-            Eat, play, relax and enjoy.
+            Everything in one place.
           </h2>
 
           <p>
-            Smart Cafe combines great food with gaming,
-            comfortable waiting areas and a simple digital
-            ordering experience.
+            Keep track of your orders, enjoy your gaming sessions
+            and make your next cafe visit special.
           </p>
 
-          <div className="home-experience-actions">
+        </div>
 
-            <Link
-              to="/menu"
-              className="primary-button"
-            >
-              Explore Menu
-            </Link>
+        <div className="home-v2-activity-links">
 
-            <Link
-              to="/waiting-lounge"
-              className="secondary-button"
-            >
-              Visit Waiting Lounge
-            </Link>
+          <Link to="/orders">
+            <ShoppingBag size={20} />
+            <span>My Orders</span>
+            <ArrowRight size={17} />
+          </Link>
 
-          </div>
+          <Link to="/reservations">
+            <CalendarDays size={20} />
+            <span>My Reservations</span>
+            <ArrowRight size={17} />
+          </Link>
+
+          <Link to="/games">
+            <Gamepad2 size={20} />
+            <span>Gaming Zone</span>
+            <ArrowRight size={17} />
+          </Link>
+
+          <Link to="/waiting-lounge">
+            <Clock3 size={20} />
+            <span>Waiting Lounge</span>
+            <ArrowRight size={17} />
+          </Link>
 
         </div>
 

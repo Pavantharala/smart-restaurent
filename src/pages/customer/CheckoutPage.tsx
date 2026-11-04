@@ -1,33 +1,22 @@
-
-// =========================================================
-// SMART CAFE - CUSTOMER CHECKOUT PAGE
-// =========================================================
-//
-// Responsibilities:
-//
-// - Dine-in checkout
-// - Waiting Lounge checkout
-// - Takeaway checkout
-// - Dine-in table selection
-// - QR-selected table preference
-// - Waiting Lounge party size
-// - Waiting Queue integration
-// - Payment method
-// - Order notes
-// - Order summary
-// - Tax calculation
-// - Order creation
-// - Duplicate submission protection
-// - Safe table availability handling
-//
-// =========================================================
-
 import {
   useEffect,
   useMemo,
   useState,
   type FormEvent,
 } from "react";
+
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Clock3,
+  CreditCard,
+  MapPin,
+  ShoppingBag,
+  UserRound,
+  Utensils,
+  Wallet,
+} from "lucide-react";
 
 import {
   Link,
@@ -38,6 +27,8 @@ import { useCart } from "../../context/CartContext";
 import { useOrder } from "../../context/OrderContext";
 import { useTable } from "../../context/TableContext";
 import { useQueue } from "../../context/QueueContext";
+import { useCustomer } from "../../context/CustomerContext";
+import { useSettings } from "../../context/SettingsContext";
 
 import type {
   OrderType,
@@ -46,29 +37,25 @@ import type {
 
 import { formatCurrency } from "../../utils/formatCurrency";
 
-// =========================================================
-// TAX
-// =========================================================
+import "./CheckoutPage.css";
 
-const TAX_RATE = 0.05;
-
-// =========================================================
-// CURRENT QUEUE ENTRY
-// =========================================================
+// ============================================================
+// SMART CAFE - PREMIUM CUSTOMER CHECKOUT
+// Phase 31.9.5 - Checkout Integration & Retry Protection
+// ============================================================
 
 const CURRENT_QUEUE_ENTRY_KEY =
   "smart-cafe-current-queue-entry";
 
-// =========================================================
-// CHECKOUT PAGE
-// =========================================================
+const MIN_PARTY_SIZE = 1;
+const MAX_PARTY_SIZE = 20;
 
 export default function CheckoutPage() {
   const navigate = useNavigate();
 
-  // =======================================================
+  // ==========================================================
   // CART
-  // =======================================================
+  // ==========================================================
 
   const {
     items,
@@ -76,131 +63,111 @@ export default function CheckoutPage() {
     clearCart,
   } = useCart();
 
-  // =======================================================
+  // ==========================================================
   // ORDER
-  // =======================================================
+  // ==========================================================
 
-  const {
-    createOrder,
-  } = useOrder();
+  const { createOrder } = useOrder();
 
-  // =======================================================
+  // ==========================================================
+  // CUSTOMER PROFILE
+  // ==========================================================
+
+  // Uses the optional local customer profile ID.
+  // Guest checkout continues to work without a profile.
+
+  const { profile } = useCustomer();
+
+  // ==========================================================
   // QUEUE
-  // =======================================================
+  // ==========================================================
 
-  const {
-    addToQueue,
-  } = useQueue();
+  const { addToQueue } = useQueue();
 
-  // =======================================================
+  // ==========================================================
   // TABLE
-  // =======================================================
+  // ==========================================================
 
   const {
     selectedTable,
     tables,
   } = useTable();
 
-  // =======================================================
-  // CUSTOMER
-  // =======================================================
+  // ==========================================================
+  // ADMIN SETTINGS
+  // ==========================================================
 
-  const [
-    name,
-    setName,
-  ] = useState("");
+  // GST is controlled by Admin Settings.
+  const { settings } = useSettings();
 
-  const [
-    phone,
-    setPhone,
-  ] = useState("");
+  // ==========================================================
+  // CUSTOMER DETAILS
+  // ==========================================================
 
-  const [
-    email,
-    setEmail,
-  ] = useState("");
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
 
-  // =======================================================
+  // ==========================================================
   // ORDER TYPE
-  // =======================================================
+  // ==========================================================
 
-  const [
-    orderType,
-    setOrderType,
-  ] = useState<OrderType>("dine-in");
+  const [orderType, setOrderType] =
+    useState<OrderType>("dine-in");
 
-  // =======================================================
-  // WAITING PARTY
-  // =======================================================
+  // ==========================================================
+  // PARTY SIZE
+  // ==========================================================
 
-  const [
-    partySize,
-    setPartySize,
-  ] = useState(2);
+  // partySize stores the last valid number.
+  // partySizeInput stores what the customer is typing.
 
-  // =======================================================
+  const [partySize, setPartySize] = useState(2);
+  const [partySizeInput, setPartySizeInput] = useState("2");
+
+  // ==========================================================
   // SELECTED TABLE
-  // =======================================================
+  // ==========================================================
 
-  const [
-    selectedTableId,
-    setSelectedTableId,
-  ] = useState<string | undefined>(
-    selectedTable?.id,
-  );
+  const [selectedTableId, setSelectedTableId] =
+    useState<string | undefined>(selectedTable?.id);
 
-  // =======================================================
+  // ==========================================================
   // PAYMENT
-  // =======================================================
+  // ==========================================================
 
-  const [
-    paymentMethod,
-    setPaymentMethod,
-  ] = useState<PaymentMethod>("upi");
+  const [paymentMethod, setPaymentMethod] =
+    useState<PaymentMethod>("upi");
 
-  // =======================================================
-  // NOTES
-  // =======================================================
+  // ==========================================================
+  // ORDER NOTES
+  // ==========================================================
 
-  const [
-    orderNotes,
-    setOrderNotes,
-  ] = useState("");
+  const [orderNotes, setOrderNotes] = useState("");
 
-  // =======================================================
-  // ERROR
-  // =======================================================
+  // ==========================================================
+  // SUBMISSION STATE
+  // ==========================================================
 
-  const [
-    submitError,
-    setSubmitError,
-  ] = useState("");
+  const [submitError, setSubmitError] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // =======================================================
-  // SUBMITTING
-  // =======================================================
+  // ==========================================================
+  // WAITING LOUNGE RETRY PROTECTION
+  // ==========================================================
 
-  const [
-    isSubmitting,
-    setIsSubmitting,
-  ] = useState(false);
+  // Stores an order that was successfully created but could
+  // not be added to the Waiting Lounge queue.
+  //
+  // When the customer retries, we reuse this order instead
+  // of creating another order.
 
-  // =======================================================
+  const [pendingQueueOrder, setPendingQueueOrder] =
+    useState<ReturnType<typeof createOrder> | null>(null);
+
+  // ==========================================================
   // SUITABLE TABLES
-  // =======================================================
-  //
-  // A table is suitable only when:
-  //
-  // 1. The table is enabled.
-  // 2. Physical status is available.
-  // 3. NO order owns it.
-  // 4. Capacity is sufficient.
-  //
-  // IMPORTANT:
-  // Disabled tables must never appear in the
-  // customer checkout table-selection list.
-  //
-  // =======================================================
+  // ==========================================================
 
   const suitableTables = useMemo(() => {
     return tables.filter((table) => {
@@ -211,23 +178,16 @@ export default function CheckoutPage() {
         table.capacity >= partySize
       );
     });
-  }, [
-    tables,
-    partySize,
-  ]);
+  }, [tables, partySize]);
 
-  // =======================================================
+  // ==========================================================
   // KEEP SELECTED TABLE VALID
-  // =======================================================
+  // ==========================================================
 
   useEffect(() => {
     if (orderType !== "dine-in") {
       return;
     }
-
-    // -----------------------------------------------------
-    // Current selection still valid.
-    // -----------------------------------------------------
 
     const selectedStillAvailable =
       suitableTables.some(
@@ -237,10 +197,6 @@ export default function CheckoutPage() {
     if (selectedStillAvailable) {
       return;
     }
-
-    // -----------------------------------------------------
-    // Prefer QR-selected table.
-    // -----------------------------------------------------
 
     const qrTableIsSuitable =
       selectedTable &&
@@ -253,18 +209,10 @@ export default function CheckoutPage() {
       return;
     }
 
-    // -----------------------------------------------------
-    // Otherwise choose first suitable table.
-    // -----------------------------------------------------
-
     if (suitableTables.length > 0) {
       setSelectedTableId(suitableTables[0].id);
       return;
     }
-
-    // -----------------------------------------------------
-    // Nothing available.
-    // -----------------------------------------------------
 
     setSelectedTableId(undefined);
   }, [
@@ -274,82 +222,222 @@ export default function CheckoutPage() {
     orderType,
   ]);
 
-  // =======================================================
-  // TAX
-  // =======================================================
+  // ==========================================================
+  // PRICE CALCULATIONS - ADMIN GST SETTINGS
+  // ==========================================================
 
-  const taxAmount = useMemo(
-    () => subtotal * TAX_RATE,
-    [subtotal],
+  const gstRate = Math.max(
+    0,
+    Math.min(100, Number(settings.gstRate) || 0),
   );
 
-  // =======================================================
-  // TOTAL
-  // =======================================================
+  const taxAmount = useMemo(
+    () => subtotal * (gstRate / 100),
+    [subtotal, gstRate],
+  );
 
   const totalAmount = subtotal + taxAmount;
 
-  // =======================================================
+  // ==========================================================
   // SELECTED LIVE TABLE
-  // =======================================================
+  // ==========================================================
 
   const selectedDineInTable = useMemo(() => {
     return suitableTables.find(
       (table) => table.id === selectedTableId,
     );
-  }, [
-    suitableTables,
-    selectedTableId,
-  ]);
+  }, [suitableTables, selectedTableId]);
 
-  // =======================================================
+  // ==========================================================
+  // PARTY SIZE INPUT HANDLER
+  // ==========================================================
+
+  function handlePartySizeChange(value: string) {
+    // Allow only numeric characters.
+    if (!/^\d*$/.test(value)) {
+      return;
+    }
+
+    setPartySizeInput(value);
+    setSubmitError("");
+
+    if (value === "") {
+      return;
+    }
+
+    const parsedValue = Number(value);
+
+    if (
+      Number.isInteger(parsedValue) &&
+      parsedValue >= MIN_PARTY_SIZE &&
+      parsedValue <= MAX_PARTY_SIZE
+    ) {
+      setPartySize(parsedValue);
+    }
+  }
+
+  // ==========================================================
+  // PARTY SIZE INPUT BLUR
+  // ==========================================================
+
+  function handlePartySizeBlur() {
+    const parsedValue = Number(partySizeInput);
+
+    if (
+      partySizeInput === "" ||
+      !Number.isInteger(parsedValue) ||
+      parsedValue < MIN_PARTY_SIZE ||
+      parsedValue > MAX_PARTY_SIZE
+    ) {
+      setPartySizeInput(String(partySize));
+      return;
+    }
+
+    setPartySize(parsedValue);
+    setPartySizeInput(String(parsedValue));
+  }
+
+  // ==========================================================
   // EMPTY CART
-  // =======================================================
+  // ==========================================================
 
   if (items.length === 0) {
     return (
-      <main className="page-container">
-        <div className="empty-state">
-          <h1>
-            Your Cart Is Empty
-          </h1>
+      <main className="checkout-page checkout-page-v2">
+        <section className="checkout-empty-state">
+          <div className="checkout-empty-icon">
+            <ShoppingBag size={36} />
+          </div>
+
+          <span className="checkout-eyebrow">
+            SMART CAFE
+          </span>
+
+          <h1>Your cart is empty</h1>
 
           <p>
-            Add some food or drinks
-            before proceeding to
-            checkout.
+            Add your favourite food and drinks before
+            proceeding to checkout.
           </p>
 
           <Link
             to="/menu"
-            className="primary-button"
+            className="checkout-primary-link"
           >
             Browse Menu
+            <ArrowRight size={17} />
           </Link>
-        </div>
+        </section>
       </main>
     );
   }
 
-  // =======================================================
-  // SUBMIT
-  // =======================================================
+  // ==========================================================
+  // SUBMIT ORDER
+  // ==========================================================
 
   function handleSubmit(
     event: FormEvent<HTMLFormElement>,
   ) {
     event.preventDefault();
 
+    // Prevent repeated submissions.
     if (isSubmitting) {
       return;
     }
 
-    setIsSubmitting(true);
     setSubmitError("");
 
-    // =====================================================
+    // ========================================================
+    // WAITING LOUNGE PARTY SIZE VALIDATION
+    // ========================================================
+
+    if (orderType === "waiting-lounge") {
+      const parsedPartySize = Number(partySizeInput);
+
+      if (
+        partySizeInput === "" ||
+        !Number.isInteger(parsedPartySize) ||
+        parsedPartySize < MIN_PARTY_SIZE ||
+        parsedPartySize > MAX_PARTY_SIZE
+      ) {
+        setSubmitError(
+          "Please enter a valid waiting party size between 1 and 20.",
+        );
+
+        return;
+      }
+
+      setPartySize(parsedPartySize);
+      setPartySizeInput(String(parsedPartySize));
+    }
+
+    setIsSubmitting(true);
+
+    // ========================================================
+    // RETRY EXISTING WAITING LOUNGE ORDER
+    // ========================================================
+
+    // If an order was already created but queue creation
+    // failed, retry only the queue operation.
+    //
+    // This prevents creating another order for the same
+    // checkout attempt.
+
+    if (
+      orderType === "waiting-lounge" &&
+      pendingQueueOrder
+    ) {
+      try {
+        const queueEntry = addToQueue({
+          customerId:
+            pendingQueueOrder.customerId ??
+            `guest-${pendingQueueOrder.id}`,
+
+          orderId: pendingQueueOrder.id,
+          partySize,
+          notifyWhenReady: true,
+        });
+
+        // Save the current queue entry.
+        try {
+          localStorage.setItem(
+            CURRENT_QUEUE_ENTRY_KEY,
+            queueEntry.id,
+          );
+        } catch (storageError) {
+          console.error(
+            "Smart Cafe: Unable to save current queue entry.",
+            storageError,
+          );
+        }
+
+        // Queue creation succeeded.
+        setPendingQueueOrder(null);
+
+        // Complete checkout.
+        clearCart();
+
+        navigate("/waiting-lounge");
+        return;
+      } catch (error) {
+        console.error(
+          "Smart Cafe: Waiting Lounge retry failed:",
+          error,
+        );
+
+        setSubmitError(
+          "Your order is saved, but queue creation is still pending. Please retry or contact staff.",
+        );
+
+        setIsSubmitting(false);
+        return;
+      }
+    }
+
+    // ========================================================
     // TAKEAWAY VALIDATION
-    // =====================================================
+    // ========================================================
 
     if (
       orderType === "takeaway" &&
@@ -363,9 +451,9 @@ export default function CheckoutPage() {
       return;
     }
 
-    // =====================================================
+    // ========================================================
     // DINE-IN VALIDATION
-    // =====================================================
+    // ========================================================
 
     if (orderType === "dine-in") {
       if (!selectedTableId) {
@@ -377,20 +465,10 @@ export default function CheckoutPage() {
         return;
       }
 
-      // ---------------------------------------------------
-      // IMPORTANT:
-      //
-      // Read the LIVE table immediately before creating
-      // the order.
-      //
-      // This prevents checkout from using an old selection
-      // after another customer or staff member changes it.
-      // ---------------------------------------------------
-
-      const liveSelectedTable =
-        tables.find(
-          (table) => table.id === selectedTableId,
-        );
+      // Read the live table immediately before order creation.
+      const liveSelectedTable = tables.find(
+        (table) => table.id === selectedTableId,
+      );
 
       if (!liveSelectedTable) {
         setSubmitError(
@@ -400,10 +478,6 @@ export default function CheckoutPage() {
         setIsSubmitting(false);
         return;
       }
-
-      // ---------------------------------------------------
-      // CHECK ENABLED STATE AND PHYSICAL AVAILABILITY
-      // ---------------------------------------------------
 
       if (
         liveSelectedTable.isEnabled === false ||
@@ -418,10 +492,6 @@ export default function CheckoutPage() {
         return;
       }
 
-      // ---------------------------------------------------
-      // CHECK CAPACITY
-      // ---------------------------------------------------
-
       if (liveSelectedTable.capacity < partySize) {
         setSubmitError(
           "The selected table is too small for your group.",
@@ -432,29 +502,9 @@ export default function CheckoutPage() {
       }
     }
 
-    // =====================================================
-    // WAITING LOUNGE VALIDATION
-    // =====================================================
-
-    if (
-      orderType === "waiting-lounge" &&
-      (
-        !Number.isInteger(partySize) ||
-        partySize < 1 ||
-        partySize > 20
-      )
-    ) {
-      setSubmitError(
-        "Please enter a valid waiting party size between 1 and 20.",
-      );
-
-      setIsSubmitting(false);
-      return;
-    }
-
-    // =====================================================
-    // INTERNAL CUSTOMER NAME
-    // =====================================================
+    // ========================================================
+    // CUSTOMER NAME
+    // ========================================================
 
     const customerName =
       orderType === "takeaway"
@@ -463,14 +513,18 @@ export default function CheckoutPage() {
           ? "Dine-In Guest"
           : "Waiting Lounge Guest";
 
-    // =====================================================
+    // ========================================================
     // CREATE ORDER
-    // =====================================================
+    // ========================================================
 
     let order;
 
     try {
       order = createOrder({
+        // Optional local customer profile ID.
+        // Guest checkout remains supported.
+        customerId: profile?.id,
+
         customer: {
           name: customerName,
 
@@ -486,9 +540,7 @@ export default function CheckoutPage() {
         },
 
         items,
-
         type: orderType,
-
         paymentMethod,
 
         orderNotes:
@@ -515,9 +567,9 @@ export default function CheckoutPage() {
       return;
     }
 
-    // =====================================================
-    // SAFETY
-    // =====================================================
+    // ========================================================
+    // ORDER CREATION SAFETY
+    // ========================================================
 
     if (!order) {
       setSubmitError(
@@ -528,22 +580,27 @@ export default function CheckoutPage() {
       return;
     }
 
-    // =====================================================
+    // ========================================================
     // WAITING LOUNGE QUEUE
-    // =====================================================
+    // ========================================================
 
     if (orderType === "waiting-lounge") {
+      // Remember the order before attempting queue creation.
+      // If queue creation fails, the next submission reuses it.
+
+      setPendingQueueOrder(order);
+
       try {
         const queueEntry = addToQueue({
-          customerId: `guest-${order.id}`,
+          customerId:
+            order.customerId ?? `guest-${order.id}`,
 
           orderId: order.id,
-
           partySize,
-
           notifyWhenReady: true,
         });
 
+        // Save the current queue entry.
         try {
           localStorage.setItem(
             CURRENT_QUEUE_ENTRY_KEY,
@@ -555,14 +612,17 @@ export default function CheckoutPage() {
             storageError,
           );
         }
+
+        // Queue creation succeeded.
+        setPendingQueueOrder(null);
       } catch (error) {
         console.error(
-          "Smart Cafe: Unable to create waiting lounge queue entry.",
+          "Smart Cafe: Unable to create Waiting Lounge queue entry.",
           error,
         );
 
         setSubmitError(
-          "Your order was created, but we could not add you to the Waiting Lounge queue. Please contact staff.",
+          "Your order was created, but queue creation failed. Please click Place Order again to retry without creating a duplicate order.",
         );
 
         setIsSubmitting(false);
@@ -570,9 +630,9 @@ export default function CheckoutPage() {
       }
     }
 
-    // =====================================================
+    // ========================================================
     // SUCCESS
-    // =====================================================
+    // ========================================================
 
     clearCart();
 
@@ -584,544 +644,664 @@ export default function CheckoutPage() {
     navigate(`/order-success/${order.id}`);
   }
 
-  // =======================================================
+  // ==========================================================
   // UI
-  // =======================================================
+  // ==========================================================
 
   return (
-    <main className="page-container checkout-page">
+    <main className="checkout-page checkout-page-v2">
 
-      {/* =================================================
-          HEADER
-      ================================================= */}
+      {/* PAGE HEADER */}
 
-      <div className="checkout-header">
-
+      <header className="checkout-page-header">
         <Link
           to="/cart"
-          className="back-link"
+          className="checkout-back-link"
         >
-          ← Back to Cart
+          <ArrowLeft size={16} />
+          Back to Cart
         </Link>
 
-        <h1>
-          Checkout
-        </h1>
+        <div className="checkout-title-row">
+          <div>
+            <span className="checkout-eyebrow">
+              SMART CAFE / FINAL STEP
+            </span>
 
-        <p>
-          Confirm your order details
-          and place your order.
-        </p>
+            <h1>Complete Your Order</h1>
 
-      </div>
+            <p>
+              Choose how you would like to enjoy your food.
+            </p>
+          </div>
 
-      {/* =================================================
-          ERROR
-      ================================================= */}
+          <div className="checkout-header-icon">
+            <ShoppingBag size={25} />
+          </div>
+        </div>
+
+        <div className="checkout-progress">
+          <div className="checkout-progress-step completed">
+            <span>
+              <CheckCircle2 size={15} />
+            </span>
+            <small>Cart</small>
+          </div>
+
+          <div className="checkout-progress-line active" />
+
+          <div className="checkout-progress-step current">
+            <span>2</span>
+            <small>Checkout</small>
+          </div>
+
+          <div className="checkout-progress-line" />
+
+          <div className="checkout-progress-step">
+            <span>3</span>
+            <small>Confirmation</small>
+          </div>
+        </div>
+      </header>
+
+      {/* ERROR */}
 
       {submitError && (
         <div
-          className="checkout-section"
+          className="checkout-error"
           role="alert"
         >
-          <strong>
-            Unable to place order
-          </strong>
+          <div>
+            <strong>
+              {pendingQueueOrder
+                ? "Queue creation needs retry"
+                : "Unable to place order"}
+            </strong>
 
-          <p>
-            {submitError}
-          </p>
+            <p>{submitError}</p>
+          </div>
 
-          {orderType === "dine-in" && (
-            <button
-              type="button"
-              className="primary-button"
-              onClick={() => {
-                setSubmitError("");
-                setOrderType("waiting-lounge");
-              }}
-            >
-              Switch to Waiting Lounge
-            </button>
-          )}
+          {!pendingQueueOrder &&
+            orderType === "dine-in" && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSubmitError("");
+                  setOrderType("waiting-lounge");
+                }}
+              >
+                Switch to Waiting Lounge
+              </button>
+            )}
         </div>
       )}
 
-      {/* =================================================
-          FORM
-      ================================================= */}
+      {/* CHECKOUT FORM */}
 
       <form
         className="checkout-layout"
         onSubmit={handleSubmit}
       >
 
-        {/* =================================================
-            TAKEAWAY CUSTOMER DETAILS
-        ================================================= */}
+        <div className="checkout-main-column">
 
-        {orderType === "takeaway" && (
-          <section className="checkout-section">
+          {/* ORDER TYPE */}
 
-            <h2>
-              Customer Details
-            </h2>
+          <section className="checkout-card">
+            <div className="checkout-card-heading">
+              <span className="checkout-step-number">
+                01
+              </span>
 
-            <div className="checkout-form-group">
-
-              <label htmlFor="customer-name">
-                Name{" "}
-                <span>
-                  (Required)
-                </span>
-              </label>
-
-              <input
-                id="customer-name"
-                type="text"
-                value={name}
-                onChange={(event) => {
-                  setName(event.target.value);
-                  setSubmitError("");
-                }}
-                placeholder="Enter your name"
-                required
-              />
-
-            </div>
-
-            <div className="checkout-form-group">
-
-              <label htmlFor="customer-phone">
-                Phone Number{" "}
-                <span>
-                  (Optional)
-                </span>
-              </label>
-
-              <input
-                id="customer-phone"
-                type="tel"
-                value={phone}
-                onChange={(event) =>
-                  setPhone(event.target.value)
-                }
-                placeholder="Enter your phone number (Optional)"
-              />
-
-            </div>
-
-            <div className="checkout-form-group">
-
-              <label htmlFor="customer-email">
-                Email{" "}
-                <span>
-                  (Optional)
-                </span>
-              </label>
-
-              <input
-                id="customer-email"
-                type="email"
-                value={email}
-                onChange={(event) =>
-                  setEmail(event.target.value)
-                }
-                placeholder="Enter your email (Optional)"
-              />
-
-            </div>
-
-          </section>
-        )}
-
-        {/* =================================================
-            DINE-IN TABLE
-        ================================================= */}
-
-        {orderType === "dine-in" && (
-          <section className="checkout-section">
-
-            <h2>
-              Select Your Table
-            </h2>
-
-            <p>
-              Choose an available table
-              suitable for your group.
-            </p>
-
-            {suitableTables.length === 0 ? (
-              <div className="waiting-lounge-suggestion">
-
-                <strong>
-                  No suitable table available
-                </strong>
+              <div>
+                <h2>
+                  How would you like your order?
+                </h2>
 
                 <p>
-                  There is currently no
-                  available table with enough
-                  capacity for your group.
+                  Select your preferred dining experience.
                 </p>
+              </div>
+            </div>
 
-                <p>
-                  You can join our Waiting
-                  Lounge while we prepare a
-                  suitable table.
-                </p>
+            <div className="checkout-order-types">
 
-                <button
-                  type="button"
-                  className="primary-button"
-                  onClick={() => {
+              {/* DINE IN */}
+
+              <label
+                className={
+                  "checkout-choice-card " +
+                  (orderType === "dine-in" ? "selected" : "")
+                }
+              >
+                <input
+                  type="radio"
+                  name="orderType"
+                  value="dine-in"
+                  checked={orderType === "dine-in"}
+                  disabled={Boolean(pendingQueueOrder)}
+                  onChange={() => {
+                    setSubmitError("");
+                    setOrderType("dine-in");
+                  }}
+                />
+
+                <span className="checkout-choice-icon">
+                  <Utensils size={23} />
+                </span>
+
+                <span className="checkout-choice-copy">
+                  <strong>Dine In</strong>
+                  <small>
+                    Enjoy your meal at the cafe
+                  </small>
+                </span>
+
+                <span className="checkout-choice-check">
+                  <CheckCircle2 size={18} />
+                </span>
+              </label>
+
+              {/* WAITING LOUNGE */}
+
+              <label
+                className={
+                  "checkout-choice-card " +
+                  (orderType === "waiting-lounge" ? "selected" : "")
+                }
+              >
+                <input
+                  type="radio"
+                  name="orderType"
+                  value="waiting-lounge"
+                  checked={orderType === "waiting-lounge"}
+                  disabled={Boolean(pendingQueueOrder)}
+                  onChange={() => {
                     setSubmitError("");
                     setOrderType("waiting-lounge");
                   }}
-                >
-                  Join Waiting Lounge
-                </button>
+                />
 
-              </div>
-            ) : (
-              <div className="checkout-options">
+                <span className="checkout-choice-icon">
+                  <Clock3 size={23} />
+                </span>
 
-                {suitableTables.map((table) => (
-                  <label
-                    key={table.id}
-                  >
+                <span className="checkout-choice-copy">
+                  <strong>Waiting Lounge</strong>
+                  <small>
+                    Join the queue while you wait
+                  </small>
+                </span>
 
-                    <input
-                      type="radio"
-                      name="selectedTable"
-                      value={table.id}
-                      checked={
-                        selectedTableId === table.id
-                      }
-                      onChange={() => {
-                        setSelectedTableId(table.id);
-                        setSubmitError("");
-                      }}
-                    />
-
-                    <span>
-
-                      <strong>
-                        Table{" "}
-                        {table.number}
-                      </strong>
-
-                      <small>
-                        Seats{" "}
-                        {table.capacity}{" "}
-                        people
-                      </small>
-
-                      {selectedTable?.id === table.id && (
-                        <small>
-                          QR-selected table
-                        </small>
-                      )}
-
-                    </span>
-
-                  </label>
-                ))}
-
-              </div>
-            )}
-
-          </section>
-        )}
-
-        {/* =================================================
-            ORDER TYPE
-        ================================================= */}
-
-        <section className="checkout-section">
-
-          <h2>
-            Order Type
-          </h2>
-
-          <div className="checkout-options">
-
-            <label>
-
-              <input
-                type="radio"
-                name="orderType"
-                value="dine-in"
-                checked={orderType === "dine-in"}
-                onChange={() => {
-                  setSubmitError("");
-                  setOrderType("dine-in");
-                }}
-              />
-
-              <span>
-                <strong>
-                  Dine In
-                </strong>
-
-                <small>
-                  Eat at the cafe
-                </small>
-              </span>
-
-            </label>
-
-            <label>
-
-              <input
-                type="radio"
-                name="orderType"
-                value="waiting-lounge"
-                checked={orderType === "waiting-lounge"}
-                onChange={() => {
-                  setSubmitError("");
-                  setOrderType("waiting-lounge");
-                }}
-              />
-
-              <span>
-                <strong>
-                  Waiting Lounge
-                </strong>
-
-                <small>
-                  Order and play games
-                  while waiting for a table
-                </small>
-              </span>
-
-            </label>
-
-            <label>
-
-              <input
-                type="radio"
-                name="orderType"
-                value="takeaway"
-                checked={orderType === "takeaway"}
-                onChange={() => {
-                  setSubmitError("");
-                  setOrderType("takeaway");
-                }}
-              />
-
-              <span>
-                <strong>
-                  Takeaway
-                </strong>
-
-                <small>
-                  Collect your order
-                </small>
-              </span>
-
-            </label>
-
-          </div>
-
-        </section>
-
-        {/* =================================================
-            WAITING LOUNGE
-        ================================================= */}
-
-        {orderType === "waiting-lounge" && (
-          <section className="checkout-section">
-
-            <h2>
-              Waiting Lounge
-            </h2>
-
-            <p>
-              Join the queue and enjoy
-              gaming while you wait.
-            </p>
-
-            <div className="checkout-form-group">
-
-              <label htmlFor="party-size">
-                Number of People
+                <span className="checkout-choice-check">
+                  <CheckCircle2 size={18} />
+                </span>
               </label>
 
-              <input
-                id="party-size"
-                type="number"
-                min="1"
-                max="20"
-                value={partySize}
-                onChange={(event) => {
-                  const value = Number(event.target.value);
+              {/* TAKEAWAY */}
 
-                  if (Number.isNaN(value)) {
-                    setPartySize(1);
-                    return;
-                  }
+              <label
+                className={
+                  "checkout-choice-card " +
+                  (orderType === "takeaway" ? "selected" : "")
+                }
+              >
+                <input
+                  type="radio"
+                  name="orderType"
+                  value="takeaway"
+                  checked={orderType === "takeaway"}
+                  disabled={Boolean(pendingQueueOrder)}
+                  onChange={() => {
+                    setSubmitError("");
+                    setOrderType("takeaway");
+                  }}
+                />
 
-                  setPartySize(
-                    Math.max(
-                      1,
-                      Math.min(20, value),
-                    ),
-                  );
-                }}
-              />
+                <span className="checkout-choice-icon">
+                  <ShoppingBag size={23} />
+                </span>
 
-              <small>
-                Tell us how many people
-                are waiting for a table.
-              </small>
+                <span className="checkout-choice-copy">
+                  <strong>Takeaway</strong>
+                  <small>
+                    Collect your order from us
+                  </small>
+                </span>
+
+                <span className="checkout-choice-check">
+                  <CheckCircle2 size={18} />
+                </span>
+              </label>
 
             </div>
-
           </section>
-        )}
 
-        {/* =================================================
-            PAYMENT
-        ================================================= */}
+          {/* DINE-IN TABLE SELECTION */}
 
-        <section className="checkout-section">
+          {orderType === "dine-in" && (
+            <section className="checkout-card">
+              <div className="checkout-card-heading">
+                <span className="checkout-step-number">
+                  02
+                </span>
 
-          <h2>
-            Payment Method
-          </h2>
+                <div>
+                  <h2>Choose your table</h2>
 
-          <div className="checkout-options">
+                  <p>
+                    Select an available table for your group.
+                  </p>
+                </div>
+              </div>
 
-            <label>
+              {suitableTables.length === 0 ? (
+                <div className="checkout-no-tables">
+                  <div className="checkout-notice-icon">
+                    <Clock3 size={22} />
+                  </div>
 
-              <input
-                type="radio"
-                name="paymentMethod"
-                value="upi"
-                checked={paymentMethod === "upi"}
-                onChange={() =>
-                  setPaymentMethod("upi")
-                }
-              />
+                  <div>
+                    <strong>
+                      No suitable table available
+                    </strong>
 
-              <span>
-                <strong>
-                  UPI
-                </strong>
+                    <p>
+                      There are currently no available tables
+                      with enough capacity for your group.
+                      You can join the Waiting Lounge instead.
+                    </p>
 
-                <small>
-                  Development payment
-                  simulation
-                </small>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSubmitError("");
+                        setOrderType("waiting-lounge");
+                      }}
+                    >
+                      Join Waiting Lounge
+                      <ArrowRight size={16} />
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="checkout-table-grid">
+                  {suitableTables.map((table) => (
+                    <label
+                      key={table.id}
+                      className={
+                        "checkout-table-card " +
+                        (selectedTableId === table.id
+                          ? "selected"
+                          : "")
+                      }
+                    >
+                      <input
+                        type="radio"
+                        name="selectedTable"
+                        value={table.id}
+                        checked={selectedTableId === table.id}
+                        onChange={() => {
+                          setSelectedTableId(table.id);
+                          setSubmitError("");
+                        }}
+                      />
+
+                      <span className="checkout-table-icon">
+                        <MapPin size={20} />
+                      </span>
+
+                      <span className="checkout-table-details">
+                        <strong>
+                          Table {table.number}
+                        </strong>
+
+                        <small>
+                          Seats {table.capacity} people
+                        </small>
+
+                        {selectedTable?.id === table.id && (
+                          <small className="checkout-qr-label">
+                            QR-selected table
+                          </small>
+                        )}
+                      </span>
+
+                      <span className="checkout-table-radio" />
+                    </label>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* TAKEAWAY CUSTOMER DETAILS */}
+
+          {orderType === "takeaway" && (
+            <section className="checkout-card">
+              <div className="checkout-card-heading">
+                <span className="checkout-step-number">
+                  02
+                </span>
+
+                <div>
+                  <h2>Customer details</h2>
+
+                  <p>
+                    Tell us who will collect this order.
+                  </p>
+                </div>
+              </div>
+
+              <div className="checkout-fields-grid">
+
+                <div className="checkout-field full-width">
+                  <label htmlFor="customer-name">
+                    Full name <span>Required</span>
+                  </label>
+
+                  <div className="checkout-input-wrap">
+                    <UserRound size={17} />
+
+                    <input
+                      id="customer-name"
+                      type="text"
+                      value={name}
+                      onChange={(event) => {
+                        setName(event.target.value);
+                        setSubmitError("");
+                      }}
+                      placeholder="Enter your name"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="checkout-field">
+                  <label htmlFor="customer-phone">
+                    Phone number <span>Optional</span>
+                  </label>
+
+                  <input
+                    id="customer-phone"
+                    type="tel"
+                    value={phone}
+                    onChange={(event) =>
+                      setPhone(event.target.value)
+                    }
+                    placeholder="Enter phone number"
+                  />
+                </div>
+
+                <div className="checkout-field">
+                  <label htmlFor="customer-email">
+                    Email address <span>Optional</span>
+                  </label>
+
+                  <input
+                    id="customer-email"
+                    type="email"
+                    value={email}
+                    onChange={(event) =>
+                      setEmail(event.target.value)
+                    }
+                    placeholder="Enter email address"
+                  />
+                </div>
+
+              </div>
+            </section>
+          )}
+
+          {/* WAITING LOUNGE PARTY SIZE */}
+
+          {orderType === "waiting-lounge" && (
+            <section className="checkout-card">
+              <div className="checkout-card-heading">
+                <span className="checkout-step-number">
+                  02
+                </span>
+
+                <div>
+                  <h2>Waiting Lounge details</h2>
+
+                  <p>
+                    Tell us how many people are in your group.
+                  </p>
+                </div>
+              </div>
+
+              <div className="checkout-party-control">
+                <div>
+                  <strong>Number of people</strong>
+
+                  <small>
+                    Choose between 1 and 20 people.
+                  </small>
+                </div>
+
+                <input
+                  id="party-size"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  autoComplete="off"
+                  value={partySizeInput}
+                  disabled={Boolean(pendingQueueOrder)}
+                  onChange={(event) =>
+                    handlePartySizeChange(event.target.value)
+                  }
+                  onBlur={handlePartySizeBlur}
+                  aria-label="Number of people"
+                  aria-describedby="party-size-help"
+                />
+              </div>
+
+              <small
+                id="party-size-help"
+                className="checkout-party-help"
+              >
+                {pendingQueueOrder
+                  ? "Your original order is saved. Retry queue creation using the same party size."
+                  : "Enter a whole number from 1 to 20."}
+              </small>
+            </section>
+          )}
+
+          {/* PAYMENT METHOD */}
+
+          <section className="checkout-card">
+            <div className="checkout-card-heading">
+              <span className="checkout-step-number">
+                03
               </span>
 
-            </label>
+              <div>
+                <h2>Payment method</h2>
 
-            <label>
+                <p>
+                  Choose how you want to pay.
+                </p>
+              </div>
+            </div>
 
-              <input
-                type="radio"
-                name="paymentMethod"
-                value="card"
-                checked={paymentMethod === "card"}
-                onChange={() =>
-                  setPaymentMethod("card")
+            <div className="checkout-payment-options">
+
+              {/* UPI */}
+
+              <label
+                className={
+                  "checkout-payment-card " +
+                  (paymentMethod === "upi" ? "selected" : "")
                 }
-              />
+              >
+                <input
+                  type="radio"
+                  name="paymentMethod"
+                  value="upi"
+                  checked={paymentMethod === "upi"}
+                  onChange={() => {
+                    setPaymentMethod("upi");
+                    setSubmitError("");
+                  }}
+                />
 
-              <span>
-                <strong>
-                  Card
-                </strong>
+                <span className="checkout-payment-icon">
+                  <Wallet size={21} />
+                </span>
 
-                <small>
-                  Development payment
-                  simulation
-                </small>
+                <span>
+                  <strong>UPI</strong>
+                  <small>
+                    Development payment simulation
+                  </small>
+                </span>
+
+                <span className="checkout-payment-check">
+                  <CheckCircle2 size={18} />
+                </span>
+              </label>
+
+              {/* CARD */}
+
+              <label
+                className={
+                  "checkout-payment-card " +
+                  (paymentMethod === "card" ? "selected" : "")
+                }
+              >
+                <input
+                  type="radio"
+                  name="paymentMethod"
+                  value="card"
+                  checked={paymentMethod === "card"}
+                  onChange={() => {
+                    setPaymentMethod("card");
+                    setSubmitError("");
+                  }}
+                />
+
+                <span className="checkout-payment-icon">
+                  <CreditCard size={21} />
+                </span>
+
+                <span>
+                  <strong>Card</strong>
+                  <small>
+                    Development payment simulation
+                  </small>
+                </span>
+
+                <span className="checkout-payment-check">
+                  <CheckCircle2 size={18} />
+                </span>
+              </label>
+
+              {/* COUNTER */}
+
+              <label
+                className={
+                  "checkout-payment-card " +
+                  (paymentMethod === "counter" ? "selected" : "")
+                }
+              >
+                <input
+                  type="radio"
+                  name="paymentMethod"
+                  value="counter"
+                  checked={paymentMethod === "counter"}
+                  onChange={() => {
+                    setPaymentMethod("counter");
+                    setSubmitError("");
+                  }}
+                />
+
+                <span className="checkout-payment-icon">
+                  <Utensils size={21} />
+                </span>
+
+                <span>
+                  <strong>Pay at Counter</strong>
+                  <small>
+                    Staff confirms payment
+                  </small>
+                </span>
+
+                <span className="checkout-payment-check">
+                  <CheckCircle2 size={18} />
+                </span>
+              </label>
+
+            </div>
+          </section>
+
+          {/* ORDER NOTES */}
+
+          <section className="checkout-card">
+            <div className="checkout-card-heading">
+              <span className="checkout-step-number">
+                04
               </span>
 
-            </label>
+              <div>
+                <h2>Additional instructions</h2>
 
-            <label>
+                <p>
+                  Anything else our team should know?
+                </p>
+              </div>
+            </div>
 
-              <input
-                type="radio"
-                name="paymentMethod"
-                value="counter"
-                checked={paymentMethod === "counter"}
-                onChange={() =>
-                  setPaymentMethod("counter")
+            <div className="checkout-field">
+              <label htmlFor="checkout-order-notes">
+                Order notes <span>Optional</span>
+              </label>
+
+              <textarea
+                id="checkout-order-notes"
+                value={orderNotes}
+                onChange={(event) =>
+                  setOrderNotes(event.target.value)
                 }
+                placeholder="Add any special instructions for your order..."
+                rows={4}
               />
+            </div>
+          </section>
 
-              <span>
-                <strong>
-                  Pay at Counter
-                </strong>
+        </div>
 
-                <small>
-                  Staff confirms payment
-                </small>
-              </span>
-
-            </label>
-
-          </div>
-
-        </section>
-
-        {/* =================================================
-            NOTES
-        ================================================= */}
-
-        <section className="checkout-section">
-
-          <h2>
-            Order Notes
-          </h2>
-
-          <textarea
-            value={orderNotes}
-            onChange={(event) =>
-              setOrderNotes(event.target.value)
-            }
-            placeholder="Anything else we should know?"
-            rows={4}
-          />
-
-        </section>
-
-        {/* =================================================
-            SUMMARY
-        ================================================= */}
+        {/* ORDER SUMMARY */}
 
         <aside className="checkout-summary">
 
-          <h2>
-            Order Summary
-          </h2>
+          <div className="checkout-summary-heading">
+            <span>FINAL REVIEW</span>
+
+            <h2>Your order</h2>
+
+            <p>
+              {items.length} different{" "}
+              {items.length === 1 ? "item" : "items"} selected
+            </p>
+          </div>
 
           <div className="checkout-summary-items">
-
             {items.map((item) => (
               <div
                 key={item.cartItemId}
                 className="checkout-summary-item"
               >
-
-                <div>
-
+                <div className="checkout-summary-product">
                   <strong>
-                    {item.name} ×{" "}
-                    {item.quantity}
+                    {item.name} × {item.quantity}
                   </strong>
 
                   {item.customizations.length > 0 && (
                     <small>
                       {item.customizations
                         .map(
-                          (customization) =>
-                            customization.name,
+                          (customization) => customization.name,
                         )
                         .join(", ")}
                     </small>
@@ -1129,118 +1309,102 @@ export default function CheckoutPage() {
 
                   {item.specialInstructions && (
                     <small>
-                      Note:{" "}
-                      {item.specialInstructions}
+                      Note: {item.specialInstructions}
                     </small>
                   )}
-
                 </div>
 
-                <span>
+                <strong className="checkout-summary-price">
                   {formatCurrency(
                     item.unitPrice * item.quantity,
                   )}
-                </span>
-
+                </strong>
               </div>
             ))}
-
           </div>
 
-          {orderType === "dine-in" &&
-            selectedDineInTable && (
-              <div className="checkout-total-row">
+          <div className="checkout-summary-divider" />
 
-                <span>
-                  Selected Table
-                </span>
+          <div className="checkout-summary-details">
 
-                <strong>
-                  Table{" "}
-                  {selectedDineInTable.number}
-                </strong>
+            {orderType === "dine-in" &&
+              selectedDineInTable && (
+                <div className="checkout-summary-detail">
+                  <span>Selected table</span>
 
+                  <strong>
+                    Table {selectedDineInTable.number}
+                  </strong>
+                </div>
+              )}
+
+            {orderType === "waiting-lounge" && (
+              <div className="checkout-summary-detail">
+                <span>Waiting people</span>
+
+                <strong>{partySize}</strong>
               </div>
             )}
 
-          {orderType === "waiting-lounge" && (
-            <div className="checkout-total-row">
-
-              <span>
-                Waiting People
-              </span>
+            <div className="checkout-summary-detail">
+              <span>Order type</span>
 
               <strong>
-                {partySize}
+                {orderType === "dine-in" && "Dine In"}
+                {orderType === "waiting-lounge" && "Waiting Lounge"}
+                {orderType === "takeaway" && "Takeaway"}
               </strong>
-
             </div>
-          )}
 
-          <div className="checkout-total-row">
+            <div className="checkout-summary-detail">
+              <span>Payment</span>
 
-            <span>
-              Order Type
-            </span>
-
-            <strong>
-              {orderType === "dine-in" && "Dine In"}
-
-              {orderType === "waiting-lounge" &&
-                "Waiting Lounge"}
-
-              {orderType === "takeaway" && "Takeaway"}
-            </strong>
+              <strong>
+                {paymentMethod === "upi" && "UPI"}
+                {paymentMethod === "card" && "Card"}
+                {paymentMethod === "counter" && "Pay at Counter"}
+              </strong>
+            </div>
 
           </div>
 
-          <div className="checkout-total-row">
+          <div className="checkout-summary-divider" />
 
-            <span>
-              Subtotal
-            </span>
+          {/* PRICE BREAKDOWN */}
+
+          <div className="checkout-price-row">
+            <span>Subtotal</span>
 
             <strong>
               {formatCurrency(subtotal)}
             </strong>
-
           </div>
 
-          <div className="checkout-total-row">
-
-            <span>
-              Tax
-            </span>
+          <div className="checkout-price-row">
+            <span>Tax ({gstRate}%)</span>
 
             <strong>
               {formatCurrency(taxAmount)}
             </strong>
-
           </div>
 
-          <div
-            className={
-              "checkout-total-row " +
-              "checkout-grand-total"
-            }
-          >
-
-            <span>
-              Total
-            </span>
+          <div className="checkout-grand-total">
+            <span>Total payable</span>
 
             <strong>
               {formatCurrency(totalAmount)}
             </strong>
-
           </div>
+
+          <p className="checkout-tax-caption">
+            Includes applicable tax calculated for this order.
+          </p>
+
+          {/* SUBMIT BUTTON */}
 
           <button
             type="submit"
-            className={
-              "primary-button " +
-              "checkout-submit-button"
-            }
+            className="checkout-submit-button"
             disabled={
               isSubmitting ||
               (
@@ -1249,20 +1413,40 @@ export default function CheckoutPage() {
               )
             }
           >
-            {isSubmitting
-              ? "Placing Order..."
-              : (
-                <>
-                  Place Order •{" "}
-                  {formatCurrency(totalAmount)}
-                </>
-              )}
+            {isSubmitting ? (
+              "Placing Order..."
+            ) : pendingQueueOrder ? (
+              <>
+                Retry Queue Creation
+                <ArrowRight size={18} />
+              </>
+            ) : (
+              <>
+                Place Order
+                <ArrowRight size={18} />
+              </>
+            )}
           </button>
+
+          <div className="checkout-summary-footnote">
+            <CheckCircle2 size={15} />
+
+            <span>
+              Review your details before placing your order.
+            </span>
+          </div>
+
+          <Link
+            to="/cart"
+            className="checkout-edit-cart"
+          >
+            <ArrowLeft size={14} />
+            Return to cart
+          </Link>
 
         </aside>
 
       </form>
-
     </main>
   );
 }

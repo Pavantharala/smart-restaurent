@@ -23,6 +23,7 @@ import { ReservationProvider } from "./context/ReservationContext";
 import { OrderProvider } from "./context/OrderContext";
 import { QueueProvider } from "./context/QueueContext";
 import { LuckyDrawProvider } from "./context/LuckyDrawContext";
+import { CustomerProvider } from "./context/CustomerContext";
 
 // =========================================================
 // APPLICATION ENTRY
@@ -31,6 +32,7 @@ import { LuckyDrawProvider } from "./context/LuckyDrawContext";
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <AuthProvider>
+      <CustomerProvider>
       <SettingsProvider>
         <TableProvider>
           <MenuProvider>
@@ -50,6 +52,7 @@ createRoot(document.getElementById("root")!).render(
           </MenuProvider>
         </TableProvider>
       </SettingsProvider>
+      </CustomerProvider>
     </AuthProvider>
   </StrictMode>,
 );

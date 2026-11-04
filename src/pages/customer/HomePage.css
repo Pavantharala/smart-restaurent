@@ -1,0 +1,762 @@
+/* =========================================================
+   SMART CAFE - PREMIUM HOMEPAGE
+   PHASE 31.3
+========================================================= */
+
+.home-v2 {
+  --home-dark: #211a15;
+  --home-brown: #493426;
+  --home-gold: #c99b5e;
+  --home-cream: #f8f5ef;
+  --home-muted: #81766b;
+
+  width: 100%;
+  overflow: hidden;
+  background: var(--home-cream);
+  color: var(--home-dark);
+}
+
+/* =========================================================
+   HERO
+========================================================= */
+
+.home-v2-hero {
+  position: relative;
+  min-height: 590px;
+  padding: 75px 8%;
+  display: grid;
+  grid-template-columns: 1.1fr 0.9fr;
+  align-items: center;
+  gap: 35px;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      circle at 75% 45%,
+      rgba(177, 125, 72, 0.28),
+      transparent 35%
+    ),
+    linear-gradient(115deg, #211a15, #38271c 65%, #211a15);
+  color: #fff;
+}
+
+.home-v2-hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.12;
+  background-image: radial-gradient(#fff 0.6px, transparent 0.6px);
+  background-size: 24px 24px;
+}
+
+.home-v2-hero-content {
+  position: relative;
+  z-index: 2;
+  max-width: 680px;
+}
+
+.home-v2-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 25px;
+  color: #e4bd84;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.19em;
+}
+
+.home-v2-hero h1 {
+  margin: 0;
+  font-size: clamp(43px, 5.3vw, 72px);
+  font-weight: 800;
+  line-height: 1.04;
+  letter-spacing: -0.055em;
+}
+
+.home-v2-hero h1 span {
+  color: #d9b27c;
+}
+
+.home-v2-hero-description {
+  max-width: 520px;
+  margin: 24px 0 0;
+  color: #d2c5b8;
+  font-size: 15px;
+  line-height: 1.85;
+}
+
+.home-v2-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 13px;
+  margin-top: 30px;
+}
+
+.home-v2-primary-btn,
+.home-v2-outline-btn {
+  min-height: 49px;
+  padding: 13px 20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: none;
+  transition: 0.2s ease;
+}
+
+.home-v2-primary-btn {
+  background: #d9b27c;
+  color: #211a15;
+}
+
+.home-v2-primary-btn:hover {
+  background: #ebc995;
+  transform: translateY(-2px);
+}
+
+.home-v2-outline-btn {
+  border: 1px solid rgba(255, 255, 255, 0.32);
+  color: white;
+}
+
+.home-v2-outline-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.home-v2-hero-note {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 30px;
+  color: #c8b9aa;
+  font-size: 11px;
+}
+
+.home-v2-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #91bc7b;
+  box-shadow: 0 0 0 4px rgba(145, 188, 123, 0.13);
+}
+
+/* =========================================================
+   HERO VISUAL
+========================================================= */
+
+.home-v2-hero-visual {
+  position: relative;
+  min-height: 390px;
+  display: grid;
+  place-items: center;
+}
+
+.home-v2-visual-glow {
+  position: absolute;
+  width: 340px;
+  height: 340px;
+  border-radius: 50%;
+  background: rgba(205, 157, 96, 0.17);
+  filter: blur(35px);
+}
+
+.home-v2-coffee-art {
+  position: relative;
+  z-index: 1;
+  width: 290px;
+  height: 290px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  border: 1px solid rgba(232, 197, 151, 0.4);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, #78583b, #493426 65%, #30231b);
+  box-shadow:
+    0 25px 80px rgba(0, 0, 0, 0.3),
+    inset 0 0 35px rgba(255, 255, 255, 0.06);
+}
+
+.home-v2-coffee-circle {
+  width: 155px;
+  height: 155px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgba(231, 195, 146, 0.55);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f0d5ad;
+}
+
+.home-v2-coffee-art > span {
+  color: #e5c89f;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+}
+
+.home-v2-floating-card {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 17px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  border-radius: 13px;
+  background: rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(12px);
+  color: #e9c998;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.14);
+}
+
+.home-v2-floating-card strong,
+.home-v2-floating-card small {
+  display: block;
+}
+
+.home-v2-floating-card strong {
+  color: white;
+  font-size: 11px;
+}
+
+.home-v2-floating-card small {
+  margin-top: 4px;
+  color: #d1c1b0;
+  font-size: 9px;
+}
+
+.home-v2-floating-top {
+  top: 45px;
+  right: -5px;
+}
+
+.home-v2-floating-bottom {
+  bottom: 35px;
+  left: -5px;
+}
+
+/* =========================================================
+   CURRENT TABLE
+========================================================= */
+
+.home-v2-table-banner {
+  position: relative;
+  z-index: 3;
+  max-width: 1120px;
+  margin: -30px auto 0;
+  padding: 20px 25px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border: 1px solid #e7d9c7;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 15px 40px rgba(43, 32, 22, 0.09);
+}
+
+.home-v2-table-icon {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  background: #f4ebdf;
+  color: #93683b;
+}
+
+.home-v2-table-info {
+  flex: 1;
+}
+
+.home-v2-table-info span {
+  color: #a0794b;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.15em;
+}
+
+.home-v2-table-info h2 {
+  margin: 4px 0;
+  font-size: 19px;
+}
+
+.home-v2-table-info p {
+  margin: 0;
+  color: var(--home-muted);
+  font-size: 11px;
+}
+
+.home-v2-table-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 16px;
+  border-radius: 9px;
+  background: var(--home-dark);
+  color: white;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+/* =========================================================
+   COMMON SECTION
+========================================================= */
+
+.home-v2-section,
+.home-v2-featured-section {
+  max-width: 1220px;
+  margin: 0 auto;
+  padding: 78px 28px;
+}
+
+.home-v2-section-heading {
+  margin-bottom: 30px;
+}
+
+.home-v2-section-label {
+  display: block;
+  margin-bottom: 10px;
+  color: #a17645;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.17em;
+}
+
+.home-v2-section-heading h2,
+.home-v2-activities h2 {
+  margin: 0;
+  font-size: clamp(27px, 3.5vw, 38px);
+  line-height: 1.15;
+  letter-spacing: -0.04em;
+}
+
+.home-v2-section-heading p {
+  margin: 10px 0 0;
+  color: var(--home-muted);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+/* =========================================================
+   QUICK ACTION CARDS
+========================================================= */
+
+.home-v2-action-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 17px;
+}
+
+.home-v2-action-card {
+  position: relative;
+  min-height: 230px;
+  padding: 24px;
+  border: 1px solid #e8dfd4;
+  border-radius: 17px;
+  background: #fff;
+  color: inherit;
+  text-decoration: none;
+  transition: 0.22s ease;
+}
+
+.home-v2-action-card:hover {
+  transform: translateY(-5px);
+  border-color: #d1b18a;
+  box-shadow: 0 16px 35px rgba(52, 38, 24, 0.09);
+}
+
+.home-v2-action-icon {
+  width: 49px;
+  height: 49px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 20px;
+  border-radius: 13px;
+  background: #f4ecdf;
+  color: #8d6134;
+}
+
+.home-v2-action-label {
+  color: #a17a4e;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.13em;
+}
+
+.home-v2-action-card h3 {
+  margin: 8px 0;
+  font-size: 17px;
+}
+
+.home-v2-action-card p {
+  max-width: 230px;
+  margin: 0;
+  color: var(--home-muted);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.home-v2-card-arrow {
+  position: absolute;
+  right: 20px;
+  bottom: 20px;
+  color: #9b7348;
+}
+
+/* =========================================================
+   FEATURED FOOD
+========================================================= */
+
+.home-v2-featured-section {
+  max-width: none;
+  padding-left: max(28px, calc((100% - 1164px) / 2));
+  padding-right: max(28px, calc((100% - 1164px) / 2));
+  background: #f0eae1;
+}
+
+.home-v2-heading-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+}
+
+.home-v2-view-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 5px;
+  color: #77532f;
+  font-size: 12px;
+  font-weight: 800;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.home-v2-view-all:hover {
+  color: #ad7940;
+}
+
+.home-v2-food-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 19px;
+}
+
+.home-v2-food-card {
+  overflow: hidden;
+  border: 1px solid #e7ddd1;
+  border-radius: 16px;
+  background: white;
+  color: inherit;
+  text-decoration: none;
+  transition: 0.22s ease;
+}
+
+.home-v2-food-card:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 15px 35px rgba(48, 35, 22, 0.12);
+}
+
+.home-v2-food-image {
+  position: relative;
+  height: 205px;
+  overflow: hidden;
+  background: #e9dfd2;
+}
+
+.home-v2-food-image img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+  transition: transform 0.35s ease;
+}
+
+.home-v2-food-card:hover .home-v2-food-image img {
+  transform: scale(1.06);
+}
+
+.home-v2-food-placeholder {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: #a17c54;
+}
+
+.home-v2-available-tag {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  padding: 6px 9px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #55734c;
+  font-size: 9px;
+  font-weight: 800;
+}
+
+.home-v2-food-content {
+  padding: 17px;
+}
+
+.home-v2-food-category {
+  color: #a17645;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.home-v2-food-content h3 {
+  margin: 8px 0;
+  font-size: 17px;
+}
+
+.home-v2-food-content > p {
+  min-height: 38px;
+  margin: 0;
+  color: var(--home-muted);
+  font-size: 11px;
+  line-height: 1.6;
+}
+
+.home-v2-food-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 13px;
+  border-top: 1px solid #eee7df;
+}
+
+.home-v2-food-bottom strong {
+  font-size: 17px;
+}
+
+.home-v2-food-bottom > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #94683b;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.home-v2-empty-menu {
+  padding: 45px 20px;
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  border: 1px dashed #d4c3ad;
+  border-radius: 15px;
+  color: #8f704e;
+  text-align: center;
+}
+
+.home-v2-empty-menu h3 {
+  margin: 15px 0 5px;
+  color: var(--home-dark);
+}
+
+.home-v2-empty-menu p {
+  margin: 0;
+  color: var(--home-muted);
+  font-size: 12px;
+}
+
+/* =========================================================
+   CAFE ACTIVITIES
+========================================================= */
+
+.home-v2-activities {
+  max-width: 1220px;
+  margin: 0 auto;
+  padding: 85px 28px;
+  display: grid;
+  grid-template-columns: 1fr 0.85fr;
+  align-items: center;
+  gap: 70px;
+}
+
+.home-v2-activities > div:first-child > p {
+  max-width: 480px;
+  margin: 18px 0 0;
+  color: var(--home-muted);
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+.home-v2-activity-links {
+  display: grid;
+  gap: 10px;
+}
+
+.home-v2-activity-links a {
+  min-height: 59px;
+  padding: 13px 16px;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  border: 1px solid #e9dfd3;
+  border-radius: 11px;
+  background: white;
+  color: #654a31;
+  text-decoration: none;
+  transition: 0.2s ease;
+}
+
+.home-v2-activity-links a:hover {
+  border-color: #cba879;
+  transform: translateX(4px);
+}
+
+.home-v2-activity-links a span {
+  flex: 1;
+  color: var(--home-dark);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+/* =========================================================
+   TABLET
+========================================================= */
+
+@media (max-width: 1000px) {
+  .home-v2-hero {
+    padding: 65px 5%;
+    grid-template-columns: 1fr 0.8fr;
+  }
+
+  .home-v2-coffee-art {
+    width: 240px;
+    height: 240px;
+  }
+
+  .home-v2-coffee-circle {
+    width: 125px;
+    height: 125px;
+  }
+
+  .home-v2-action-grid,
+  .home-v2-food-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .home-v2-table-banner {
+    margin-left: 24px;
+    margin-right: 24px;
+  }
+
+  .home-v2-activities {
+    gap: 35px;
+  }
+}
+
+/* =========================================================
+   MOBILE
+========================================================= */
+
+@media (max-width: 650px) {
+  .home-v2-hero {
+    min-height: auto;
+    padding: 65px 23px 45px;
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .home-v2-hero h1 {
+    font-size: clamp(42px, 12vw, 56px);
+  }
+
+  .home-v2-hero-description {
+    font-size: 13px;
+  }
+
+  .home-v2-hero-actions {
+    flex-direction: column;
+  }
+
+  .home-v2-primary-btn,
+  .home-v2-outline-btn {
+    width: 100%;
+  }
+
+  .home-v2-hero-visual {
+    min-height: 300px;
+  }
+
+  .home-v2-coffee-art {
+    width: 220px;
+    height: 220px;
+  }
+
+  .home-v2-floating-top {
+    top: 15px;
+    right: -5px;
+  }
+
+  .home-v2-floating-bottom {
+    bottom: 10px;
+    left: -5px;
+  }
+
+  .home-v2-floating-card {
+    padding: 10px 12px;
+  }
+
+  .home-v2-table-banner {
+    margin: -15px 14px 0;
+    padding: 17px;
+    flex-wrap: wrap;
+  }
+
+  .home-v2-table-info {
+    min-width: 150px;
+  }
+
+  .home-v2-table-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .home-v2-section,
+  .home-v2-featured-section {
+    padding: 58px 17px;
+  }
+
+  .home-v2-heading-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .home-v2-action-grid,
+  .home-v2-food-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .home-v2-action-card {
+    min-height: 195px;
+  }
+
+  .home-v2-food-image {
+    height: 230px;
+  }
+
+  .home-v2-activities {
+    padding: 60px 18px;
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+}

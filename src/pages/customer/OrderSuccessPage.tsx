@@ -2,18 +2,16 @@
 //
 // SMART CAFE - ORDER SUCCESS PAGE
 //
-// Displays the order confirmation after checkout.
+// Displays order confirmation after checkout.
 //
 // Shows:
-// - Order ID
-// - Customer
+// - Order ID and customer details
 // - Table number for dine-in
-// - Order type
-// - Payment
-// - Total
-// - Status
+// - Order type, payment, total and status
+// - Gaming access for eligible orders
 //
-// Gaming is intentionally NOT started here yet.
+// Gaming sessions are managed by GamingContext / OrderContext.
+// This page only provides navigation to the existing gaming system.
 //
 
 import {
@@ -29,7 +27,7 @@ import { formatCurrency } from "../../utils/formatCurrency";
 import OrderStatusTracker from "../../components/orders/OrderStatusTracker";
 
 export default function OrderSuccessPage() {
-  // ORDER ID
+  // ORDER ID FROM URL
   const { orderId } = useParams<{
     orderId: string;
   }>();
@@ -86,6 +84,22 @@ export default function OrderSuccessPage() {
   const table = order.tableId
     ? getTableById(order.tableId)
     : undefined;
+
+  // GAMING ELIGIBILITY
+  // Takeaway orders are not eligible for cafe gaming.
+  const canAccessGames =
+    (order.type === "dine-in" ||
+      order.type === "waiting-lounge") &&
+    order.status === "confirmed" &&
+    order.paymentStatus === "paid";
+
+  // GAMING PAGE URL
+  // Pass the order ID and existing session ID when available.
+  const gamingUrl =
+    `/games?order=${encodeURIComponent(order.id)}` +
+    (order.gamingSessionId
+      ? `&session=${encodeURIComponent(order.gamingSessionId)}`
+      : "");
 
   return (
     <main className="page-container order-success-page">
@@ -162,6 +176,33 @@ export default function OrderSuccessPage() {
             <strong>{order.status}</strong>
           </div>
         </div>
+
+        {/* GAMING ACCESS */}
+        {canAccessGames && (
+          <div className="order-success-gaming">
+
+            <div className="order-success-gaming-icon">
+              🎮
+            </div>
+
+            <div className="order-success-gaming-content">
+              <h2>Ready for some fun?</h2>
+
+              <p>
+                Explore our cafe games and enjoy
+                the gaming experience while you visit us.
+              </p>
+            </div>
+
+            <Link
+              to={gamingUrl}
+              className="primary-button order-success-gaming-button"
+            >
+              Explore Games →
+            </Link>
+
+          </div>
+        )}
 
         {/* ACTIONS */}
         <div className="order-success-actions">

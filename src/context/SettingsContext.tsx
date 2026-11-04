@@ -1,7 +1,7 @@
 
-// =========================================================
-// SMART CAFE - SETTINGS CONTEXT
-// =========================================================
+ // =========================================================
+ // SMART CAFE - SETTINGS CONTEXT
+ // =========================================================
 
 import {
   createContext,
@@ -30,6 +30,9 @@ const DEFAULT_SETTINGS: CafeSettings = {
   restaurantOpeningTime: "09:00",
   restaurantClosingTime: "22:00",
   reservationsEnabled: true,
+
+  // GST configuration (percentage)
+  gstRate: 5,
 
   gamingDurationMinutes: 60,
   gamingClosingCountdownMinutes: 5,
@@ -184,6 +187,14 @@ function normalizeSettings(
       typeof merged.reservationsEnabled === "boolean"
         ? merged.reservationsEnabled
         : DEFAULT_SETTINGS.reservationsEnabled,
+
+    // GST configuration
+    gstRate: safeNumber(
+      merged.gstRate,
+      DEFAULT_SETTINGS.gstRate,
+      0,
+      100,
+    ),
 
     gamingDurationMinutes: safeNumber(
       merged.gamingDurationMinutes,

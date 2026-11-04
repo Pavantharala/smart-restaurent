@@ -1,4 +1,5 @@
 
+
 import {
   createContext,
   useContext,
@@ -36,6 +37,7 @@ const RESERVATION_STORAGE_KEY = "smart-cafe-table-reservations";
 export interface CreateReservationInput {
   tableId: string;
   customerName: string;
+  customerId?: string;
   customerPhone: string;
   partySize: number;
   slot: TableReservationSlot;
@@ -55,7 +57,7 @@ interface ReservationContextValue {
     input: CreateReservationInput,
   ) => TableReservation | null;
 
-  cancelReservation: (reservationId: string) => void;
+  cancelReservation: (reservationId: string) => boolean;
   confirmReservation: (reservationId: string) => boolean;
   checkInReservation: (reservationId: string) => boolean;
 
@@ -546,8 +548,8 @@ export function ReservationProvider({
   // TABLE VALIDATION
   // =======================================================
 
-  // This check is intentionally used for physical check-in.
-  // It must NOT be used to decide future reservation availability.
+  // Used for physical check-in only.
+  // It must NOT decide future reservation availability.
 
   const isTablePhysicallyAvailable = (
     table: CafeTable | undefined,
@@ -567,7 +569,6 @@ export function ReservationProvider({
   };
 
   // Future reservations only require the table to be enabled.
-  // Its current physical status may change before the booking date.
 
   const isTableEnabledForReservation = (
     table: CafeTable | undefined,
@@ -653,7 +654,7 @@ export function ReservationProvider({
     );
 
     // Current physical occupancy or cleaning does not block
-    // a future reservation. Only disabled or missing tables do.
+    // a future reservation.
 
     if (!isTableEnabledForReservation(table)) {
       return false;
@@ -695,9 +696,6 @@ export function ReservationProvider({
     const table = tables.find(
       (item) => item.id === input.tableId,
     );
-
-    // Explicitly check that the table exists before using it.
-    // Current physical occupancy does not block future bookings.
 
     if (!table || !isTableEnabledForReservation(table)) {
       console.warn(
@@ -755,9 +753,6 @@ export function ReservationProvider({
     ) {
       return null;
     }
-
-    // Final availability check includes enabled state,
-    // date, time, meal period, and overlapping reservations.
 
     if (
       !isTableAvailableForReservationInternal(
@@ -827,6 +822,14 @@ export function ReservationProvider({
     const reservation: TableReservation = {
       id: `RES-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       tableId: input.tableId,
+
+      // Connect this reservation to the saved customer profile.
+      customerId:
+        typeof input.customerId === "string" &&
+        input.customerId.trim()
+          ? input.customerId.trim()
+          : undefined,
+
       customerName,
       customerPhone:
         typeof input.customerPhone === "string"
@@ -1093,13 +1096,13 @@ export function ReservationProvider({
 
   const cancelReservation = (
     reservationId: string,
-  ) => {
+  ): boolean => {
     const reservation = reservationsRef.current.find(
       (item) => item.id === reservationId,
     );
 
     if (!reservation) {
-      return;
+      return false;
     }
 
     if (
@@ -1108,7 +1111,7 @@ export function ReservationProvider({
         "cancelled",
       )
     ) {
-      return;
+      return false;
     }
 
     recordReservationEvent(
@@ -1117,6 +1120,8 @@ export function ReservationProvider({
       "Reservation Cancelled",
       `Reservation ${reservation.id} for table ${reservation.tableId} was cancelled.`,
     );
+
+    return true;
   };
 
   // =======================================================
@@ -1190,7 +1195,7 @@ export function ReservationProvider({
       (item) => item.id === reservation.tableId,
     );
 
-    // Physical availability is still required at check-in.
+    // Physical availability is required at check-in.
 
     if (!isTablePhysicallyAvailable(table)) {
       console.warn(
@@ -1493,8 +1498,9 @@ export function ReservationProvider({
     }
 
     return tables.filter((table) => {
-      // Disabled tables are excluded, but current physical
-      // occupancy/cleaning does not block a future reservation.
+      // Disabled tables are excluded.
+      // Current physical occupancy/cleaning does not block
+      // a future reservation.
 
       if (!isTableEnabledForReservation(table)) {
         return false;

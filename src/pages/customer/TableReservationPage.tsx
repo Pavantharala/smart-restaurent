@@ -1,11 +1,13 @@
 // =========================================================
 // SMART CAFE - CUSTOMER TABLE RESERVATION
 // Meal hours and slot intervals come from Admin Settings.
+// Customer details are prefilled from CustomerContext.
 // =========================================================
 
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
+import { useCustomer } from "../../context/CustomerContext";
 import { useReservation } from "../../context/ReservationContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useTable } from "../../context/TableContext";
@@ -103,6 +105,8 @@ function generateStartTimes(
 export default function TableReservationPage() {
   const navigate = useNavigate();
 
+  const { profile } = useCustomer();
+
   const {
     createReservation,
     getAvailableTablesForReservation,
@@ -165,8 +169,10 @@ export default function TableReservationPage() {
   const [partySize, setPartySize] = useState(2);
   const [selectedTableId, setSelectedTableId] = useState("");
 
-  const [customerName, setCustomerName] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
+  // Prefill customer details from the saved local customer profile.
+  // The customer can still edit these fields before booking.
+  const [customerName, setCustomerName] = useState(profile?.name ?? "");
+  const [customerPhone, setCustomerPhone] = useState(profile?.phone ?? "");
 
   const reservationAmount = Math.max(
     0,
@@ -483,6 +489,11 @@ export default function TableReservationPage() {
     try {
       const reservation = createReservation({
         tableId: selectedTableId,
+
+        // Save the profile ID so this reservation can be
+        // associated with the same customer later.
+        customerId: profile?.id,
+
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
         partySize,
@@ -897,7 +908,11 @@ export default function TableReservationPage() {
             </div>
           </div>
 
-          <p className="reservation-privacy-note">Your phone number is optional.</p>
+          <p className="reservation-privacy-note">
+            {profile
+              ? "Your saved profile details are filled in automatically. You can edit them for this reservation."
+              : "Your phone number is optional. Save a customer profile to prefill these details on future visits."}
+          </p>
         </section>
 
         <section className="reservation-card">

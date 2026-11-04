@@ -268,7 +268,7 @@
     flex-wrap: wrap;
   }
 
-  .customer-nav,
+
   .staff-nav {
     width: 100%;
     overflow-x: auto;
@@ -3004,5 +3004,55 @@
   .staff-nav-link {
     padding: 8px 10px;
     font-size: 13px;
+  }
+}
+
+
+/* =========================================
+   ORDER SUCCESS - GAMING ACCESS
+========================================= */
+
+.order-success-gaming {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  margin: 28px 0;
+  padding: 26px 20px;
+  text-align: center;
+  background: linear-gradient(135deg, #171b2e, #292044);
+  border: 1px solid rgba(180, 150, 255, 0.3);
+  border-radius: 18px;
+  color: #ffffff;
+}
+
+.order-success-gaming-icon {
+  font-size: 42px;
+}
+
+.order-success-gaming-content h2 {
+  margin: 0 0 8px;
+  color: #ffffff;
+}
+
+.order-success-gaming-content p {
+  margin: 0;
+  color: #d4d0e3;
+  line-height: 1.6;
+}
+
+.order-success-gaming-button {
+  margin-top: 8px;
+  text-decoration: none;
+}
+
+@media (max-width: 600px) {
+  .order-success-gaming {
+    padding: 22px 16px;
+  }
+
+  .order-success-gaming-button {
+    width: 100%;
+    text-align: center;
   }
 }

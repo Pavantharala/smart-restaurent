@@ -11,6 +11,7 @@ import type { CafeSettings } from "../../types/Settings";
 import "./AdminSettingsPage.css";
 
 type NumericSettingKey =
+  | "gstRate"
   | "gamingDurationMinutes"
   | "gamingClosingCountdownMinutes"
   | "cleaningDurationMinutes"
@@ -42,7 +43,8 @@ export default function AdminSettingsPage() {
   const [hasChanges, setHasChanges] = useState(false);
   const [validationError, setValidationError] = useState("");
 
-  // Update only the local draft. Settings are persisted on Save.
+  // Update only the local draft.
+  // Settings are persisted when the admin clicks Save Changes.
   function updateDraft(updates: Partial<CafeSettings>) {
     setDraftSettings((current) => ({ ...current, ...updates }));
     setHasChanges(true);
@@ -56,25 +58,47 @@ export default function AdminSettingsPage() {
       : String(draftSettings[key]);
   }
 
-  function handleNumberChange(key: NumericSettingKey, value: string) {
-    if (value !== "" && !/^\d*\.?\d*$/.test(value)) return;
+  function handleNumberChange(
+    key: NumericSettingKey,
+    value: string,
+  ) {
+    // Allow decimal values but prevent invalid characters.
+    if (value !== "" && !/^\d*\.?\d*$/.test(value)) {
+      return;
+    }
 
-    setNumberInputs((current) => ({ ...current, [key]: value }));
+    setNumberInputs((current) => ({
+      ...current,
+      [key]: value,
+    }));
+
     setHasChanges(true);
     setSaved(false);
     setValidationError("");
   }
 
   function timeToMinutes(value: string): number | null {
-    if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) return null;
+    if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) {
+      return null;
+    }
 
     const [hours, minutes] = value.split(":").map(Number);
+
     return hours * 60 + minutes;
   }
 
   function validateSettings(values: CafeSettings): string {
     if (!values.restaurantName.trim()) {
       return "Restaurant name is required.";
+    }
+
+    // GST validation
+    if (
+      !Number.isFinite(values.gstRate) ||
+      values.gstRate < 0 ||
+      values.gstRate > 100
+    ) {
+      return "GST rate must be between 0% and 100%.";
     }
 
     const opening = timeToMinutes(values.restaurantOpeningTime);
@@ -198,7 +222,10 @@ export default function AdminSettingsPage() {
       return "Reservation amounts cannot be negative.";
     }
 
-    if (values.reservationPartialPaymentAmount > values.reservationAmount) {
+    if (
+      values.reservationPartialPaymentAmount >
+      values.reservationAmount
+    ) {
       return "Partial payment cannot exceed the reservation amount.";
     }
 
@@ -206,9 +233,12 @@ export default function AdminSettingsPage() {
   }
 
   function handleSave() {
-    const cleanedSettings: CafeSettings = { ...draftSettings };
+    const cleanedSettings: CafeSettings = {
+      ...draftSettings,
+    };
 
     const numericKeys: NumericSettingKey[] = [
+      "gstRate",
       "gamingDurationMinutes",
       "gamingClosingCountdownMinutes",
       "cleaningDurationMinutes",
@@ -261,13 +291,17 @@ export default function AdminSettingsPage() {
   }
 
   function handleReset() {
-    if (!window.confirm("Reset all Smart Cafe settings to their default values?")) {
+    if (
+      !window.confirm(
+        "Reset all Smart Cafe settings to their default values?",
+      )
+    ) {
       return;
     }
 
     resetSettings();
 
-    // Read the restored defaults from the context on the next page load.
+    // Reload to display all restored default settings.
     window.location.reload();
   }
 
@@ -278,21 +312,24 @@ export default function AdminSettingsPage() {
     max?: number,
     help?: string,
   ) {
+    const isDecimal =
+      key === "gstRate" ||
+      key === "reservationAmount" ||
+      key === "reservationPartialPaymentAmount";
+
     return (
       <label className="admin-settings-field" key={key}>
         <span>{label}</span>
+
         <input
           type="number"
           min={min}
           max={max}
-          step={
-            key === "reservationAmount" ||
-            key === "reservationPartialPaymentAmount"
-              ? "0.01"
-              : "1"
-          }
+          step={isDecimal ? "0.01" : "1"}
           value={getNumberInputValue(key)}
-          onChange={(event) => handleNumberChange(key, event.target.value)}
+          onChange={(event) =>
+            handleNumberChange(key, event.target.value)
+          }
           onBlur={() => {
             const raw = numberInputs[key];
 
@@ -301,7 +338,9 @@ export default function AdminSettingsPage() {
               raw !== "" &&
               Number.isFinite(Number(raw))
             ) {
-              updateDraft({ [key]: Number(raw) });
+              updateDraft({
+                [key]: Number(raw),
+              });
 
               setNumberInputs((current) => {
                 const next = { ...current };
@@ -311,21 +350,32 @@ export default function AdminSettingsPage() {
             }
           }}
         />
+
         {help && <small>{help}</small>}
       </label>
     );
   }
 
-  function timeField(key: MealTimeKey, label: string, help: string) {
+  function timeField(
+    key: MealTimeKey,
+    label: string,
+    help: string,
+  ) {
     return (
       <label className="admin-settings-field" key={key}>
         <span>{label}</span>
+
         <input
           type="time"
           value={draftSettings[key]}
-          onChange={(event) => updateDraft({ [key]: event.target.value })}
+          onChange={(event) =>
+            updateDraft({
+              [key]: event.target.value,
+            })
+          }
           required
         />
+
         <small>{help}</small>
       </label>
     );
@@ -344,10 +394,13 @@ export default function AdminSettingsPage() {
           <strong>{title}</strong>
           <p>{description}</p>
         </div>
+
         <input
           type="checkbox"
           checked={checked}
-          onChange={(event) => onChange(event.target.checked)}
+          onChange={(event) =>
+            onChange(event.target.checked)
+          }
           aria-label={ariaLabel}
         />
       </div>
@@ -358,14 +411,23 @@ export default function AdminSettingsPage() {
     <main className="admin-settings-page">
       <header className="admin-settings-page-header">
         <div>
-          <span className="admin-settings-eyebrow">CONTROL PANEL</span>
+          <span className="admin-settings-eyebrow">
+            CONTROL PANEL
+          </span>
+
           <h1>Admin Settings</h1>
-          <p>Configure restaurant operations, reservations and gaming.</p>
+
+          <p>
+            Configure restaurant operations, reservations and gaming.
+          </p>
         </div>
 
         <div className="admin-settings-header-actions">
           {saved && (
-            <span className="admin-settings-success" role="status">
+            <span
+              className="admin-settings-success"
+              role="status"
+            >
               ✓ Settings saved
             </span>
           )}
@@ -394,6 +456,7 @@ export default function AdminSettingsPage() {
         </div>
       )}
 
+      {/* RESTAURANT INFORMATION */}
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Restaurant Information</h2>
@@ -403,53 +466,68 @@ export default function AdminSettingsPage() {
         <div className="admin-settings-grid">
           <label className="admin-settings-field">
             <span>Restaurant Name</span>
+
             <input
               value={draftSettings.restaurantName}
-              onChange={(e) =>
-                updateDraft({ restaurantName: e.target.value })
+              onChange={(event) =>
+                updateDraft({
+                  restaurantName: event.target.value,
+                })
               }
             />
           </label>
 
           <label className="admin-settings-field">
             <span>Phone Number</span>
+
             <input
               value={draftSettings.restaurantPhone}
-              onChange={(e) =>
-                updateDraft({ restaurantPhone: e.target.value })
+              onChange={(event) =>
+                updateDraft({
+                  restaurantPhone: event.target.value,
+                })
               }
             />
           </label>
 
           <label className="admin-settings-field admin-settings-full">
             <span>Address</span>
+
             <textarea
               rows={3}
               value={draftSettings.restaurantAddress}
-              onChange={(e) =>
-                updateDraft({ restaurantAddress: e.target.value })
+              onChange={(event) =>
+                updateDraft({
+                  restaurantAddress: event.target.value,
+                })
               }
             />
           </label>
 
           <label className="admin-settings-field">
             <span>Restaurant Opening Time</span>
+
             <input
               type="time"
               value={draftSettings.restaurantOpeningTime}
-              onChange={(e) =>
-                updateDraft({ restaurantOpeningTime: e.target.value })
+              onChange={(event) =>
+                updateDraft({
+                  restaurantOpeningTime: event.target.value,
+                })
               }
             />
           </label>
 
           <label className="admin-settings-field">
             <span>Restaurant Closing Time</span>
+
             <input
               type="time"
               value={draftSettings.restaurantClosingTime}
-              onChange={(e) =>
-                updateDraft({ restaurantClosingTime: e.target.value })
+              onChange={(event) =>
+                updateDraft({
+                  restaurantClosingTime: event.target.value,
+                })
               }
             />
           </label>
@@ -461,24 +539,72 @@ export default function AdminSettingsPage() {
             ? "The restaurant is marked open."
             : "The restaurant is marked closed.",
           draftSettings.restaurantOpen,
-          (checked) => updateDraft({ restaurantOpen: checked }),
+          (checked) =>
+            updateDraft({ restaurantOpen: checked }),
           "Restaurant open",
         )}
       </section>
 
+      {/* GST CONFIGURATION */}
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
-          <h2>Reservation Meal Timings</h2>
+          <h2>GST & Billing</h2>
+
           <p>
-            These times are editable. Change them here, then select Save Changes.
+            Configure the GST percentage applied to new customer orders.
           </p>
         </div>
 
         <div className="admin-settings-grid">
-          {timeField("lunchStartTime", "Lunch Start Time", "Initial default: 12:00 PM")}
-          {timeField("lunchEndTime", "Lunch End Time", "Initial default: 6:00 PM")}
-          {timeField("dinnerStartTime", "Dinner Start Time", "Initial default: 6:00 PM")}
-          {timeField("dinnerEndTime", "Dinner End Time", "Initial default: 10:00 PM")}
+          {numberField(
+            "gstRate",
+            "GST Rate (%)",
+            0,
+            100,
+            "Default: 5%. Enter a value between 0 and 100. Decimals are supported.",
+          )}
+        </div>
+
+        <div className="admin-settings-notice">
+          Current configured GST: {draftSettings.gstRate}%
+        </div>
+      </section>
+
+      {/* RESERVATION MEAL TIMINGS */}
+      <section className="admin-settings-card">
+        <div className="admin-settings-card-header">
+          <h2>Reservation Meal Timings</h2>
+
+          <p>
+            These times are editable. Change them here, then select
+            Save Changes.
+          </p>
+        </div>
+
+        <div className="admin-settings-grid">
+          {timeField(
+            "lunchStartTime",
+            "Lunch Start Time",
+            "Initial default: 12:00 PM",
+          )}
+
+          {timeField(
+            "lunchEndTime",
+            "Lunch End Time",
+            "Initial default: 6:00 PM",
+          )}
+
+          {timeField(
+            "dinnerStartTime",
+            "Dinner Start Time",
+            "Initial default: 6:00 PM",
+          )}
+
+          {timeField(
+            "dinnerEndTime",
+            "Dinner End Time",
+            "Initial default: 10:00 PM",
+          )}
 
           {numberField(
             "reservationSlotIntervalMinutes",
@@ -490,6 +616,7 @@ export default function AdminSettingsPage() {
         </div>
       </section>
 
+      {/* GAMING */}
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Gaming</h2>
@@ -515,9 +642,11 @@ export default function AdminSettingsPage() {
         </div>
       </section>
 
+      {/* TABLE CLEANING */}
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Table Cleaning</h2>
+
           <p>
             Configure how long tables remain in cleaning before
             becoming available automatically.
@@ -535,6 +664,7 @@ export default function AdminSettingsPage() {
         </div>
       </section>
 
+      {/* WAITING LOUNGE AND QUEUE */}
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Waiting Lounge & Queue</h2>
@@ -563,15 +693,21 @@ export default function AdminSettingsPage() {
           "Enable queue notifications.",
           draftSettings.queueNotificationsEnabled,
           (checked) =>
-            updateDraft({ queueNotificationsEnabled: checked }),
+            updateDraft({
+              queueNotificationsEnabled: checked,
+            }),
           "Enable queue notifications",
         )}
       </section>
 
+      {/* RESERVATIONS */}
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Reservations</h2>
-          <p>Booking rules, duration and payment settings.</p>
+
+          <p>
+            Booking rules, duration and payment settings.
+          </p>
         </div>
 
         {toggleField(
@@ -580,7 +716,10 @@ export default function AdminSettingsPage() {
             ? "Customers can create new reservations."
             : "New reservations are disabled.",
           draftSettings.reservationsEnabled,
-          (checked) => updateDraft({ reservationsEnabled: checked }),
+          (checked) =>
+            updateDraft({
+              reservationsEnabled: checked,
+            }),
           "Accept new reservations",
         )}
 
@@ -627,7 +766,9 @@ export default function AdminSettingsPage() {
           "Require payment according to the configured reservation workflow.",
           draftSettings.reservationPaymentRequired,
           (checked) =>
-            updateDraft({ reservationPaymentRequired: checked }),
+            updateDraft({
+              reservationPaymentRequired: checked,
+            }),
           "Require reservation payment",
         )}
 
@@ -636,26 +777,34 @@ export default function AdminSettingsPage() {
           "Enable reservation notifications.",
           draftSettings.reservationNotificationsEnabled,
           (checked) =>
-            updateDraft({ reservationNotificationsEnabled: checked }),
+            updateDraft({
+              reservationNotificationsEnabled: checked,
+            }),
           "Enable reservation notifications",
         )}
       </section>
 
+      {/* LUCKY DRAW */}
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Lucky Draw</h2>
-          <p>Control whether Lucky Draw is available to customers.</p>
+
+          <p>
+            Control whether Lucky Draw is available to customers.
+          </p>
         </div>
 
         {toggleField(
           "Enable Lucky Draw",
           "Enable or disable Lucky Draw.",
           draftSettings.luckyDrawEnabled,
-          (checked) => updateDraft({ luckyDrawEnabled: checked }),
+          (checked) =>
+            updateDraft({ luckyDrawEnabled: checked }),
           "Enable Lucky Draw",
         )}
       </section>
 
+      {/* SAVE SETTINGS */}
       <footer className="admin-settings-footer">
         <div>
           <h2>Save Settings</h2>
@@ -672,10 +821,14 @@ export default function AdminSettingsPage() {
         </button>
       </footer>
 
+      {/* RESET SETTINGS */}
       <section className="admin-settings-card admin-settings-reset-card">
         <div>
           <h2>Reset Settings</h2>
-          <p>Restore all settings to their original default values.</p>
+
+          <p>
+            Restore all settings to their original default values.
+          </p>
         </div>
 
         <button

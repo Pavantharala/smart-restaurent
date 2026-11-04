@@ -33,7 +33,7 @@ export default function MyReservationsPage() {
   });
 
   // =======================================================
-  // CANCEL
+  // CANCEL RESERVATION
   // =======================================================
 
   const handleCancel = (reservationId: string) => {
@@ -49,7 +49,7 @@ export default function MyReservationsPage() {
   };
 
   // =======================================================
-  // STATUS
+  // RESERVATION STATUS LABELS
   // =======================================================
 
   const getStatusLabel = (status: string) => {
@@ -59,6 +59,12 @@ export default function MyReservationsPage() {
 
       case "confirmed":
         return "Confirmed";
+
+      case "waiting":
+        return "Waiting";
+
+      case "checked-in":
+        return "Checked In";
 
       case "cancelled":
         return "Cancelled";
@@ -81,12 +87,8 @@ export default function MyReservationsPage() {
   if (sortedReservations.length === 0) {
     return (
       <div className="page-container">
-
         <div className="card empty-state">
-
-          <h1>
-            My Reservations
-          </h1>
+          <h1>My Reservations</h1>
 
           <p>
             You do not have any table reservations yet.
@@ -98,9 +100,7 @@ export default function MyReservationsPage() {
           >
             Reserve a Table
           </Link>
-
         </div>
-
       </div>
     );
   }
@@ -111,13 +111,9 @@ export default function MyReservationsPage() {
 
   return (
     <div className="page-container">
-
       <div className="page-header">
-
         <div>
-          <h1>
-            My Reservations
-          </h1>
+          <h1>My Reservations</h1>
 
           <p>
             View and manage your table reservations.
@@ -130,21 +126,15 @@ export default function MyReservationsPage() {
         >
           Reserve Another Table
         </Link>
-
       </div>
-
 
       {/* ===================================================
           RESERVATION LIST
       =================================================== */}
 
       <div className="reservation-list">
-
         {sortedReservations.map((reservation) => {
-
-          const table = getTableById(
-            reservation.tableId,
-          );
+          const table = getTableById(reservation.tableId);
 
           const amountDue =
             reservation.payment?.amountDue ?? 0;
@@ -162,13 +152,9 @@ export default function MyReservationsPage() {
               key={reservation.id}
               className="card reservation-card"
             >
-
-              {/* =========================================
-                  HEADER
-              ========================================= */}
+              {/* RESERVATION HEADER */}
 
               <div className="reservation-card-header">
-
                 <div>
                   <h2>
                     {table
@@ -184,16 +170,11 @@ export default function MyReservationsPage() {
                 <span className="reservation-status">
                   {getStatusLabel(reservation.status)}
                 </span>
-
               </div>
 
-
-              {/* =========================================
-                  DETAILS
-              ========================================= */}
+              {/* RESERVATION DETAILS */}
 
               <div className="details-grid">
-
                 <div className="detail-item">
                   <span>Date</span>
 
@@ -224,13 +205,11 @@ export default function MyReservationsPage() {
                   <span>Payment</span>
 
                   <strong>
-                    {reservation.payment?.status ===
-                    "fully-paid"
+                    {reservation.payment?.status === "fully-paid"
                       ? "Fully Paid"
-                      : reservation.payment?.status ===
-                        "partially-paid"
-                      ? "Partially Paid"
-                      : "Not Paid"}
+                      : reservation.payment?.status === "partially-paid"
+                        ? "Partially Paid"
+                        : "Not Paid"}
                   </strong>
                 </div>
 
@@ -249,16 +228,11 @@ export default function MyReservationsPage() {
                     ₹{remainingAmount.toFixed(2)}
                   </strong>
                 </div>
-
               </div>
 
-
-              {/* =========================================
-                  ACTIONS
-              ========================================= */}
+              {/* RESERVATION ACTIONS */}
 
               <div className="reservation-card-actions">
-
                 <Link
                   to={`/reservation-success/${reservation.id}`}
                   className="button secondary-button"
@@ -267,7 +241,8 @@ export default function MyReservationsPage() {
                 </Link>
 
                 {(reservation.status === "pending" ||
-                  reservation.status === "confirmed") && (
+                  reservation.status === "confirmed" ||
+                  reservation.status === "waiting") && (
                   <button
                     type="button"
                     className="button danger-button"
@@ -278,15 +253,11 @@ export default function MyReservationsPage() {
                     Cancel
                   </button>
                 )}
-
               </div>
-
             </div>
           );
         })}
-
       </div>
-
     </div>
   );
 }

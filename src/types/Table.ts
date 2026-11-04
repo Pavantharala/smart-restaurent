@@ -75,6 +75,11 @@ export interface ReservationPayment {
 export interface TableReservation {
   id: string;
   tableId: string;
+
+  // Optional customer profile association.
+  // Existing guest reservations remain compatible.
+  customerId?: string;
+
   customerName: string;
   customerPhone: string;
   partySize: number;

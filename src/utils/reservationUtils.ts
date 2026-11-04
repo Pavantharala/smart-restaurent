@@ -1,4 +1,3 @@
-
 import type {
   ReservationPayment,
   ReservationPaymentMethod,
@@ -147,30 +146,43 @@ export function normalizeReservations(
 
       return {
         ...(reservation as unknown as TableReservation),
+
         id:
           typeof reservation.id === "string"
             ? reservation.id
             : `RES-LEGACY-${Math.random().toString(36).slice(2)}`,
+
         tableId:
           typeof reservation.tableId === "string"
             ? reservation.tableId
             : "",
+
+        customerId:
+          typeof reservation.customerId === "string" &&
+          reservation.customerId.trim()
+            ? reservation.customerId.trim()
+            : undefined,
+
         customerName:
           typeof reservation.customerName === "string"
             ? reservation.customerName
             : "",
+
         customerPhone:
           typeof reservation.customerPhone === "string"
             ? reservation.customerPhone
             : "",
+
         partySize,
         slot,
         status,
+
         payment: normalizePayment(
           reservation.payment as
             | Partial<ReservationPayment>
             | undefined,
         ),
+
         createdAt:
           typeof reservation.createdAt === "string"
             ? reservation.createdAt

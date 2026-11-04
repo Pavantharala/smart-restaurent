@@ -488,7 +488,7 @@ export default function WaitingLoungePage() {
             </p>
 
             <Link
-              to="/games"
+              to={`/games?order=${encodeURIComponent(queueEntry.orderId ?? "")}`}
               className="waiting-lounge-secondary-button"
             >
               <Gamepad2 size={18} />

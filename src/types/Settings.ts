@@ -1,3 +1,4 @@
+
 // =========================================================
 // SMART CAFE - SETTINGS TYPES
 // =========================================================
@@ -14,11 +15,16 @@ export interface CafeSettings {
   restaurantClosingTime: string;
   reservationsEnabled: boolean;
 
+  // GST configuration (percentage)
+  gstRate: number;
+
   // Gaming
   gamingDurationMinutes: number;
   gamingClosingCountdownMinutes: number;
 
+  // Table cleaning
   cleaningDurationMinutes: number;
+
   // Waiting Lounge / Queue
   queueWaitTimePerPositionMinutes: number;
   queueProjectedUsageMinutes: number;

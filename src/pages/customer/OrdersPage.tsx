@@ -2,12 +2,12 @@
 //
 // SMART CAFE - CUSTOMER ORDERS
 //
-// Phase 17.8
+// Phase 31.5.2 - Customer Orders Redesign
 //
-// Displays current and previous customer orders.
-//
+// IMPORTANT:
 // OrderContext remains the single source of truth.
-// TableContext provides live table information.
+// This page only displays existing order information.
+// It does not create or update orders.
 //
 
 import { Link } from "react-router-dom";
@@ -49,11 +49,7 @@ function getStatusLabel(status: string) {
       return "Cancelled";
 
     default:
-      return status
-        .replace(/-/g, " ")
-        .replace(/\b\w/g, (letter) =>
-          letter.toUpperCase(),
-        );
+      return status.replace(/-/g, " ");
   }
 }
 
@@ -82,7 +78,7 @@ function getStatusMessage(status: string) {
       return "Your order has been served.";
 
     case "completed":
-      return "Your order has been completed. Thank you for visiting Smart Cafe.";
+      return "Your order is complete. Thank you for visiting Smart Cafe.";
 
     case "cancelled":
       return "This order has been cancelled.";
@@ -92,28 +88,278 @@ function getStatusMessage(status: string) {
   }
 }
 
+// CSS-SAFE STATUS CLASS
+function getStatusClass(status: string) {
+  return status.toLowerCase().replace(/[^a-z0-9-]/g, "");
+}
+
+// PAYMENT LABEL
+function getPaymentLabel(paymentStatus: string) {
+  switch (paymentStatus) {
+    case "paid":
+      return "Paid";
+
+    case "pending":
+      return "Pending";
+
+    case "failed":
+      return "Failed";
+
+    case "refunded":
+      return "Refunded";
+
+    case "partially-paid":
+      return "Partially Paid";
+
+    default:
+      return paymentStatus.replace(/-/g, " ");
+  }
+}
+
+// ORDER TYPE LABEL
+function getOrderTypeLabel(type: string) {
+  switch (type) {
+    case "dine-in":
+      return "Dine In";
+
+    case "waiting-lounge":
+      return "Waiting Lounge";
+
+    default:
+      return "Takeaway";
+  }
+}
+
+// DATE FORMAT
+function formatOrderDate(dateValue: string | number | Date) {
+  const date = new Date(dateValue);
+
+  if (Number.isNaN(date.getTime())) {
+    return {
+      date: "Date unavailable",
+      time: "",
+    };
+  }
+
+  return {
+    date: date.toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    }),
+
+    time: date.toLocaleTimeString("en-IN", {
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+  };
+}
+
+// ORDER CARD
+function OrderCard({
+  order,
+  getTableById,
+}: {
+  order: ReturnType<typeof useOrder>["orders"][number];
+  getTableById: ReturnType<typeof useTable>["getTableById"];
+}) {
+  const table = order.tableId
+    ? getTableById(order.tableId)
+    : undefined;
+
+  const orderStatus = getStatusLabel(order.status);
+  const statusMessage = getStatusMessage(order.status);
+  const paymentText = getPaymentLabel(order.paymentStatus);
+
+  const { date, time } = formatOrderDate(order.createdAt);
+
+  // GAMING ACCESS
+  // Preserve existing eligibility: dine-in and waiting-lounge orders.
+  // Cancelled orders cannot access games.
+  const canPlayGames =
+    (order.type === "dine-in" ||
+      order.type === "waiting-lounge") &&
+    order.status !== "cancelled";
+    order.paymentStatus === "paid";
+
+  // Pass the existing order ID and session ID to the gaming system.
+  const gamingUrl =
+    `/games?order=${encodeURIComponent(order.id)}` +
+    (order.gamingSessionId
+      ? `&session=${encodeURIComponent(order.gamingSessionId)}`
+      : "");
+
+  return (
+    <article className="customer-order-card">
+
+      {/* ORDER HEADER */}
+      <div className="customer-order-card-header">
+        <div>
+          <p className="customer-order-date">
+            ORDER PLACED · {date} {time && `· ${time}`}
+          </p>
+
+          <h3 className="customer-order-number">
+            Order #{order.id}
+          </h3>
+        </div>
+
+        <div className="customer-order-badges">
+          <span
+            className={`customer-order-badge status-${getStatusClass(order.status)}`}
+          >
+            {orderStatus}
+          </span>
+        </div>
+      </div>
+
+      {/* CURRENT STATUS */}
+      <div className="customer-order-status">
+        <span className="customer-order-info-label">
+          Current Order Status
+        </span>
+
+        <h3>{orderStatus}</h3>
+
+        <p className="order-status-message">
+          {statusMessage}
+        </p>
+      </div>
+
+      {/* ORDER INFORMATION */}
+      <div className="customer-order-info">
+
+        <div className="customer-order-info-item">
+          <span className="customer-order-info-label">
+            Order Type
+          </span>
+
+          <strong className="customer-order-info-value">
+            {getOrderTypeLabel(order.type)}
+          </strong>
+        </div>
+
+        {order.type === "dine-in" && (
+          <div className="customer-order-info-item">
+            <span className="customer-order-info-label">
+              Table
+            </span>
+
+            <strong className="customer-order-info-value">
+              {table
+                ? `Table ${table.number}`
+                : order.tableId || "Not assigned"}
+            </strong>
+          </div>
+        )}
+
+        <div className="customer-order-info-item">
+          <span className="customer-order-info-label">
+            Payment
+          </span>
+
+          <strong className="customer-order-info-value">
+            {paymentText}
+          </strong>
+        </div>
+      </div>
+
+      {/* ORDER ITEMS */}
+      <div className="customer-order-items">
+        <h3>Ordered Items</h3>
+
+        {order.items.map((item, index) => (
+          <div
+            key={`${order.id}-${item.menuItemId}-${index}`}
+            className="customer-order-item"
+          >
+            <span className="customer-order-item-name">
+              {item.name} × {item.quantity}
+            </span>
+
+            <strong className="customer-order-item-price">
+              {formatCurrency(
+                item.unitPrice * item.quantity,
+              )}
+            </strong>
+          </div>
+        ))}
+      </div>
+
+      {/* ORDER TOTAL */}
+      <div className="customer-order-total">
+        <span>Total Amount</span>
+
+        <strong>
+          {formatCurrency(order.totalAmount)}
+        </strong>
+      </div>
+
+      {/* ACTIONS */}
+      <div className="order-action-buttons">
+
+        {canPlayGames && (
+          <Link to={gamingUrl}>
+            🎮 Play Games
+          </Link>
+        )}
+
+        <Link
+          to={`/orders/${encodeURIComponent(order.id)}`}
+          className="primary"
+        >
+          View Order Details →
+        </Link>
+
+      </div>
+
+    </article>
+  );
+}
+
 export default function OrdersPage() {
-  // GET ORDERS FROM ORDER CONTEXT
+  // ORDER CONTEXT IS THE SINGLE SOURCE OF TRUTH
   const { orders } = useOrder();
 
-  // GET LIVE TABLE LOOKUP FROM TABLE CONTEXT
+  // LIVE TABLE INFORMATION
   const { getTableById } = useTable();
+
+  // SORT NEWEST ORDERS FIRST WITHOUT MUTATING CONTEXT STATE
+  const sortedOrders = [...orders].sort((a, b) => {
+    return (
+      new Date(b.createdAt).getTime() -
+      new Date(a.createdAt).getTime()
+    );
+  });
+
+  // SEPARATE ACTIVE AND PAST ORDERS
+  const activeOrders = sortedOrders.filter(
+    (order) =>
+      order.status !== "completed" &&
+      order.status !== "cancelled",
+  );
+
+  const pastOrders = sortedOrders.filter(
+    (order) =>
+      order.status === "completed" ||
+      order.status === "cancelled",
+  );
 
   // EMPTY STATE
   if (orders.length === 0) {
     return (
-      <main className="page-container">
-        <section className="empty-state">
-          <h1>My Orders</h1>
+      <main className="customer-orders-page">
+        <section className="customer-orders-empty">
+          <div style={{ fontSize: "42px" }}>🛍️</div>
+
+          <h2>No Orders Yet</h2>
 
           <p>
-            You have not placed any orders yet.
+            Your Smart Cafe orders will appear here.
+            Explore our menu and place your first order!
           </p>
 
-          <Link
-            to="/menu"
-            className="primary-button"
-          >
+          <Link to="/menu">
             Browse Menu
           </Link>
         </section>
@@ -122,212 +368,74 @@ export default function OrdersPage() {
   }
 
   return (
-    <main className="page-container">
-      <section className="orders-page">
+    <main className="customer-orders-page">
 
-        {/* PAGE HEADER */}
-        <div className="page-header">
-          <p className="page-eyebrow">
-            SMART CAFE
-          </p>
+      {/* PAGE HEADER */}
+      <header className="customer-orders-header">
+        <h1>My Orders</h1>
 
-          <h1>My Orders</h1>
+        <p>
+          Track your current orders and revisit your
+          previous Smart Cafe orders.
+        </p>
+      </header>
 
-          <p>
-            View your current and previous orders.
-          </p>
-        </div>
+      {/* ACTIVE ORDERS */}
+      <section className="customer-orders-section">
+        <h2>
+          Active Orders ({activeOrders.length})
+        </h2>
 
-        {/* ORDERS LIST */}
-        <div className="orders-list">
-          {orders.map((order) => {
-            // FIND TABLE USING LIVE TABLE CONTEXT
-            const table = order.tableId
-              ? getTableById(order.tableId)
-              : undefined;
-
-            // ORDER TYPE
-            const orderTypeText =
-              order.type === "dine-in"
-                ? "Dine In"
-                : order.type === "waiting-lounge"
-                  ? "Waiting Lounge"
-                  : "Takeaway";
-
-            // PAYMENT STATUS
-            const paymentText =
-              order.paymentStatus === "paid"
-                ? "Paid"
-                : order.paymentStatus === "pending"
-                  ? "Pending"
-                  : order.paymentStatus === "failed"
-                    ? "Failed"
-                    : order.paymentStatus === "refunded"
-                      ? "Refunded"
-                      : order.paymentStatus;
-
-            // ORDER STATUS
-            const statusText =
-              getStatusLabel(order.status);
-
-            const statusMessage =
-              getStatusMessage(order.status);
-
-            // DATE / TIME
-            const orderDate = new Date(
-              order.createdAt,
-            );
-
-            const formattedDate =
-              orderDate.toLocaleDateString(
-                "en-IN",
-                {
-                  day: "2-digit",
-                  month: "short",
-                  year: "numeric",
-                },
-              );
-
-            const formattedTime =
-              orderDate.toLocaleTimeString(
-                "en-IN",
-                {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                },
-              );
-
-            // GAMING ACCESS
-            const canPlayGames =
-              order.type === "dine-in" ||
-              order.type === "waiting-lounge";
-
-            return (
-              <article
+        {activeOrders.length > 0 ? (
+          <div className="customer-orders-list">
+            {activeOrders.map((order) => (
+              <OrderCard
                 key={order.id}
-                className="order-card"
-              >
-                {/* ORDER HEADER */}
-                <div className="order-card-header">
-                  <div>
-                    <span className="order-label">
-                      Order ID
-                    </span>
+                order={order}
+                getTableById={getTableById}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="customer-orders-empty">
+            <h2>No Active Orders</h2>
 
-                    <strong>{order.id}</strong>
-                  </div>
+            <p>
+              You don't have any orders currently being processed.
+            </p>
 
-                  <div className="order-date">
-                    <span>{formattedDate}</span>
-                    <span>{formattedTime}</span>
-                  </div>
-                </div>
-
-                {/* CURRENT ORDER STATUS */}
-                <div className="customer-order-status">
-                  <span className="order-label">
-                    Current Order Status
-                  </span>
-
-                  <h3>{statusText}</h3>
-
-                  <p className="order-status-message">
-                    {statusMessage}
-                  </p>
-                </div>
-
-                {/* ORDER INFORMATION */}
-                <div className="order-info-grid">
-                  <div>
-                    <span>Order Type</span>
-                    <strong>{orderTypeText}</strong>
-                  </div>
-
-                  {order.type === "dine-in" && (
-                    <div>
-                      <span>Table</span>
-
-                      <strong>
-                        {table
-                          ? `Table ${table.number}`
-                          : order.tableId || "Not assigned"}
-                      </strong>
-                    </div>
-                  )}
-
-                  <div>
-                    <span>Payment</span>
-                    <strong>{paymentText}</strong>
-                  </div>
-
-                  <div>
-                    <span>Status</span>
-                    <strong>{statusText}</strong>
-                  </div>
-                </div>
-
-                {/* ORDER ITEMS */}
-                <div className="order-items">
-                  <h3>Items</h3>
-
-                  {order.items.map((item, index) => (
-                    <div
-                      key={`${order.id}-${item.menuItemId}-${index}`}
-                      className="order-item-row"
-                    >
-                      <div>
-                        <strong>{item.name}</strong>
-
-                        <span>
-                          Qty: {item.quantity}
-                        </span>
-                      </div>
-
-                      <strong>
-                        {formatCurrency(
-                          item.unitPrice * item.quantity,
-                        )}
-                      </strong>
-                    </div>
-                  ))}
-                </div>
-
-                {/* ORDER FOOTER */}
-                <div className="order-card-footer">
-                  <div>
-                    <span>Total Amount</span>
-
-                    <strong>
-                      {formatCurrency(order.totalAmount)}
-                    </strong>
-                  </div>
-
-                  {/* ACTION BUTTONS */}
-                  <div className="order-action-buttons">
-                    {canPlayGames &&
-                      order.status !== "cancelled" && (
-                        <Link
-                          to={`/games?order=${order.id}`}
-                          className="primary-button"
-                        >
-                          🎮 Play Games
-                        </Link>
-                      )}
-
-                    <Link
-                      to={`/order-success/${order.id}`}
-                      className="secondary-button"
-                    >
-                      View Order
-                    </Link>
-                  </div>
-                </div>
-              </article>
-            );
-          })}
-        </div>
-
+            <Link to="/menu">
+              Explore Menu
+            </Link>
+          </div>
+        )}
       </section>
+
+      {/* PAST ORDERS */}
+      <section className="customer-orders-section">
+        <h2>
+          Past Orders ({pastOrders.length})
+        </h2>
+
+        {pastOrders.length > 0 ? (
+          <div className="customer-orders-list">
+            {pastOrders.map((order) => (
+              <OrderCard
+                key={order.id}
+                order={order}
+                getTableById={getTableById}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="customer-orders-empty">
+            <p>
+              Your completed and cancelled orders will appear here.
+            </p>
+          </div>
+        )}
+      </section>
+
     </main>
   );
 }

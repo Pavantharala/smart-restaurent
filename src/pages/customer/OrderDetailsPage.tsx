@@ -1,41 +1,23 @@
 
-//
-// SMART CAFE - ORDER DETAILS
-//
-// Shows detailed information about one customer order.
-//
-// FEATURES:
-// - Order ID
-// - Order date/time
-// - Order type
-// - Table number
-// - Payment status
-// - Order status timeline
-// - Ordered items
-// - Total amount
-// - Back to My Orders
-//
-
 import { Link, useParams } from "react-router-dom";
 
 import { useOrder } from "../../context/OrderContext";
 import { useTable } from "../../context/TableContext";
+import OrderStatusTracker from "../../components/orders/OrderStatusTracker";
 import { formatCurrency } from "../../utils/formatCurrency";
 
 export default function OrderDetailsPage() {
-  // GET ORDER ID FROM URL
+  // Get the order ID from the URL.
   const { orderId } = useParams<{ orderId: string }>();
 
-  // GET ORDER AND LIVE TABLE CONTEXTS
+  // Read order and table information from their contexts.
   const { getOrderById } = useOrder();
   const { getTableById } = useTable();
 
-  // FIND ORDER
-  const order = orderId
-    ? getOrderById(orderId)
-    : undefined;
+  // Find the requested order.
+  const order = orderId ? getOrderById(orderId) : undefined;
 
-  // ORDER NOT FOUND
+  // Handle missing orders.
   if (!order) {
     return (
       <main className="page-container">
@@ -43,14 +25,10 @@ export default function OrderDetailsPage() {
           <h1>Order Not Found</h1>
 
           <p>
-            We could not find this order in the current
-            browser.
+            We could not find this order in the current browser.
           </p>
 
-          <Link
-            to="/orders"
-            className="primary-button"
-          >
+          <Link to="/orders" className="primary-button">
             Back to My Orders
           </Link>
         </section>
@@ -58,12 +36,12 @@ export default function OrderDetailsPage() {
     );
   }
 
-  // FIND TABLE USING LIVE TABLE CONTEXT
+  // Find the table using the live TableContext.
   const table = order.tableId
     ? getTableById(order.tableId)
     : undefined;
 
-  // ORDER TYPE
+  // Format the order type.
   const orderTypeText =
     order.type === "dine-in"
       ? "Dine In"
@@ -71,7 +49,7 @@ export default function OrderDetailsPage() {
         ? "Waiting Lounge"
         : "Takeaway";
 
-  // PAYMENT
+  // Format the payment status.
   const paymentText =
     order.paymentStatus === "paid"
       ? "Paid"
@@ -79,67 +57,41 @@ export default function OrderDetailsPage() {
         ? "Pending"
         : order.paymentStatus;
 
-  // STATUS
-  const statusText = order.status
-    .replace(/-/g, " ")
-    .replace(/\b\w/g, (letter) =>
-      letter.toUpperCase(),
-    );
+  // Format the current order status.
+  const statusText = order.status.replace(/-/g, " ").replace(
+    /\b\w/g,
+    (letter) => letter.toUpperCase(),
+  );
 
-  // DATE / TIME
+  // Format order date and time.
   const orderDate = new Date(order.createdAt);
 
-  const formattedDate = orderDate.toLocaleDateString(
-    "en-IN",
-    {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-    },
-  );
+  const formattedDate = orderDate.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
 
-  const formattedTime = orderDate.toLocaleTimeString(
-    "en-IN",
-    {
-      hour: "2-digit",
-      minute: "2-digit",
-    },
-  );
-
-  // ORDER STATUS STEPS
-  const statusSteps = [
-    { key: "created", label: "Order Placed" },
-    { key: "confirmed", label: "Confirmed" },
-    { key: "preparing", label: "Preparing" },
-    { key: "ready", label: "Ready" },
-    { key: "served", label: "Served" },
-    { key: "completed", label: "Completed" },
-  ];
-
-  // FIND CURRENT STATUS INDEX
-  const currentStatusIndex = statusSteps.findIndex(
-    (step) => step.key === order.status,
-  );
+  const formattedTime = orderDate.toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 
   return (
     <main className="page-container">
       <section className="order-details-page">
-
-        {/* HEADER */}
+        {/* PAGE HEADER */}
         <div className="page-header">
-          <p className="page-eyebrow">
-            SMART CAFE
-          </p>
+          <p className="page-eyebrow">SMART CAFE</p>
 
           <h1>Order Details</h1>
 
           <p>
-            Track your order and view all order
-            information.
+            Track your order and view all order information.
           </p>
         </div>
 
-        {/* ORDER HEADER CARD */}
+        {/* ORDER INFORMATION */}
         <section className="order-details-card">
           <div className="order-details-header">
             <div>
@@ -158,7 +110,6 @@ export default function OrderDetailsPage() {
             </div>
           </div>
 
-          {/* ORDER INFORMATION */}
           <div className="order-info-grid">
             <div>
               <span>Customer</span>
@@ -173,7 +124,6 @@ export default function OrderDetailsPage() {
             {order.type === "dine-in" && (
               <div>
                 <span>Table</span>
-
                 <strong>
                   {table
                     ? `Table ${table.number}`
@@ -189,9 +139,7 @@ export default function OrderDetailsPage() {
 
             <div>
               <span>Payment Method</span>
-              <strong>
-                {order.paymentMethod.toUpperCase()}
-              </strong>
+              <strong>{order.paymentMethod.toUpperCase()}</strong>
             </div>
 
             <div>
@@ -201,49 +149,8 @@ export default function OrderDetailsPage() {
           </div>
         </section>
 
-        {/* ORDER TRACKING */}
-        <section className="order-tracking-card">
-          <div className="section-heading">
-            <h2>Order Tracking</h2>
-
-            <p>
-              Follow the progress of your order.
-            </p>
-          </div>
-
-          <div className="order-status-timeline">
-            {statusSteps.map((step, index) => {
-              const isCompleted =
-                currentStatusIndex >= index;
-
-              const isCurrent =
-                currentStatusIndex === index;
-
-              return (
-                <div
-                  key={step.key}
-                  className={`order-status-step ${
-                    isCompleted ? "completed" : ""
-                  } ${
-                    isCurrent ? "current" : ""
-                  }`}
-                >
-                  <div className="order-status-circle">
-                    {isCompleted ? "✓" : index + 1}
-                  </div>
-
-                  <div>
-                    <strong>{step.label}</strong>
-
-                    {isCurrent && (
-                      <span>Current status</span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
+        {/* CENTRALIZED ORDER STATUS TRACKER */}
+        <OrderStatusTracker order={order} />
 
         {/* ORDERED ITEMS */}
         <section className="order-details-card">
@@ -260,27 +167,20 @@ export default function OrderDetailsPage() {
                 <div>
                   <strong>{item.name}</strong>
 
-                  <span>
-                    Qty: {item.quantity}
-                  </span>
+                  <span>Qty: {item.quantity}</span>
 
                   {item.customizations.length > 0 && (
                     <span>
                       Customizations:{" "}
                       {item.customizations
-                        .map(
-                          (customization) =>
-                            customization.name,
-                        )
+                        .map((customization) => customization.name)
                         .join(", ")}
                     </span>
                   )}
                 </div>
 
                 <strong>
-                  {formatCurrency(
-                    item.unitPrice * item.quantity,
-                  )}
+                  {formatCurrency(item.unitPrice * item.quantity)}
                 </strong>
               </div>
             ))}
@@ -291,46 +191,30 @@ export default function OrderDetailsPage() {
         <section className="order-summary-card">
           <div>
             <span>Subtotal</span>
-
-            <strong>
-              {formatCurrency(order.subtotal)}
-            </strong>
+            <strong>{formatCurrency(order.subtotal)}</strong>
           </div>
 
           <div>
             <span>Tax</span>
-
-            <strong>
-              {formatCurrency(order.taxAmount)}
-            </strong>
+            <strong>{formatCurrency(order.taxAmount)}</strong>
           </div>
 
           <div className="order-total">
             <span>Total</span>
-
-            <strong>
-              {formatCurrency(order.totalAmount)}
-            </strong>
+            <strong>{formatCurrency(order.totalAmount)}</strong>
           </div>
         </section>
 
-        {/* ACTIONS */}
+        {/* PAGE ACTIONS */}
         <div className="order-details-actions">
-          <Link
-            to="/orders"
-            className="secondary-button"
-          >
+          <Link to="/orders" className="secondary-button">
             Back to My Orders
           </Link>
 
-          <Link
-            to="/menu"
-            className="primary-button"
-          >
+          <Link to="/menu" className="primary-button">
             Order More
           </Link>
         </div>
-
       </section>
     </main>
   );

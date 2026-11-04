@@ -1,11 +1,11 @@
 
 // SMART CAFE - CUSTOMER MENU PAGE
-// PHASE 13.2
-// Menu search, category filters, food classification and cart access.
+// PHASE 31.3.1 - LIVE SEARCH SUGGESTIONS
 
 import {
   Search,
   ShoppingCart,
+  ArrowUpRight,
 } from "lucide-react";
 
 import {
@@ -15,6 +15,7 @@ import {
 
 import {
   Link,
+  useNavigate,
 } from "react-router-dom";
 
 import MenuCard from "../../components/customer/MenuCard";
@@ -26,6 +27,8 @@ import {
 import {
   useMenu,
 } from "../../context/MenuContext";
+
+import "./MenuPage.css";
 
 type CategoryFilter =
   | "all"
@@ -42,11 +45,12 @@ type FoodTypeFilter =
 
 export default function MenuPage() {
   const { menuItems } = useMenu();
-
-  // CartContext provides itemCount, not totalItems.
   const { itemCount } = useCart();
+  const navigate = useNavigate();
 
   const [search, setSearch] = useState("");
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [activeSuggestion, setActiveSuggestion] = useState(-1);
 
   const [
     selectedCategory,
@@ -58,51 +62,33 @@ export default function MenuPage() {
     setSelectedFoodType,
   ] = useState<FoodTypeFilter>("all");
 
-  // Show food-type filters only for Food and Snacks.
   const showFoodTypeFilter =
     selectedCategory === "food" ||
     selectedCategory === "snacks";
 
-  // Filter menu items.
+  // Existing menu filtering logic.
   const filteredItems = useMemo(() => {
-    const normalizedSearch = search
-      .trim()
-      .toLowerCase();
+    const normalizedSearch = search.trim().toLowerCase();
 
     return menuItems.filter((item) => {
-      // Hide unavailable items from customers.
-      // Admins can manage these items separately.
-      if (!item.isAvailable) {
-        return false;
-      }
+      if (!item.isAvailable) return false;
 
-      // Category filter.
       const matchesCategory =
         selectedCategory === "all" ||
         item.category === selectedCategory;
 
-      if (!matchesCategory) {
-        return false;
-      }
+      if (!matchesCategory) return false;
 
-      // Search by name, description or tags.
       const matchesSearch =
         normalizedSearch.length === 0 ||
-        item.name
-          .toLowerCase()
-          .includes(normalizedSearch) ||
-        item.description
-          ?.toLowerCase()
-          .includes(normalizedSearch) ||
+        item.name.toLowerCase().includes(normalizedSearch) ||
+        item.description?.toLowerCase().includes(normalizedSearch) ||
         item.tags?.some((tag) =>
           tag.toLowerCase().includes(normalizedSearch),
         );
 
-      if (!matchesSearch) {
-        return false;
-      }
+      if (!matchesSearch) return false;
 
-      // Apply Veg/Non-Veg filtering only to Food and Snacks.
       if (
         showFoodTypeFilter &&
         selectedFoodType !== "all"
@@ -119,6 +105,28 @@ export default function MenuPage() {
     selectedFoodType,
     showFoodTypeFilter,
   ]);
+
+  // Search suggestions use all available menu items,
+  // independently of the currently selected category.
+  const suggestions = useMemo(() => {
+    const query = search.trim().toLowerCase();
+
+    if (!query) return [];
+
+    return menuItems
+      .filter((item) => {
+        if (!item.isAvailable) return false;
+
+        return (
+          item.name.toLowerCase().includes(query) ||
+          item.description?.toLowerCase().includes(query) ||
+          item.tags?.some((tag) =>
+            tag.toLowerCase().includes(query),
+          )
+        );
+      })
+      .slice(0, 6);
+  }, [menuItems, search]);
 
   const categories: {
     label: string;
@@ -141,12 +149,9 @@ export default function MenuPage() {
     { label: "🔴 Non-Veg", value: "non-veg" },
   ];
 
-  function handleCategoryChange(
-    category: CategoryFilter,
-  ) {
+  function handleCategoryChange(category: CategoryFilter) {
     setSelectedCategory(category);
 
-    // Reset the food type when leaving Food/Snacks.
     if (
       category !== "food" &&
       category !== "snacks"
@@ -155,15 +160,69 @@ export default function MenuPage() {
     }
   }
 
+  function handleSearchChange(value: string) {
+    setSearch(value);
+    setShowSuggestions(true);
+    setActiveSuggestion(-1);
+  }
+
+  function selectSuggestion(itemId: string) {
+    setShowSuggestions(false);
+    setActiveSuggestion(-1);
+    navigate(`/menu/${itemId}`);
+  }
+
+  function handleSearchKeyDown(
+    event: React.KeyboardEvent<HTMLInputElement>,
+  ) {
+    if (!showSuggestions || suggestions.length === 0) {
+      if (event.key === "Escape") {
+        setShowSuggestions(false);
+      }
+      return;
+    }
+
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveSuggestion((current) =>
+        current >= suggestions.length - 1
+          ? 0
+          : current + 1,
+      );
+    }
+
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveSuggestion((current) =>
+        current <= 0
+          ? suggestions.length - 1
+          : current - 1,
+      );
+    }
+
+    if (event.key === "Enter" && activeSuggestion >= 0) {
+      event.preventDefault();
+      selectSuggestion(suggestions[activeSuggestion].id);
+    }
+
+    if (event.key === "Escape") {
+      setShowSuggestions(false);
+      setActiveSuggestion(-1);
+    }
+  }
+
   function clearFilters() {
     setSearch("");
     setSelectedCategory("all");
     setSelectedFoodType("all");
+    setShowSuggestions(false);
+    setActiveSuggestion(-1);
   }
 
   return (
-    <section className="customer-page menu-page">
-      {/* Page header */}
+    <section className="customer-page menu-page menu-v2">
+
+      {/* PAGE HEADER */}
       <div className="menu-page-header">
         <div>
           <p className="section-eyebrow">
@@ -178,13 +237,8 @@ export default function MenuPage() {
           </p>
         </div>
 
-        {/* Cart link and item count */}
-        <Link
-          to="/cart"
-          className="menu-cart-button"
-        >
+        <Link to="/cart" className="menu-cart-button">
           <ShoppingCart size={20} />
-
           <span>Cart</span>
 
           {itemCount > 0 && (
@@ -195,22 +249,98 @@ export default function MenuPage() {
         </Link>
       </div>
 
-      {/* Search */}
-      <div className="menu-search-wrapper">
-        <Search size={20} />
+      {/* SEARCH WITH LIVE SUGGESTIONS */}
+      <div className="menu-search-area">
+        <div className="menu-search-wrapper">
+          <Search size={20} />
 
-        <input
-          type="text"
-          placeholder="Search food, drinks, snacks..."
-          value={search}
-          onChange={(event) =>
-            setSearch(event.target.value)
-          }
-          aria-label="Search menu items"
-        />
+          <input
+            type="text"
+            placeholder="Search food, drinks, snacks..."
+            value={search}
+            onChange={(event) =>
+              handleSearchChange(event.target.value)
+            }
+            onFocus={() => {
+              if (search.trim()) {
+                setShowSuggestions(true);
+              }
+            }}
+            onBlur={() => {
+              // Delay closing so a suggestion click can complete.
+              window.setTimeout(() => {
+                setShowSuggestions(false);
+              }, 150);
+            }}
+            onKeyDown={handleSearchKeyDown}
+            aria-label="Search menu items"
+            aria-autocomplete="list"
+            aria-expanded={
+              showSuggestions && suggestions.length > 0
+            }
+            aria-controls="menu-search-suggestions"
+          />
+        </div>
+
+        {showSuggestions && search.trim() && (
+          <div
+            className="menu-search-suggestions"
+            id="menu-search-suggestions"
+            role="listbox"
+            aria-label="Menu search suggestions"
+          >
+            {suggestions.length > 0 ? (
+              <>
+                <p className="menu-suggestion-heading">
+                  SUGGESTED MENU ITEMS
+                </p>
+
+                {suggestions.map((item, index) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="option"
+                    aria-selected={activeSuggestion === index}
+                    className={
+                      activeSuggestion === index
+                        ? "menu-suggestion-item active"
+                        : "menu-suggestion-item"
+                    }
+                    onMouseDown={(event) =>
+                      event.preventDefault()
+                    }
+                    onClick={() =>
+                      selectSuggestion(item.id)
+                    }
+                  >
+                    <span className="menu-suggestion-icon">
+                      <Search size={16} />
+                    </span>
+
+                    <span className="menu-suggestion-details">
+                      <strong>{item.name}</strong>
+                      <small>
+                        {item.category}
+                      </small>
+                    </span>
+
+                    <ArrowUpRight
+                      size={17}
+                      className="menu-suggestion-arrow"
+                    />
+                  </button>
+                ))}
+              </>
+            ) : (
+              <p className="menu-suggestion-empty">
+                No matching menu items found.
+              </p>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Category filters */}
+      {/* CATEGORY FILTERS */}
       <div className="menu-filter-section">
         <h3>Category</h3>
 
@@ -234,7 +364,7 @@ export default function MenuPage() {
         </div>
       </div>
 
-      {/* Veg/Non-Veg filters: Food and Snacks only */}
+      {/* FOOD TYPE FILTERS */}
       {showFoodTypeFilter && (
         <div className="menu-filter-section">
           <h3>
@@ -264,7 +394,7 @@ export default function MenuPage() {
         </div>
       )}
 
-      {/* Results count */}
+      {/* RESULTS COUNT */}
       <div className="menu-results-header">
         <p>
           Showing{" "}
@@ -273,7 +403,7 @@ export default function MenuPage() {
         </p>
       </div>
 
-      {/* Menu items */}
+      {/* MENU CARDS */}
       {filteredItems.length > 0 ? (
         <div className="menu-grid">
           {filteredItems.map((item) => (

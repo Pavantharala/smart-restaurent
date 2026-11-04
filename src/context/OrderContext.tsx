@@ -1,3 +1,4 @@
+// src/context/OrderContext.tsx
 
 import {
   createContext,
@@ -23,23 +24,10 @@ import type {
 import { canChangeOrderStatus } from "../utils/orderStatus";
 import { recordStaffHistoryEvent } from "../utils/staffHistory";
 
-// ============================================================
-// STORAGE AND LIFECYCLE
-// ============================================================
-
 const ORDERS_STORAGE_KEY = "smart-cafe-orders";
+const NEXT_ORDER_NUMBER_STORAGE_KEY = "smart-cafe-next-order-number";
 
-const NEXT_ORDER_NUMBER_STORAGE_KEY =
-  "smart-cafe-next-order-number";
-
-export const ORDER_LIFECYCLE_EVENT =
-  "smart-cafe-order-lifecycle";
-
-const TAX_RATE = 0.05;
-
-// ============================================================
-// CREATE ORDER INPUT
-// ============================================================
+export const ORDER_LIFECYCLE_EVENT = "smart-cafe-order-lifecycle";
 
 export interface CreateOrderInput {
   customerId?: string;
@@ -71,32 +59,13 @@ export interface CreateOrderInput {
   queueEntryId?: string;
 }
 
-// ============================================================
-// CONTEXT TYPE
-// ============================================================
-
 interface OrderContextType {
   orders: Order[];
-
-  createOrder: (
-    input: CreateOrderInput,
-  ) => Order | null;
-
-  getOrderById: (
-    orderId: string,
-  ) => Order | undefined;
-
-  getCustomerOrders: (
-    customerId?: string,
-  ) => Order[];
-
-  updateOrderStatus: (
-    orderId: string,
-    status: OrderStatus,
-  ) => boolean;
-
+  createOrder: (input: CreateOrderInput) => Order | null;
+  getOrderById: (orderId: string) => Order | undefined;
+  getCustomerOrders: (customerId?: string) => Order[];
+  updateOrderStatus: (orderId: string, status: OrderStatus) => boolean;
   cancelOrder: (orderId: string) => boolean;
-
   confirmPayment: (orderId: string) => boolean;
 }
 
@@ -110,20 +79,38 @@ const OrderContext =
 function loadOrders(): Order[] {
   try {
     const stored = localStorage.getItem(ORDERS_STORAGE_KEY);
-
     if (!stored) return [];
 
     const parsed: unknown = JSON.parse(stored);
 
     if (!Array.isArray(parsed)) {
-      console.warn(
-        "Smart Cafe: Stored orders data is not an array.",
-      );
-
+      console.warn("Smart Cafe: Stored orders data is not an array.");
       return [];
     }
 
-    return parsed as Order[];
+    // Preserve historical orders and add a GST snapshot to older records.
+    return parsed.map((rawOrder) => {
+      if (
+        !rawOrder ||
+        typeof rawOrder !== "object" ||
+        Array.isArray(rawOrder)
+      ) {
+        return rawOrder;
+      }
+
+      const order = rawOrder as Record<string, unknown>;
+      const savedGstRate = Number(order.gstRate);
+
+      return {
+        ...order,
+        gstRate:
+          Number.isFinite(savedGstRate) &&
+          savedGstRate >= 0 &&
+          savedGstRate <= 100
+            ? savedGstRate
+            : 5,
+      };
+    }) as Order[];
   } catch (error) {
     console.error("Smart Cafe: Failed to load orders:", error);
     return [];
@@ -132,28 +119,16 @@ function loadOrders(): Order[] {
 
 function saveOrders(orders: Order[]): void {
   try {
-    localStorage.setItem(
-      ORDERS_STORAGE_KEY,
-      JSON.stringify(orders),
-    );
+    localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(orders));
   } catch (error) {
-    console.error(
-      "Smart Cafe: Failed to save orders:",
-      error,
-    );
-
-    throw new Error(
-      "The order could not be saved. Please try again.",
-    );
+    console.error("Smart Cafe: Failed to save orders:", error);
+    throw new Error("The order could not be saved. Please try again.");
   }
 }
 
 function getNextOrderNumber(): number {
   try {
-    const stored = localStorage.getItem(
-      NEXT_ORDER_NUMBER_STORAGE_KEY,
-    );
-
+    const stored = localStorage.getItem(NEXT_ORDER_NUMBER_STORAGE_KEY);
     const currentNumber = stored ? Number(stored) : 1000;
 
     const nextNumber = Number.isFinite(currentNumber)
@@ -167,11 +142,7 @@ function getNextOrderNumber(): number {
 
     return nextNumber;
   } catch (error) {
-    console.error(
-      "Smart Cafe: Failed to generate order number:",
-      error,
-    );
-
+    console.error("Smart Cafe: Failed to generate order number:", error);
     return Date.now();
   }
 }
@@ -222,25 +193,16 @@ function validateOrderInput(
 
   const customerName = input.customer.name.trim();
 
-  if (
-    input.type === "takeaway" &&
-    customerName.length === 0
-  ) {
+  if (input.type === "takeaway" && customerName.length === 0) {
     return "Customer name is required for takeaway orders.";
   }
 
-  if (
-    !Array.isArray(input.items) ||
-    input.items.length === 0
-  ) {
+  if (!Array.isArray(input.items) || input.items.length === 0) {
     return "Your cart is empty.";
   }
 
   for (const item of input.items) {
-    if (
-      !item.menuItemId ||
-      typeof item.menuItemId !== "string"
-    ) {
+    if (!item.menuItemId || typeof item.menuItemId !== "string") {
       return "A cart item is missing its menu item ID.";
     }
 
@@ -358,9 +320,7 @@ export function OrderProvider({
   // CREATE ORDER
   // ==========================================================
 
-  function createOrder(
-    input: CreateOrderInput,
-  ): Order | null {
+  function createOrder(input: CreateOrderInput): Order | null {
     if (!settings.restaurantOpen) {
       throw new Error(
         "Smart Cafe is currently closed and cannot accept new orders.",
@@ -386,9 +346,7 @@ export function OrderProvider({
         );
       }
 
-      const reservation = getReservationById(
-        input.reservationId,
-      );
+      const reservation = getReservationById(input.reservationId);
 
       if (!reservation) {
         throw new Error(
@@ -415,8 +373,7 @@ export function OrderProvider({
       }
 
       const existingReservationOrder = orders.find(
-        (order) =>
-          order.reservationId === input.reservationId,
+        (order) => order.reservationId === input.reservationId,
       );
 
       if (existingReservationOrder) {
@@ -467,10 +424,7 @@ export function OrderProvider({
           );
         }
 
-        const cleared = clearTableOrder(
-          selectedTable.id,
-          staleId,
-        );
+        const cleared = clearTableOrder(selectedTable.id, staleId);
 
         if (!cleared) {
           throw new Error(
@@ -479,10 +433,7 @@ export function OrderProvider({
         }
 
         if (selectedTable.status !== "reserved") {
-          updateTableStatus(
-            selectedTable.id,
-            "cleaning",
-          );
+          updateTableStatus(selectedTable.id, "cleaning");
         }
 
         throw new Error(
@@ -492,10 +443,7 @@ export function OrderProvider({
 
       if (
         selectedTable.status !== "available" &&
-        !(
-          checkedInReservation &&
-          selectedTable.status === "reserved"
-        )
+        !(checkedInReservation && selectedTable.status === "reserved")
       ) {
         throw new Error(
           `Table ${selectedTable.number} is no longer available. Please select another table.`,
@@ -516,22 +464,24 @@ export function OrderProvider({
     );
 
     const subtotal = orderItems.reduce(
-      (total, item) =>
-        total + item.unitPrice * item.quantity,
+      (total, item) => total + item.unitPrice * item.quantity,
       0,
     );
 
-    const taxAmount = subtotal * TAX_RATE;
+    // Read the current GST percentage from Admin Settings.
+    const gstRate = Math.max(
+      0,
+      Math.min(100, Number(settings.gstRate) || 0),
+    );
+
+    const taxAmount = subtotal * (gstRate / 100);
     const totalAmount = subtotal + taxAmount;
 
     const paymentStatus =
-      input.paymentMethod === "counter"
-        ? "pending"
-        : "paid";
+      input.paymentMethod === "counter" ? "pending" : "paid";
 
     const orderStatus: OrderStatus =
-      input.type === "takeaway" &&
-      paymentStatus === "pending"
+      input.type === "takeaway" && paymentStatus === "pending"
         ? "payment-pending"
         : "confirmed";
 
@@ -550,6 +500,7 @@ export function OrderProvider({
       paymentStatus,
       paymentMethod: input.paymentMethod,
       subtotal,
+      gstRate,
       taxAmount,
       totalAmount,
       orderNotes: input.orderNotes,
@@ -633,14 +584,7 @@ export function OrderProvider({
       saveOrders(updatedOrders);
       setOrders(updatedOrders);
     } catch (error) {
-      // ------------------------------------------------------
-      // ROLLBACK RESERVATION LINK
-      // ------------------------------------------------------
-
-      if (
-        reservationLinked &&
-        input.reservationId
-      ) {
+      if (reservationLinked && input.reservationId) {
         try {
           const unlinked = unlinkReservationFromOrder(
             input.reservationId,
@@ -663,10 +607,6 @@ export function OrderProvider({
           );
         }
       }
-
-      // ------------------------------------------------------
-      // ROLLBACK TABLE ASSIGNMENT
-      // ------------------------------------------------------
 
       if (tableAssigned && input.tableId) {
         try {
@@ -692,10 +632,6 @@ export function OrderProvider({
         }
       }
 
-      // ------------------------------------------------------
-      // ROLLBACK GAMING SESSION
-      // ------------------------------------------------------
-
       if (newOrder.gamingSessionId) {
         try {
           const gamingSession = getGamingSessionById(
@@ -720,7 +656,6 @@ export function OrderProvider({
         }
       }
 
-      // Preserve the original order creation error.
       throw error;
     }
 
@@ -736,10 +671,7 @@ export function OrderProvider({
       entityId: newOrder.id,
     });
 
-    console.log(
-      "SMART CAFE - ORDER CREATED:",
-      newOrder,
-    );
+    console.log("SMART CAFE - ORDER CREATED:", newOrder);
 
     return newOrder;
   }
@@ -748,17 +680,11 @@ export function OrderProvider({
   // ORDER LOOKUPS
   // ==========================================================
 
-  function getOrderById(
-    orderId: string,
-  ): Order | undefined {
-    return orders.find(
-      (order) => order.id === orderId,
-    );
+  function getOrderById(orderId: string): Order | undefined {
+    return orders.find((order) => order.id === orderId);
   }
 
-  function getCustomerOrders(
-    customerId?: string,
-  ): Order[] {
+  function getCustomerOrders(customerId?: string): Order[] {
     if (!customerId) return orders;
 
     return orders.filter(
@@ -770,9 +696,7 @@ export function OrderProvider({
   // CLEAN UP GAMING FOR TERMINAL ORDERS
   // ==========================================================
 
-  function cleanupGamingForOrder(
-    order: Order,
-  ): void {
+  function cleanupGamingForOrder(order: Order): void {
     if (
       order.type !== "dine-in" &&
       order.type !== "waiting-lounge"
@@ -799,14 +723,11 @@ export function OrderProvider({
 
     endGamingSession(gamingSession.id);
 
-    console.log(
-      "SMART CAFE - GAMING SESSION CLEANED UP:",
-      {
-        orderId: order.id,
-        gamingSessionId: gamingSession.id,
-        orderStatus: order.status,
-      },
-    );
+    console.log("SMART CAFE - GAMING SESSION CLEANED UP:", {
+      orderId: order.id,
+      gamingSessionId: gamingSession.id,
+      orderStatus: order.status,
+    });
   }
 
   // ==========================================================
@@ -841,24 +762,14 @@ export function OrderProvider({
     );
 
     if (!currentOrder) {
-      console.error(
-        "Smart Cafe: Order not found:",
-        orderId,
-      );
-
+      console.error("Smart Cafe: Order not found:", orderId);
       return false;
     }
 
-    if (
-      !canChangeOrderStatus(
-        currentOrder.status,
-        nextStatus,
-      )
-    ) {
+    if (!canChangeOrderStatus(currentOrder.status, nextStatus)) {
       console.error(
         `Smart Cafe: Invalid order status transition: ${currentOrder.status} → ${nextStatus}`,
       );
-
       return false;
     }
 
@@ -871,12 +782,9 @@ export function OrderProvider({
     };
 
     const updatedOrders = orders.map((order) =>
-      order.id === orderId
-        ? updatedOrder
-        : order,
+      order.id === orderId ? updatedOrder : order,
     );
 
-    // Save first; history must not report an unsaved status change.
     saveOrders(updatedOrders);
     setOrders(updatedOrders);
 
@@ -888,46 +796,21 @@ export function OrderProvider({
       entityId: orderId,
     });
 
-    // ========================================================
-    // TERMINAL ORDER CLEANUP
-    // ========================================================
-
-    if (
-      nextStatus === "completed" ||
-      nextStatus === "cancelled"
-    ) {
-      // ------------------------------------------------------
-      // GAMING CLEANUP
-      // ------------------------------------------------------
-
+    if (nextStatus === "completed" || nextStatus === "cancelled") {
       try {
         cleanupGamingForOrder(updatedOrder);
       } catch (error) {
-        console.error(
-          "Smart Cafe: Gaming cleanup failed:",
-          error,
-        );
+        console.error("Smart Cafe: Gaming cleanup failed:", error);
       }
 
-      // ------------------------------------------------------
-      // QUEUE LIFECYCLE NOTIFICATION
-      // ------------------------------------------------------
-
       try {
-        notifyOrderLifecycle(
-          updatedOrder,
-          nextStatus,
-        );
+        notifyOrderLifecycle(updatedOrder, nextStatus);
       } catch (error) {
         console.error(
           "Smart Cafe: Queue lifecycle notification failed:",
           error,
         );
       }
-
-      // ------------------------------------------------------
-      // RESERVATION LIFECYCLE SYNCHRONIZATION
-      // ------------------------------------------------------
 
       if (updatedOrder.reservationId) {
         try {
@@ -946,8 +829,7 @@ export function OrderProvider({
             console.warn(
               "Smart Cafe: Reservation lifecycle synchronization was skipped because the reservation link or status did not match.",
               {
-                reservationId:
-                  updatedOrder.reservationId,
+                reservationId: updatedOrder.reservationId,
                 orderId: updatedOrder.id,
                 nextStatus,
               },
@@ -960,10 +842,6 @@ export function OrderProvider({
           );
         }
       }
-
-      // ------------------------------------------------------
-      // TABLE LIFECYCLE CLEANUP
-      // ------------------------------------------------------
 
       if (
         updatedOrder.type === "dine-in" &&
@@ -1007,12 +885,8 @@ export function OrderProvider({
   // CANCEL ORDER
   // ==========================================================
 
-  function cancelOrder(
-    orderId: string,
-  ): boolean {
-    const order = orders.find(
-      (item) => item.id === orderId,
-    );
+  function cancelOrder(orderId: string): boolean {
+    const order = orders.find((item) => item.id === orderId);
 
     if (!order) return false;
 
@@ -1023,29 +897,20 @@ export function OrderProvider({
       return false;
     }
 
-    return updateOrderStatus(
-      orderId,
-      "cancelled",
-    );
+    return updateOrderStatus(orderId, "cancelled");
   }
 
   // ==========================================================
   // CONFIRM PAYMENT
   // ==========================================================
 
-  function confirmPayment(
-    orderId: string,
-  ): boolean {
+  function confirmPayment(orderId: string): boolean {
     const currentOrder = orders.find(
       (order) => order.id === orderId,
     );
 
     if (!currentOrder) {
-      console.error(
-        "Smart Cafe: Order not found:",
-        orderId,
-      );
-
+      console.error("Smart Cafe: Order not found:", orderId);
       return false;
     }
 
@@ -1075,9 +940,7 @@ export function OrderProvider({
     };
 
     const updatedOrders = orders.map((order) =>
-      order.id === orderId
-        ? updatedOrder
-        : order,
+      order.id === orderId ? updatedOrder : order,
     );
 
     saveOrders(updatedOrders);
@@ -1108,7 +971,33 @@ export function OrderProvider({
       cancelOrder,
       confirmPayment,
     }),
-    [orders],
+    [
+      orders,
+
+      // Table dependencies
+      tables,
+      setTableOrder,
+      clearTableOrder,
+      completeTableOrder,
+      cancelTableOrder,
+      updateTableStatus,
+
+      // Reservation dependencies
+      getReservationById,
+      linkReservationToOrder,
+      completeReservationForOrder,
+      unlinkReservationFromOrder,
+
+      // Settings dependency
+      settings,
+
+      // Gaming dependencies
+      startGamingSession,
+      getGamingSessionById,
+      getGamingSessionByOrderId,
+      endGamingSession,
+      updateGamingSessionStatus,
+    ],
   );
 
   return (
@@ -1126,9 +1015,7 @@ export function useOrder(): OrderContextType {
   const context = useContext(OrderContext);
 
   if (!context) {
-    throw new Error(
-      "useOrder must be used inside OrderProvider",
-    );
+    throw new Error("useOrder must be used inside OrderProvider");
   }
 
   return context;
