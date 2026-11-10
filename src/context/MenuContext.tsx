@@ -17,7 +17,6 @@
 import {
   createContext,
   useContext,
-  useMemo,
   useState,
   type ReactNode,
 } from "react";
@@ -809,28 +808,71 @@ export function MenuProvider({
         return getDefaultMenu();
       }
     });
-
   // ==========================================================
   // SAVE MENU
   // ==========================================================
 
   const saveMenu = (updatedMenu: MenuItem[]) => {
-    setMenuItems(updatedMenu);
+    // Keep the previous values in case either write fails.
+    const previousMenu = localStorage.getItem(
+      MENU_STORAGE_KEY,
+    );
+
+    const previousVersion = localStorage.getItem(
+      MENU_VERSION_STORAGE_KEY,
+    );
 
     try {
+      const serializedMenu = JSON.stringify(updatedMenu);
+
+      // Persist the menu first.
       localStorage.setItem(
         MENU_STORAGE_KEY,
-        JSON.stringify(updatedMenu),
+        serializedMenu,
       );
 
+      // Persist the version.
       localStorage.setItem(
         MENU_VERSION_STORAGE_KEY,
         String(MENU_DATA_VERSION),
       );
+
+      // Update React state only after both writes succeed.
+      setMenuItems(updatedMenu);
     } catch (error) {
-      console.error(
-        "Failed to save menu:",
-        error,
+      // Attempt to restore both previous storage values.
+      try {
+        if (previousMenu === null) {
+          localStorage.removeItem(MENU_STORAGE_KEY);
+        } else {
+          localStorage.setItem(
+            MENU_STORAGE_KEY,
+            previousMenu,
+          );
+        }
+
+        if (previousVersion === null) {
+          localStorage.removeItem(
+            MENU_VERSION_STORAGE_KEY,
+          );
+        } else {
+          localStorage.setItem(
+            MENU_VERSION_STORAGE_KEY,
+            previousVersion,
+          );
+        }
+      } catch (rollbackError) {
+        console.error(
+          "Menu storage rollback failed:",
+          rollbackError,
+        );
+      }
+
+      console.error("Failed to save menu:", error);
+
+      throw new Error(
+        "Unable to save menu. Browser storage may be full. Please try a smaller image.",
+        { cause: error },
       );
     }
   };
@@ -958,8 +1000,7 @@ export function MenuProvider({
   // CONTEXT VALUE
   // ==========================================================
 
-  const value = useMemo<MenuContextValue>(
-    () => ({
+  const value: MenuContextValue = {
       menuItems,
       getItemsByCategory,
       getItemById,
@@ -967,9 +1008,7 @@ export function MenuProvider({
       updateMenuItem,
       deleteMenuItem,
       toggleMenuItemAvailability,
-    }),
-    [menuItems],
-  );
+    };
 
   return (
     <MenuContext.Provider value={value}>

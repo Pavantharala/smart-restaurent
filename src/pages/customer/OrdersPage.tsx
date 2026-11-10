@@ -174,13 +174,13 @@ function OrderCard({
   const { date, time } = formatOrderDate(order.createdAt);
 
   // GAMING ACCESS
-  // Preserve existing eligibility: dine-in and waiting-lounge orders.
-  // Cancelled orders cannot access games.
+// Only dine-in and waiting-lounge orders can access games.
+// Cancelled and unpaid orders cannot access games.
   const canPlayGames =
-    (order.type === "dine-in" ||
-      order.type === "waiting-lounge") &&
-    order.status !== "cancelled";
-    order.paymentStatus === "paid";
+  (order.type === "dine-in" ||
+    order.type === "waiting-lounge") &&
+  order.status !== "cancelled" &&
+  order.paymentStatus === "paid";
 
   // Pass the existing order ID and session ID to the gaming system.
   const gamingUrl =

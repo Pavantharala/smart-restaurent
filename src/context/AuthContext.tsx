@@ -1,18 +1,16 @@
-// SMART CAFE - FIREBASE AUTHENTICATION
-// Production login uses Firebase Authentication.
-// Staff/admin permissions are verified through Firestore.
-// Local development access is available only in Vite DEV mode.
 
 import {
   createContext,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
 
 import {
   onAuthStateChanged,
+  signInAnonymously,
   signInWithEmailAndPassword,
   signOut,
 } from "firebase/auth";
@@ -23,6 +21,10 @@ import {
 } from "firebase/firestore";
 
 import { auth, db } from "../firebase";
+
+// =========================================================
+// SMART CAFE - FIREBASE AUTHENTICATION
+// =========================================================
 
 export type UserRole = "admin" | "staff" | null;
 
@@ -40,11 +42,16 @@ interface AuthContextType {
   role: UserRole;
   active: boolean;
   loading: boolean;
+
   loginLocal: (role: "admin" | "staff") => void;
+
   loginWithEmailPassword: (
     email: string,
     password: string,
   ) => Promise<UserRole>;
+
+  continueAsGuest: () => Promise<string>;
+
   logout: () => Promise<void>;
 }
 
@@ -53,7 +60,10 @@ const AuthContext =
 
 const STORAGE_KEY = "smart-cafe-local-dev-user";
 
-// Read a previously selected local development account.
+// =========================================================
+// LOCAL DEVELOPMENT USER
+// =========================================================
+
 function readLocalUser(): LocalUser | null {
   if (!import.meta.env.DEV) return null;
 
@@ -78,16 +88,26 @@ function readLocalUser(): LocalUser | null {
         role: parsed.role,
       };
     }
-  } catch {
-    // Continue without a saved local account.
+  } catch (error) {
+    console.error(
+      "[Smart Cafe] Local session restoration failed:",
+      error,
+    );
   }
 
   return null;
 }
 
-// Read the user's role from their own Firestore document.
-async function getUserRole(uid: string): Promise<UserRole> {
-  const userDocument = await getDoc(doc(db, "users", uid));
+// =========================================================
+// FIRESTORE ROLE VERIFICATION
+// =========================================================
+
+async function getUserRole(
+  uid: string,
+): Promise<UserRole> {
+  const userDocument = await getDoc(
+    doc(db, "users", uid),
+  );
 
   if (!userDocument.exists()) {
     return null;
@@ -101,6 +121,10 @@ async function getUserRole(uid: string): Promise<UserRole> {
 
   return null;
 }
+
+// =========================================================
+// AUTH PROVIDER
+// =========================================================
 
 export function AuthProvider({
   children,
@@ -130,12 +154,20 @@ export function AuthProvider({
     !initialLocalUser,
   );
 
-  // Restore Firebase authentication when the application loads.
+  // Each new authentication event invalidates older role lookups.
+  const authRequestRef = useRef(0);
+
+  // =======================================================
+  // RESTORE AND MONITOR FIREBASE AUTHENTICATION
+  // =======================================================
+
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(
       auth,
       async (firebaseUser) => {
-        // Local development access takes priority in DEV mode.
+        const requestId = ++authRequestRef.current;
+
+        // Local development login takes priority in DEV mode.
         const localUser = readLocalUser();
 
         if (localUser) {
@@ -143,20 +175,32 @@ export function AuthProvider({
             uid: localUser.uid,
             email: localUser.email,
           });
+
           setRole(localUser.role);
           setActive(true);
           setLoading(false);
+
           return;
         }
 
+        // No Firebase account is currently authenticated.
         if (!firebaseUser) {
           setUser(null);
           setRole(null);
           setActive(false);
           setLoading(false);
+
           return;
         }
 
+        // Do not grant access until Firestore role verification.
+        setUser({
+          uid: firebaseUser.uid,
+          email: firebaseUser.email ?? "",
+        });
+
+        setRole(null);
+        setActive(false);
         setLoading(true);
 
         try {
@@ -164,38 +208,48 @@ export function AuthProvider({
             firebaseUser.uid,
           );
 
-          setUser({
-            uid: firebaseUser.uid,
-            email: firebaseUser.email ?? "",
-          });
+          // Ignore results from outdated authentication events.
+          if (requestId !== authRequestRef.current) {
+            return;
+          }
 
           setRole(verifiedRole);
           setActive(Boolean(verifiedRole));
         } catch (error) {
+          if (requestId !== authRequestRef.current) {
+            return;
+          }
+
           console.error(
             "[Smart Cafe] Role verification failed:",
             error,
           );
 
-          setUser({
-            uid: firebaseUser.uid,
-            email: firebaseUser.email ?? "",
-          });
-
           setRole(null);
           setActive(false);
         } finally {
-          setLoading(false);
+          if (requestId === authRequestRef.current) {
+            setLoading(false);
+          }
         }
       },
     );
 
-    return unsubscribe;
+    return () => {
+      // Invalidate outstanding asynchronous role checks.
+      authRequestRef.current += 1;
+      unsubscribe();
+    };
   }, []);
 
-  // Local development login. Never available in production.
-  function loginLocal(nextRole: "admin" | "staff") {
+  // =======================================================
+  // LOCAL DEVELOPMENT LOGIN
+  // =======================================================
+
+  function loginLocal(nextRole: "admin" | "staff"): void {
     if (!import.meta.env.DEV) return;
+
+    authRequestRef.current += 1;
 
     const localUser: LocalUser = {
       uid: `local-${nextRole}`,
@@ -220,24 +274,40 @@ export function AuthProvider({
         STORAGE_KEY,
         JSON.stringify(localUser),
       );
-    } catch {
-      // Current development session can still work.
+    } catch (error) {
+      console.error(
+        "[Smart Cafe] Could not save local development session:",
+        error,
+      );
     }
   }
 
-  // Production login using Firebase email/password.
+  // =======================================================
+  // FIREBASE EMAIL/PASSWORD LOGIN
+  // =======================================================
+
   async function loginWithEmailPassword(
     email: string,
     password: string,
   ): Promise<UserRole> {
+    authRequestRef.current += 1;
+
     setLoading(true);
+    setUser(null);
+    setRole(null);
+    setActive(false);
+
+    let attemptedUid: string | null = null;
 
     try {
       // Remove any previous local development session.
       try {
         sessionStorage.removeItem(STORAGE_KEY);
-      } catch {
-        // Continue with Firebase authentication.
+      } catch (error) {
+        console.error(
+          "[Smart Cafe] Could not clear local development session:",
+          error,
+        );
       }
 
       const credential = await signInWithEmailAndPassword(
@@ -246,10 +316,18 @@ export function AuthProvider({
         password,
       );
 
-      // Verify that this account has an authorized role.
+      attemptedUid = credential.user.uid;
+
+      // Verify the account's role in Firestore.
       const verifiedRole = await getUserRole(
-        credential.user.uid,
+        attemptedUid,
       );
+
+      // Ignore this login result if another account has
+      // become authenticated while role verification ran.
+      if (auth.currentUser?.uid !== attemptedUid) {
+        return null;
+      }
 
       if (!verifiedRole) {
         await signOut(auth);
@@ -260,7 +338,7 @@ export function AuthProvider({
       }
 
       setUser({
-        uid: credential.user.uid,
+        uid: attemptedUid,
         email: credential.user.email ?? "",
       });
 
@@ -269,32 +347,124 @@ export function AuthProvider({
 
       return verifiedRole;
     } catch (error) {
-      setUser(null);
-      setRole(null);
-      setActive(false);
+      // Do not let an older failed login clear a newer account.
+      if (
+        !attemptedUid ||
+        auth.currentUser?.uid === attemptedUid ||
+        auth.currentUser === null
+      ) {
+        if (
+          !attemptedUid ||
+          auth.currentUser === null ||
+          auth.currentUser.uid === attemptedUid
+        ) {
+          setUser(null);
+          setRole(null);
+          setActive(false);
+        }
+      }
 
       throw error;
     } finally {
-      setLoading(false);
+      // The Firebase listener also manages loading state.
+      // Avoid changing state for a different authenticated account.
+      if (
+        !attemptedUid ||
+        auth.currentUser?.uid === attemptedUid ||
+        auth.currentUser === null
+      ) {
+        setLoading(false);
+      }
     }
   }
 
-  // Sign out from Firebase and clear local development access.
+  // =======================================================
+  // GUEST AUTHENTICATION
+  // =======================================================
+
+  async function continueAsGuest(): Promise<string> {
+    // Do not replace a local development admin/staff session.
+    if (readLocalUser()) {
+      throw new Error(
+        "A local development account is already active.",
+      );
+    }
+
+    // Reuse an existing anonymous guest session.
+    const currentUser = auth.currentUser;
+
+    if (currentUser?.isAnonymous) {
+      return currentUser.uid;
+    }
+
+    // Never replace an existing staff/admin account.
+    if (currentUser) {
+      throw new Error(
+        "Please sign out of the existing account before continuing as a guest.",
+      );
+    }
+
+    setLoading(true);
+
+    try {
+      // Create a Firebase anonymous account.
+      const credential = await signInAnonymously(auth);
+
+      console.log(
+        "[Smart Cafe] Guest session created:",
+        credential.user.uid,
+      );
+
+      // Return the Firebase UID for customer-profile association.
+      return credential.user.uid;
+    } catch (error) {
+      console.error(
+        "[Smart Cafe] Guest authentication failed:",
+        error,
+      );
+
+      if (auth.currentUser === null) {
+        setLoading(false);
+      }
+
+      throw error;
+    }
+  }
+
+  // =======================================================
+  // LOGOUT
+  // =======================================================
+
   async function logout(): Promise<void> {
     try {
       await signOut(auth);
     } finally {
-      setUser(null);
-      setRole(null);
-      setActive(false);
-
+      // Clear local development access as well.
       try {
         sessionStorage.removeItem(STORAGE_KEY);
-      } catch {
-        // Ignore unavailable browser storage.
+      } catch (error) {
+        console.error(
+          "[Smart Cafe] Could not clear local session:",
+          error,
+        );
+      }
+
+      // Do not clear a newer Firebase login if one started
+      // while the logout request was running.
+      if (auth.currentUser === null) {
+        authRequestRef.current += 1;
+
+        setUser(null);
+        setRole(null);
+        setActive(false);
+        setLoading(false);
       }
     }
   }
+
+  // =======================================================
+  // CONTEXT
+  // =======================================================
 
   return (
     <AuthContext.Provider
@@ -305,6 +475,7 @@ export function AuthProvider({
         loading,
         loginLocal,
         loginWithEmailPassword,
+        continueAsGuest,
         logout,
       }}
     >
@@ -312,6 +483,10 @@ export function AuthProvider({
     </AuthContext.Provider>
   );
 }
+
+// =========================================================
+// AUTH HOOK
+// =========================================================
 
 export function useAuth() {
   const context = useContext(AuthContext);

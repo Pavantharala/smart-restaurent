@@ -1,6 +1,9 @@
 
 import { useState } from "react";
-import type { FormEvent } from "react";
+import type {
+  ChangeEvent,
+  FormEvent,
+} from "react";
 import { useNavigate } from "react-router-dom";
 
 import {
@@ -19,33 +22,24 @@ import type {
 // ============================================================
 // SMART CAFE - ADMIN ADD MENU ITEM
 //
-// PHASE 16.4 + 16.9 + PHASE 22.3
+// PHASE 16.4 + 16.9 + PHASE 22.3 + PHASE 32.2
 //
-// IMPORTANT INPUT DESIGN:
-//
-// Number inputs are stored temporarily as strings while the
-// administrator is typing.
-//
-// Example:
-//
-// Input → "100"
-// Delete → "10"
-// Delete → "1"
-// Delete → ""
-// Type → "12"
-//
-// We convert these strings to numbers ONLY when saving.
-//
-// This prevents React from interfering while the user edits
-// a number field.
-//
-// PHASE 22.3:
-// Added grouped customizations with:
-// - Single or multiple selection
-// - Required or optional groups
+// Features:
+// - Basic menu item information
+// - Pricing and preparation time
+// - Computer image upload (maximum 1 MB)
+// - Image path / URL support
+// - Image preview and removal
+// - Simple customizations
+// - Advanced customization groups
+// - Single and multiple selection
+// - Required and optional groups
 // - Minimum and maximum selections
-// - Individual option prices
 // - Option availability
+// - Safe menu saving with error handling
+//
+// Number inputs remain strings while editing.
+// They are converted into numbers only when saving.
 // ============================================================
 
 // ============================================================
@@ -62,6 +56,12 @@ const CATEGORY_OPTIONS: {
   { value: "desserts", label: "Desserts" },
   { value: "specials", label: "Specials" },
 ];
+
+// ============================================================
+// IMAGE CONFIGURATION
+// ============================================================
+
+const MAX_IMAGE_SIZE = 1024 * 1024; // 1 MB
 
 // ============================================================
 // INITIAL FORM
@@ -108,6 +108,10 @@ function createGroupId(): string {
     .slice(2, 8)}`;
 }
 
+// ============================================================
+// MAIN COMPONENT
+// ============================================================
+
 export default function AddMenuItemPage() {
   // ==========================================================
   // NAVIGATION
@@ -123,9 +127,6 @@ export default function AddMenuItemPage() {
 
   // ==========================================================
   // MAIN FORM STATE
-  //
-  // Text values and non-editing values stay here.
-  // Number fields are handled separately below.
   // ==========================================================
 
   const [form, setForm] =
@@ -134,7 +135,7 @@ export default function AddMenuItemPage() {
   // ==========================================================
   // TEMPORARY NUMBER INPUT STATE
   //
-  // These MUST be strings.
+  // These values MUST remain strings while typing.
   // ==========================================================
 
   const [numberInputs, setNumberInputs] = useState({
@@ -156,10 +157,7 @@ export default function AddMenuItemPage() {
   const [error, setError] = useState("");
 
   // ==========================================================
-  // PHASE 22.3 - GROUP BUILDER STATE
-  //
-  // We build a group and its options first.
-  // The group is added to the menu item only when complete.
+  // GROUP BUILDER STATE
   // ==========================================================
 
   const [groupName, setGroupName] = useState("");
@@ -202,11 +200,66 @@ export default function AddMenuItemPage() {
   };
 
   // ==========================================================
+  // PHASE 32.2 - IMAGE UPLOAD
+  //
+  // Allows administrators to upload an image from their
+  // computer instead of entering only an image URL.
+  //
+  // The image is converted into a Base64 data URL.
+  // This allows the existing menu storage system to save it.
+  //
+  // Maximum source file size: 1 MB.
+  // ==========================================================
+const handleImageUpload = (
+  event: ChangeEvent<HTMLInputElement>,
+) => {
+  setError("");
+
+  const input = event.currentTarget;
+  const file = input.files?.[0];
+
+  if (!file) {
+    return;
+  }
+
+  if (!file.type.startsWith("image/")) {
+    setError("Please select a valid image file.");
+    input.value = "";
+    return;
+  }
+
+  if (file.size > MAX_IMAGE_SIZE) {
+    setError("Image size must not exceed 1 MB.");
+    input.value = "";
+    return;
+  }
+
+  const reader = new FileReader();
+
+  reader.onload = () => {
+    if (typeof reader.result !== "string") {
+      setError("Unable to process the selected image.");
+      return;
+    }
+
+    updateField("image", reader.result);
+  };
+
+  reader.onerror = () => {
+    setError("Unable to read the selected image.");
+  };
+
+  reader.readAsDataURL(file);
+
+  // Allow selecting the same file again.
+  input.value = "";
+};
+
+
+  // ==========================================================
   // NUMBER INPUT HANDLER
   //
-  // IMPORTANT:
   // We do NOT convert to Number() here.
-  //
   // We keep exactly what the user typed.
   // ==========================================================
 
@@ -260,7 +313,6 @@ export default function AddMenuItemPage() {
   // ADD LEGACY CUSTOMIZATION
   //
   // Kept for compatibility with the existing menu system.
-  // Use grouped customizations for new configurable choices.
   // ==========================================================
 
   const handleAddCustomization = () => {
@@ -320,10 +372,7 @@ export default function AddMenuItemPage() {
   };
 
   // ==========================================================
-  // PHASE 22.3 - GROUP SELECTION TYPE CHANGE
-  //
-  // Single selection permits at most one selected option.
-  // Multiple selection can permit several selected options.
+  // GROUP SELECTION TYPE CHANGE
   // ==========================================================
 
   const handleGroupSelectionTypeChange = (
@@ -343,13 +392,12 @@ export default function AddMenuItemPage() {
   };
 
   // ==========================================================
-  // PHASE 22.3 - REQUIRED GROUP CHANGE
+  // REQUIRED GROUP CHANGE
   // ==========================================================
 
   const handleGroupRequiredChange = (required: boolean) => {
     setGroupRequired(required);
 
-    // A required group must have at least one selection.
     if (required) {
       setGroupMinSelections("1");
     } else if (groupMinSelections === "1") {
@@ -358,7 +406,7 @@ export default function AddMenuItemPage() {
   };
 
   // ==========================================================
-  // PHASE 22.3 - ADD OPTION TO DRAFT GROUP
+  // ADD OPTION TO DRAFT GROUP
   // ==========================================================
 
   const handleAddDraftOption = () => {
@@ -403,9 +451,7 @@ export default function AddMenuItemPage() {
   };
 
   // ==========================================================
-  // PHASE 22.3 - EDIT A DRAFT OPTION
-  //
-  // Options remain editable until the group is added.
+  // EDIT A DRAFT OPTION
   // ==========================================================
 
   const updateDraftOption = (
@@ -451,7 +497,7 @@ export default function AddMenuItemPage() {
   };
 
   // ==========================================================
-  // PHASE 22.3 - REMOVE A DRAFT OPTION
+  // REMOVE A DRAFT OPTION
   // ==========================================================
 
   const handleRemoveDraftOption = (id: string) => {
@@ -461,7 +507,7 @@ export default function AddMenuItemPage() {
   };
 
   // ==========================================================
-  // PHASE 22.3 - ADD COMPLETED GROUP TO MENU ITEM
+  // ADD COMPLETED GROUP TO MENU ITEM
   // ==========================================================
 
   const handleAddCustomizationGroup = () => {
@@ -593,7 +639,7 @@ export default function AddMenuItemPage() {
   };
 
   // ==========================================================
-  // PHASE 22.3 - REMOVE A COMPLETED GROUP
+  // REMOVE A COMPLETED GROUP
   // ==========================================================
 
   const handleRemoveCustomizationGroup = (id: string) => {
@@ -627,7 +673,7 @@ export default function AddMenuItemPage() {
     }
 
     // ========================================================
-    // CONVERT PRICE STRING → NUMBER
+    // CONVERT PRICE STRING TO NUMBER
     // ========================================================
 
     const priceText = numberInputs.price.trim();
@@ -701,10 +747,7 @@ export default function AddMenuItemPage() {
     );
 
     // ========================================================
-    // FINAL DATA
-    //
-    // At this point all number strings have been safely
-    // converted into numbers.
+    // FINAL MENU ITEM DATA
     // ========================================================
 
     const menuItem: CreateMenuItemInput = {
@@ -730,25 +773,34 @@ export default function AddMenuItemPage() {
       // Keep the existing customization system working.
       customizations: form.customizations ?? [],
 
-      // Phase 22.3: save the new grouped customization data.
+      // Save advanced customization groups.
       customizationGroups: form.customizationGroups ?? [],
     };
 
     // ========================================================
     // SAVE TO MENU CONTEXT
+    //
+    // Navigate only after the save operation succeeds.
+    // If localStorage fails, show an error and stay here.
     // ========================================================
 
-    addMenuItem(menuItem);
+    try {
+      addMenuItem(menuItem);
 
-    // ========================================================
-    // RETURN TO ADMIN MENU
-    // ========================================================
+      navigate("/admin/menu");
+    } catch (saveError) {
+      console.error("Failed to add menu item:", saveError);
 
-    navigate("/admin/menu");
+      setError(
+        saveError instanceof Error
+          ? saveError.message
+          : "Unable to save menu item. Please try again.",
+      );
+    }
   };
 
   // ==========================================================
-  // REUSABLE INPUT STYLE
+  // REUSABLE INPUT STYLES
   // ==========================================================
 
   const inputStyle = {
@@ -960,36 +1012,78 @@ export default function AddMenuItemPage() {
         </div>
 
         {/* ==================================================
-            IMAGE
+            PHASE 32.2 - IMAGE UPLOAD
         ================================================== */}
 
         <div style={sectionStyle}>
           <h2>Image</h2>
 
-          <label style={labelStyle}>Image Path / URL</label>
+          <label style={labelStyle}>
+            Upload Image from Computer
+          </label>
 
           <input
-            type="text"
-            value={form.image ?? ""}
-            onChange={(event) =>
-              updateField("image", event.target.value)
-            }
-            placeholder="/images/food/burger.jpg"
+            type="file"
+            accept="image/*"
+            onChange={handleImageUpload}
             style={inputStyle}
           />
 
+          <p style={{ fontSize: "13px", opacity: 0.7 }}>
+            Select an image from your computer. Maximum file
+            size: 1 MB.
+          </p>
+
+          <label style={labelStyle}>
+            Image Path / URL
+          </label>
+
+          <input
+            type="text"
+            value={
+              form.image?.startsWith("data:image/")
+                ? ""
+                : form.image ?? ""
+            }
+            onChange={(event) =>
+              updateField("image", event.target.value)
+            }
+            placeholder={
+              form.image?.startsWith("data:image/")
+                ? "Computer image uploaded successfully"
+                : "/images/food/burger.jpg"
+            }
+            style={inputStyle}
+          />
+
+          {/* IMAGE PREVIEW */}
+
           {form.image && (
-            <img
-              src={form.image}
-              alt="Menu item preview"
-              style={{
-                width: "220px",
-                height: "160px",
-                objectFit: "cover",
-                marginTop: "14px",
-                borderRadius: "10px",
-              }}
-            />
+            <div style={{ marginTop: "14px" }}>
+              <img
+                src={form.image}
+                alt="Menu item preview"
+                style={{
+                  width: "220px",
+                  height: "160px",
+                  objectFit: "cover",
+                  borderRadius: "10px",
+                  display: "block",
+                }}
+              />
+
+              <button
+                type="button"
+                onClick={() => updateField("image", "")}
+                style={{
+                  marginTop: "10px",
+                  padding: "8px 14px",
+                  cursor: "pointer",
+                }}
+              >
+                Remove Image
+              </button>
+            </div>
           )}
         </div>
 
@@ -1119,7 +1213,7 @@ export default function AddMenuItemPage() {
         </div>
 
         {/* ==================================================
-            PHASE 22.3 - ADVANCED CUSTOMIZATION GROUP BUILDER
+            ADVANCED CUSTOMIZATION GROUP BUILDER
         ================================================== */}
 
         <div style={sectionStyle}>

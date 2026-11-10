@@ -87,66 +87,19 @@ export default function GamingPage() {
   const [remainingSeconds, setRemainingSeconds] =
     useState(0);
 
-  const [error, setError] =
-    useState<string | null>(null);
-
-  // =========================================================
-  // VALIDATION
-  // =========================================================
-
-  useEffect(() => {
-    if (!gamingSession) {
-      setError(
-        "No active gaming session was found."
-      );
-
-      return;
-    }
-
-    if (!order) {
-      setError(
-        "The order connected to this gaming session was not found."
-      );
-
-      return;
-    }
-
-    if (
-      gamingSession.orderId !== order.id
-    ) {
-      setError(
-        "Invalid gaming session and order relationship."
-      );
-
-      return;
-    }
-
-    if (
-      order.type !== "dine-in" &&
-      order.type !== "waiting-lounge"
-    ) {
-      setError(
-        "Gaming is not available for this order."
-      );
-
-      return;
-    }
-
-    if (
-      gamingSession.status === "cancelled"
-    ) {
-      setError(
-        "This gaming session has been cancelled."
-      );
-
-      return;
-    }
-
-    setError(null);
-  }, [
-    gamingSession,
-    order,
-  ]);
+  const error =
+  !gamingSession
+    ? "No active gaming session was found."
+    : !order
+      ? "The order connected to this gaming session was not found."
+      : gamingSession.orderId !== order.id
+        ? "Invalid gaming session and order relationship."
+        : order.type !== "dine-in" &&
+            order.type !== "waiting-lounge"
+          ? "Gaming is not available for this order."
+          : gamingSession.status === "cancelled"
+            ? "This gaming session has been cancelled."
+            : null;
 
   // =========================================================
   // TIMER

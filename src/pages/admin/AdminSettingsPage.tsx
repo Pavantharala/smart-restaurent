@@ -1,9 +1,10 @@
 
 // =========================================================
 // SMART CAFE - ADMIN SETTINGS PAGE
+// Phase 32.4 - Payment Configuration + UPI QR Upload
 // =========================================================
 
-import { useState } from "react";
+import { useState, type ChangeEvent } from "react";
 
 import { useSettings } from "../../context/SettingsContext";
 import type { CafeSettings } from "../../types/Settings";
@@ -44,12 +45,157 @@ export default function AdminSettingsPage() {
   const [hasChanges, setHasChanges] = useState(false);
   const [validationError, setValidationError] = useState("");
 
+  // ============================================================
+  // UPDATE DRAFT SETTINGS
+  // ============================================================
+
   function updateDraft(updates: Partial<CafeSettings>) {
     setDraftSettings((current) => ({ ...current, ...updates }));
     setHasChanges(true);
     setSaved(false);
     setValidationError("");
   }
+
+  // ============================================================
+  // UPI QR IMAGE UPLOAD
+  // Resize and compress before saving in browser storage.
+  // ============================================================
+
+  function handleUpiQrUpload(
+    event: ChangeEvent<HTMLInputElement>,
+  ) {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+
+    input.value = "";
+
+    if (!file) return;
+
+    if (
+      !["image/png", "image/jpeg", "image/webp"].includes(file.type)
+    ) {
+      setValidationError(
+        "Please upload a PNG, JPG, or WebP QR image.",
+      );
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      setValidationError(
+        "QR image must be smaller than 5 MB.",
+      );
+      return;
+    }
+
+    const imageUrl = URL.createObjectURL(file);
+    const image = new Image();
+
+    image.onload = () => {
+      URL.revokeObjectURL(imageUrl);
+
+      const maxDimension = 600;
+
+      const scale = Math.min(
+        1,
+        maxDimension / Math.max(image.width, image.height),
+      );
+
+      const canvas = document.createElement("canvas");
+
+      canvas.width = Math.max(
+        1,
+        Math.round(image.width * scale),
+      );
+
+      canvas.height = Math.max(
+        1,
+        Math.round(image.height * scale),
+      );
+
+      const context = canvas.getContext("2d");
+
+      if (!context) {
+        setValidationError(
+          "Could not process this QR image.",
+        );
+        return;
+      }
+
+      context.fillStyle = "#ffffff";
+
+      context.fillRect(
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      );
+
+      context.drawImage(
+        image,
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+      );
+
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) {
+            setValidationError(
+              "Could not compress the QR image.",
+            );
+            return;
+          }
+
+          if (blob.size > 260 * 1024) {
+            setValidationError(
+              "This QR image is too large after compression. Please choose a simpler image.",
+            );
+            return;
+          }
+
+          const reader = new FileReader();
+
+          reader.onload = () => {
+            if (typeof reader.result !== "string") {
+              setValidationError(
+                "Could not read the QR image.",
+              );
+              return;
+            }
+
+            updateDraft({
+              upiQrImage: reader.result,
+            });
+          };
+
+          reader.onerror = () => {
+            setValidationError(
+              "Could not read the QR image.",
+            );
+          };
+
+          reader.readAsDataURL(blob);
+        },
+        "image/jpeg",
+        0.82,
+      );
+    };
+
+    image.onerror = () => {
+      URL.revokeObjectURL(imageUrl);
+
+      setValidationError(
+        "This image could not be opened.",
+      );
+    };
+
+    image.src = imageUrl;
+  }
+
+  // ============================================================
+  // NUMERIC INPUT HELPERS
+  // ============================================================
 
   function getNumberInputValue(key: NumericSettingKey) {
     return numberInputs[key] !== undefined
@@ -75,6 +221,10 @@ export default function AdminSettingsPage() {
     setValidationError("");
   }
 
+  // ============================================================
+  // TIME VALIDATION
+  // ============================================================
+
   function timeToMinutes(value: string): number | null {
     if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)) {
       return null;
@@ -84,6 +234,10 @@ export default function AdminSettingsPage() {
 
     return hours * 60 + minutes;
   }
+
+  // ============================================================
+  // SETTINGS VALIDATION
+  // ============================================================
 
   function validateSettings(values: CafeSettings): string {
     if (!values.restaurantName.trim()) {
@@ -98,8 +252,13 @@ export default function AdminSettingsPage() {
       return "GST rate must be between 0% and 100%.";
     }
 
-    const opening = timeToMinutes(values.restaurantOpeningTime);
-    const closing = timeToMinutes(values.restaurantClosingTime);
+    const opening = timeToMinutes(
+      values.restaurantOpeningTime,
+    );
+
+    const closing = timeToMinutes(
+      values.restaurantClosingTime,
+    );
 
     if (opening === null || closing === null) {
       return "Enter valid restaurant opening and closing times.";
@@ -162,7 +321,8 @@ export default function AdminSettingsPage() {
     if (
       values.gamingClosingCountdownMinutes < 0 ||
       values.gamingClosingCountdownMinutes > 60 ||
-      values.gamingClosingCountdownMinutes > values.gamingDurationMinutes
+      values.gamingClosingCountdownMinutes >
+        values.gamingDurationMinutes
     ) {
       return "Gaming countdown must be between 0 and 60 minutes and cannot exceed gaming duration.";
     }
@@ -234,8 +394,45 @@ export default function AdminSettingsPage() {
       return "Partial payment cannot exceed the reservation amount.";
     }
 
+    // ========================================================
+    // UPI CONFIGURATION VALIDATION
+    // ========================================================
+
+    const upiId = values.upiId.trim();
+
+    if (upiId) {
+      const upiPattern =
+        /^[A-Za-z0-9._-]{2,100}@[A-Za-z0-9.-]{2,64}$/;
+
+      if (!upiPattern.test(upiId)) {
+        return "Enter a valid UPI ID. Example: restaurant@bank.";
+      }
+    }
+
+    if (values.upiPaymentsEnabled) {
+      if (!upiId) {
+        return "Enter a UPI ID before enabling UPI payments.";
+      }
+
+      if (!values.upiPayeeName.trim()) {
+        return "UPI payee name is required when UPI payments are enabled.";
+      }
+    }
+
+    if (!values.upiPayeeName.trim()) {
+      return "UPI payee name cannot be empty.";
+    }
+
+    if (!values.paymentDisplayName.trim()) {
+      return "Payment display name is required.";
+    }
+
     return "";
   }
+
+  // ============================================================
+  // SAVE SETTINGS
+  // ============================================================
 
   function handleSave() {
     const cleanedSettings: CafeSettings = {
@@ -262,7 +459,10 @@ export default function AdminSettingsPage() {
       const rawValue = numberInputs[key];
 
       if (rawValue === "") {
-        setValidationError("Please fill in every numeric field.");
+        setValidationError(
+          "Please fill in every numeric field.",
+        );
+
         setSaved(false);
         return;
       }
@@ -271,7 +471,10 @@ export default function AdminSettingsPage() {
         const numberValue = Number(rawValue);
 
         if (!Number.isFinite(numberValue)) {
-          setValidationError("Please enter valid numeric values.");
+          setValidationError(
+            "Please enter valid numeric values.",
+          );
+
           setSaved(false);
           return;
         }
@@ -288,13 +491,27 @@ export default function AdminSettingsPage() {
       return;
     }
 
-    updateSettings(cleanedSettings);
+    const savedSuccessfully = updateSettings(cleanedSettings);
+
+    if (!savedSuccessfully) {
+      setValidationError(
+        "Settings could not be saved. Check browser storage and try again.",
+      );
+
+      setSaved(false);
+      return;
+    }
+
     setDraftSettings(cleanedSettings);
     setNumberInputs({});
     setHasChanges(false);
     setValidationError("");
     setSaved(true);
   }
+
+  // ============================================================
+  // RESET SETTINGS
+  // ============================================================
 
   function handleReset() {
     if (
@@ -305,9 +522,23 @@ export default function AdminSettingsPage() {
       return;
     }
 
-    resetSettings();
+    const resetSuccessfully = resetSettings();
+
+    if (!resetSuccessfully) {
+      setValidationError(
+        "Settings could not be reset. Check browser storage and try again.",
+      );
+
+      setSaved(false);
+      return;
+    }
+
     window.location.reload();
   }
+
+  // ============================================================
+  // NUMERIC FIELD
+  // ============================================================
 
   function numberField(
     key: NumericSettingKey,
@@ -360,6 +591,10 @@ export default function AdminSettingsPage() {
     );
   }
 
+  // ============================================================
+  // TIME FIELD
+  // ============================================================
+
   function timeField(
     key: MealTimeKey,
     label: string,
@@ -384,6 +619,65 @@ export default function AdminSettingsPage() {
       </label>
     );
   }
+
+  // ============================================================
+  // TEXT FIELD
+  // ============================================================
+
+  function textField(
+    key:
+      | "upiId"
+      | "upiPayeeName"
+      | "paymentDisplayName"
+      | "paymentInstructions",
+    label: string,
+    help: string,
+    placeholder: string,
+    multiline = false,
+  ) {
+    return (
+      <label
+        className={`admin-settings-field ${
+          multiline ? "admin-settings-full" : ""
+        }`}
+        key={key}
+      >
+        <span>{label}</span>
+
+        {multiline ? (
+          <textarea
+            rows={3}
+            value={draftSettings[key]}
+            placeholder={placeholder}
+            maxLength={500}
+            onChange={(event) =>
+              updateDraft({
+                [key]: event.target.value,
+              })
+            }
+          />
+        ) : (
+          <input
+            type="text"
+            value={draftSettings[key]}
+            placeholder={placeholder}
+            maxLength={key === "upiId" ? 120 : 100}
+            onChange={(event) =>
+              updateDraft({
+                [key]: event.target.value,
+              })
+            }
+          />
+        )}
+
+        <small>{help}</small>
+      </label>
+    );
+  }
+
+  // ============================================================
+  // TOGGLE FIELD
+  // ============================================================
 
   function toggleField(
     title: string,
@@ -411,6 +705,10 @@ export default function AdminSettingsPage() {
     );
   }
 
+  // ============================================================
+  // PAGE UI
+  // ============================================================
+
   return (
     <main className="admin-settings-page">
       <header className="admin-settings-page-header">
@@ -422,7 +720,8 @@ export default function AdminSettingsPage() {
           <h1>Admin Settings</h1>
 
           <p>
-            Configure restaurant operations, reservations and gaming.
+            Configure restaurant operations, reservations,
+            payments and gaming.
           </p>
         </div>
 
@@ -461,6 +760,7 @@ export default function AdminSettingsPage() {
       )}
 
       {/* RESTAURANT INFORMATION */}
+
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Restaurant Information</h2>
@@ -545,6 +845,7 @@ export default function AdminSettingsPage() {
       </section>
 
       {/* GST CONFIGURATION */}
+
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>GST & Billing</h2>
@@ -568,7 +869,154 @@ export default function AdminSettingsPage() {
         </div>
       </section>
 
+      {/* PAYMENT CONFIGURATION */}
+
+      <section className="admin-settings-card">
+        <div className="admin-settings-card-header">
+          <h2>Payment Configuration</h2>
+          <p>
+            Manage the payment details displayed to customers.
+            You can change these details without editing source code.
+          </p>
+        </div>
+
+        <div className="admin-settings-notice">
+          Smart Cafe supports a restaurant UPI QR image or a
+          generated UPI payment QR. These QR codes provide payment
+          instructions only. They do not verify or confirm payment.
+        </div>
+
+        <h3>UPI Payment Details</h3>
+
+        <div className="admin-settings-grid">
+          {textField(
+            "upiId",
+            "UPI ID",
+            "Example: smartcafe@bank. Enter the restaurant's UPI ID.",
+            "restaurant@bank",
+          )}
+
+          {textField(
+            "upiPayeeName",
+            "UPI Payee / Restaurant Name",
+            "The name customers should see as the payment recipient.",
+            "Smart Cafe",
+          )}
+
+          {textField(
+            "paymentDisplayName",
+            "Payment Display Name",
+            "The heading shown in the customer payment section.",
+            "Smart Cafe Payments",
+          )}
+
+          {textField(
+            "paymentInstructions",
+            "Customer Payment Instructions",
+            "Instructions displayed to customers during checkout.",
+            "Follow the instructions shown on the payment screen.",
+            true,
+          )}
+        </div>
+
+        {/* UPI QR IMAGE UPLOAD */}
+
+        <div className="admin-upi-qr-upload">
+          <div>
+            <h4>Restaurant UPI QR Image</h4>
+
+            <p>
+              Upload your restaurant's payment QR. Customers
+              will see this image when they select UPI at checkout.
+            </p>
+          </div>
+
+          <label className="admin-upi-qr-upload-button">
+            <span>
+              {draftSettings.upiQrImage
+                ? "Replace QR Image"
+                : "Upload QR Image"}
+            </span>
+
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              onChange={handleUpiQrUpload}
+            />
+          </label>
+
+          {draftSettings.upiQrImage && (
+            <div className="admin-upi-qr-preview">
+              <img
+                src={draftSettings.upiQrImage}
+                alt="Restaurant UPI QR preview"
+              />
+
+              <button
+                type="button"
+                className="admin-settings-button admin-settings-button-danger"
+                onClick={() =>
+                  updateDraft({ upiQrImage: "" })
+                }
+              >
+                Remove QR Image
+              </button>
+            </div>
+          )}
+
+          <small>
+            PNG, JPG, or WebP. Maximum original image size:
+            5 MB. The image is compressed before saving.
+          </small>
+        </div>
+
+        {toggleField(
+          "Enable UPI Payments",
+          "Allow UPI as a configured payment option. Payment must still be verified by staff.",
+          draftSettings.upiPaymentsEnabled,
+          (checked) =>
+            updateDraft({
+              upiPaymentsEnabled: checked,
+            }),
+          "Enable UPI payments",
+        )}
+
+        <div className="admin-settings-divider" />
+
+        <h3>Other Payment Methods</h3>
+
+        {toggleField(
+          "Enable Card Payments",
+          "Configure card payments for future payment gateway integration.",
+          draftSettings.cardPaymentsEnabled,
+          (checked) =>
+            updateDraft({
+              cardPaymentsEnabled: checked,
+            }),
+          "Enable card payments",
+        )}
+
+        {toggleField(
+          "Enable Counter Payments",
+          "Allow customers to choose payment at the restaurant counter. Staff must confirm receipt.",
+          draftSettings.counterPaymentsEnabled,
+          (checked) =>
+            updateDraft({
+              counterPaymentsEnabled: checked,
+            }),
+          "Enable counter payments",
+        )}
+
+        <div className="admin-settings-notice">
+          <strong>Payment security:</strong> Never enter a payment
+          gateway secret key here. Secret credentials must be stored
+          securely on the server. A payment screenshot or QR scan
+          alone does not confirm that an order has been paid.
+        </div>
+      </section>
+
       {/* RESERVATION MEAL TIMINGS */}
+
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Reservation Meal Timings</h2>
@@ -588,7 +1036,7 @@ export default function AdminSettingsPage() {
           {timeField(
             "lunchEndTime",
             "Lunch End Time",
-            "Initial default: 6:00 PM",
+            "Initial default: 3:00 PM",
           )}
 
           {timeField(
@@ -614,6 +1062,7 @@ export default function AdminSettingsPage() {
       </section>
 
       {/* GAMING */}
+
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Gaming</h2>
@@ -640,6 +1089,7 @@ export default function AdminSettingsPage() {
       </section>
 
       {/* TABLE CLEANING */}
+
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Table Cleaning</h2>
@@ -661,6 +1111,7 @@ export default function AdminSettingsPage() {
       </section>
 
       {/* WAITING LOUNGE AND QUEUE */}
+
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Waiting Lounge & Queue</h2>
@@ -697,6 +1148,7 @@ export default function AdminSettingsPage() {
       </section>
 
       {/* RESERVATIONS */}
+
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Reservations</h2>
@@ -778,6 +1230,7 @@ export default function AdminSettingsPage() {
       </section>
 
       {/* AUTOMATIC RESERVATION EXPIRY */}
+
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Automatic Reservation Expiry</h2>
@@ -819,6 +1272,7 @@ export default function AdminSettingsPage() {
       </section>
 
       {/* LUCKY DRAW */}
+
       <section className="admin-settings-card">
         <div className="admin-settings-card-header">
           <h2>Lucky Draw</h2>
@@ -838,6 +1292,7 @@ export default function AdminSettingsPage() {
       </section>
 
       {/* SAVE SETTINGS */}
+
       <footer className="admin-settings-footer">
         <div>
           <h2>Save Settings</h2>
@@ -855,6 +1310,7 @@ export default function AdminSettingsPage() {
       </footer>
 
       {/* RESET SETTINGS */}
+
       <section className="admin-settings-card admin-settings-reset-card">
         <div>
           <h2>Reset Settings</h2>

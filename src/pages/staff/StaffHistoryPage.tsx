@@ -1,3 +1,4 @@
+
 // =========================================================
 // SMART CAFE - STAFF HISTORY PAGE
 // =========================================================
@@ -93,6 +94,7 @@ function getCategoryClass(
 }
 
 export default function StaffHistoryPage() {
+  // Load existing history once when the page initializes.
   const [events, setEvents] = useState<StaffHistoryEvent[]>(
     () => getStaffHistoryEvents(),
   );
@@ -105,13 +107,12 @@ export default function StaffHistoryPage() {
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
 
+  // Refresh history when an update event is received.
   const refreshHistory = useCallback(() => {
     setEvents(getStaffHistoryEvents());
   }, []);
 
   useEffect(() => {
-    refreshHistory();
-
     // Custom event updates history in the current tab.
     const handleHistoryUpdated = () => {
       refreshHistory();
@@ -135,6 +136,7 @@ export default function StaffHistoryPage() {
 
     window.addEventListener("storage", handleStorage);
 
+    // Remove listeners when the page unmounts.
     return () => {
       window.removeEventListener(
         "smart-cafe-history-updated",
@@ -148,6 +150,7 @@ export default function StaffHistoryPage() {
     };
   }, [refreshHistory]);
 
+  // Apply category, search, and date filters.
   const filteredEvents = useMemo(() => {
     const normalizedSearch = search
       .trim()
@@ -218,6 +221,7 @@ export default function StaffHistoryPage() {
     toDate,
   ]);
 
+  // Reset all active filters.
   const resetFilters = () => {
     setActiveFilter("all");
     setSearch("");

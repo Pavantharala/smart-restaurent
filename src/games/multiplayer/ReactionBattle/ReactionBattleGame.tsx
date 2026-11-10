@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 
 type ReactionBattleGameProps = {
@@ -44,18 +45,24 @@ export default function ReactionBattleGame({
   const bothPlayersReady =
     players[0].ready && players[1].ready;
 
-  /*
-   * Round countdown.
-   */
+  // ======================================================
+  // ROUND COUNTDOWN
+  // ======================================================
+
   useEffect(() => {
     if (roundState !== "countdown") {
       return;
     }
 
     if (countdown <= 0) {
-      setRoundState("active");
-      setRoundMessage("REACT NOW!");
-      return;
+      const timer = window.setTimeout(() => {
+        setRoundState("active");
+        setRoundMessage("REACT NOW!");
+      }, 0);
+
+      return () => {
+        window.clearTimeout(timer);
+      };
     }
 
     const timer = window.setTimeout(() => {
@@ -67,16 +74,28 @@ export default function ReactionBattleGame({
     };
   }, [roundState, countdown]);
 
-  /*
-   * Disable the game if the gaming session
-   * is no longer playable.
-   */
+  // ======================================================
+  // GAMING SESSION AVAILABILITY
+  // ======================================================
+
   useEffect(() => {
-    if (!isPlayable) {
+    if (isPlayable) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
       setRoundState("waiting");
       setRoundMessage("Gaming session is not active.");
-    }
+    }, 0);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [isPlayable]);
+
+  // ======================================================
+  // PLAYER READY STATUS
+  // ======================================================
 
   const toggleReady = (playerIndex: number) => {
     if (!isPlayable || roundState !== "waiting") {
@@ -95,8 +114,16 @@ export default function ReactionBattleGame({
     );
   };
 
+  // ======================================================
+  // START ROUND
+  // ======================================================
+
   const startRound = () => {
-    if (!isPlayable || !bothPlayersReady) {
+    if (
+      !isPlayable ||
+      !bothPlayersReady ||
+      roundState !== "waiting"
+    ) {
       return;
     }
 
@@ -105,8 +132,16 @@ export default function ReactionBattleGame({
     setRoundMessage("Get ready...");
   };
 
+  // ======================================================
+  // PLAYER REACTION
+  // ======================================================
+
   const handleReaction = (playerIndex: number) => {
-    if (!isPlayable || roundState !== "active") {
+    if (
+      !isPlayable ||
+      roundState !== "active" ||
+      (playerIndex !== 0 && playerIndex !== 1)
+    ) {
       return;
     }
 
@@ -128,6 +163,10 @@ export default function ReactionBattleGame({
     );
   };
 
+  // ======================================================
+  // RESET GAME
+  // ======================================================
+
   const resetGame = () => {
     setPlayers([
       {
@@ -144,8 +183,17 @@ export default function ReactionBattleGame({
 
     setCountdown(3);
     setRoundState("waiting");
-    setRoundMessage("Both players must be ready.");
+
+    setRoundMessage(
+      isPlayable
+        ? "Both players must be ready."
+        : "Gaming session is not active.",
+    );
   };
+
+  // ======================================================
+  // UI
+  // ======================================================
 
   return (
     <div

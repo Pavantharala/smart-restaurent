@@ -1,4 +1,3 @@
-
 // =========================================================
 // SMART CAFE - TABLE CONTEXT
 // =========================================================
@@ -21,9 +20,9 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -53,11 +52,8 @@ const TERMINAL_ORDER_STATUSES = ["completed", "cancelled"] as const;
 // TABLE SESSION TYPES
 // =========================================================
 
-// Identifies how the customer selected the table.
 type TableSelectionSource = "qr" | "manual" | null;
 
-// Only the necessary session information is stored.
-// We do not store an entire CafeTable object.
 interface StoredTableSession {
   id: string;
   source: "qr" | "manual";
@@ -73,7 +69,6 @@ interface TableContextType {
   selectedTable: CafeTable | null;
   tables: CafeTable[];
 
-  // Customer table session information.
   tableSelectionSource: TableSelectionSource;
   isQrTableLocked: boolean;
 
@@ -442,7 +437,7 @@ export function TableProvider({
   // SAVE TABLE CHANGES
   // =======================================================
 
-  const commitTables = (
+  const commitTables = useCallback((
     updater: (currentTables: CafeTable[]) => CafeTable[],
   ): boolean => {
     const nextTables = updater(tablesRef.current);
@@ -465,7 +460,7 @@ export function TableProvider({
     setTables(nextTables);
 
     return true;
-  };
+  }, []);
 
   // =======================================================
   // CUSTOMER SESSION HELPERS
@@ -474,7 +469,7 @@ export function TableProvider({
   /**
    * Save only the information needed to restore a session.
    */
-  const saveTableSession = (
+  const saveTableSession = useCallback((
     table: CafeTable,
     source: "qr" | "manual",
     orderId?: string,
@@ -501,7 +496,7 @@ export function TableProvider({
 
       return false;
     }
-  };
+  }, []);
 
   /**
    * Clear the selected table and its saved session.
@@ -644,7 +639,7 @@ export function TableProvider({
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [settings.cleaningDurationMinutes]);
+  }, [settings.cleaningDurationMinutes, commitTables]);
 
   // =======================================================
   // RESTORE AND VALIDATE CUSTOMER TABLE SESSION
@@ -700,7 +695,10 @@ export function TableProvider({
         (table) => table.qrToken === qrToken,
       );
 
-      if (!liveTable || liveTable.isEnabled === false) {
+        if (!liveTable || liveTable.isEnabled === false) {
+        // Clear stale customer selection for an invalid or disabled QR URL.
+        // This state update is intentional synchronization with the URL.
+        // eslint-disable-next-line react-hooks/set-state-in-effect
         clearSavedTableSession();
 
         console.warn(
@@ -717,19 +715,16 @@ export function TableProvider({
         savedSession.id === liveTable.id &&
         savedSession.qrToken === liveTable.qrToken;
 
-      // Check whether the table is available for a new QR session.
       const tableAvailable =
         liveTable.status === "available" &&
         !liveTable.orderId;
 
-      // Check whether the saved QR session belongs to
-      // the order currently occupying this table.
       const sameActiveOrder =
-      sameSavedQrSession &&
-      savedSession !== null &&
-      Boolean(savedSession.orderId) &&
-      liveTable.status === "occupied" &&
-      liveTable.orderId === savedSession.orderId;
+        sameSavedQrSession &&
+        savedSession !== null &&
+        Boolean(savedSession.orderId) &&
+        liveTable.status === "occupied" &&
+        liveTable.orderId === savedSession.orderId;
 
       if (tableAvailable) {
         setSelectedTable(liveTable);
@@ -798,13 +793,15 @@ export function TableProvider({
 
     setSelectedTable(liveTable);
     setTableSelectionSource(savedSession.source);
-  }, [tables]);
+  }, [tables, saveTableSession]);
 
   // =======================================================
   // SELECT TABLE BY QR TOKEN
   // =======================================================
 
-  const setTableFromQrToken = (qrToken: string) => {
+  const setTableFromQrToken = useCallback((
+    qrToken: string,
+  ) => {
     const liveTable = tablesRef.current.find(
       (table) => table.qrToken === qrToken,
     );
@@ -813,7 +810,6 @@ export function TableProvider({
       console.warn(
         `Smart Cafe: No table found for QR token: ${qrToken}`,
       );
-
       return;
     }
 
@@ -825,27 +821,25 @@ export function TableProvider({
       console.warn(
         `Smart Cafe: Table ${liveTable.number} is not available for a new QR session.`,
       );
-
       return;
     }
 
     setSelectedTable(liveTable);
     setTableSelectionSource("qr");
-
     saveTableSession(liveTable, "qr");
-  };
+  }, [saveTableSession]);
 
   // =======================================================
   // SELECT TABLE BY NUMBER
   // =======================================================
 
-  const setTableByNumber = (tableNumber: number) => {
-    // A QR customer cannot switch to another table manually.
+  const setTableByNumber = useCallback((
+    tableNumber: number,
+  ) => {
     if (tableSelectionSource === "qr") {
       console.warn(
         "Smart Cafe: QR-selected table cannot be changed manually.",
       );
-
       return;
     }
 
@@ -857,7 +851,6 @@ export function TableProvider({
       console.warn(
         `Smart Cafe: No table found for table number: ${tableNumber}`,
       );
-
       return;
     }
 
@@ -869,7 +862,6 @@ export function TableProvider({
       console.warn(
         `Smart Cafe: Table ${liveTable.number} is not available.`,
       );
-
       return;
     }
 
@@ -877,7 +869,7 @@ export function TableProvider({
     setTableSelectionSource("manual");
 
     saveTableSession(liveTable, "manual");
-  };
+  }, [tableSelectionSource, saveTableSession]);
 
   // =======================================================
   // CLEAR CUSTOMER TABLE SESSION
@@ -1105,7 +1097,7 @@ export function TableProvider({
   // CONNECT ORDER TO TABLE
   // =======================================================
 
-  const setTableOrder = (
+  const setTableOrder = useCallback((
     tableId: string,
     orderId: string,
     staleOrderId?: string,
@@ -1262,7 +1254,7 @@ export function TableProvider({
     }
 
     return assigned;
-  };
+  }, [commitTables, saveTableSession]);
 
   // =======================================================
   // CLEAR TABLE ORDER CONNECTION
@@ -1518,7 +1510,7 @@ export function TableProvider({
 
     if (!currentTable) {
       console.warn(
-        "Smart Cafe: Cannot release table. Table not found:",
+        "Smart Cafe: Cannot release table. Table not found.",
         tableId,
       );
 
@@ -1606,36 +1598,35 @@ export function TableProvider({
       (table) => table.id === tableId,
     );
 
-  // =======================================================
+   // ==========================================================
   // CONTEXT VALUE
-  // =======================================================
+  // ==========================================================
 
-  const value = useMemo<TableContextType>(
-    () => ({
-      selectedTable,
-      tables,
+  const value: TableContextType = {
+    selectedTable,
+    tables,
+    tableSelectionSource,
+    isQrTableLocked: tableSelectionSource === "qr",
 
-      tableSelectionSource,
-      isQrTableLocked: tableSelectionSource === "qr",
+    setTableFromQrToken,
+    setTableByNumber,
+    clearTable,
+    updateTableStatus,
+    setTableEnabled,
+    addTable,
 
-      setTableFromQrToken,
-      setTableByNumber,
-      clearTable,
-
-      updateTableStatus,
-      setTableEnabled,
-      addTable,
-
-      setTableOrder,
-      clearTableOrder,
-      cancelTableOrder,
-      completeTableOrder,
-      releaseTable,
+    setTableOrder,
+    clearTableOrder,
+    cancelTableOrder,
+    completeTableOrder,
+    releaseTable,
 
       getTableById,
-    }),
-    [selectedTable, tables, tableSelectionSource],
-  );
+  };
+
+  // ==========================================================
+  // PROVIDER RETURN
+  // ==========================================================
 
   return (
     <TableContext.Provider value={value}>
@@ -1643,6 +1634,10 @@ export function TableProvider({
     </TableContext.Provider>
   );
 }
+
+// =========================================================
+// USE TABLE HOOK
+// =========================================================
 
 // =========================================================
 // USE TABLE HOOK

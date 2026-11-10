@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
@@ -16,16 +17,12 @@ import {
   GameTimer,
 } from "../../games/shared";
 
-
 export default function SinglePlayerGamePage() {
-
   // =======================================================
   // URL PARAMETERS
   // =======================================================
 
-  const [searchParams] =
-    useSearchParams();
-
+  const [searchParams] = useSearchParams();
 
   // =======================================================
   // GAMING CONTEXT
@@ -37,149 +34,115 @@ export default function SinglePlayerGamePage() {
     getRemainingSeconds,
   } = useGaming();
 
-
   // =======================================================
   // ORDER CONTEXT
   // =======================================================
 
-  const {
-    getOrderById,
-  } = useOrder();
-
+  const { getOrderById } = useOrder();
 
   // =======================================================
   // READ URL PARAMETERS
   // =======================================================
 
-  const sessionId =
-    searchParams.get("session");
-
-  const orderId =
-    searchParams.get("order");
-
-  const gameId =
-    searchParams.get("game");
-
-
-  // =======================================================
-  // TIMER STATE
-  // =======================================================
-  //
-  // null means the timer has not been initialized yet.
-  //
-  // This prevents a valid gaming session from briefly
-  // appearing as expired while the page is loading.
-  //
-  // =======================================================
-
-  const [
-    remainingSeconds,
-    setRemainingSeconds,
-  ] = useState<number | null>(null);
-
+  const sessionId = searchParams.get("session");
+  const orderId = searchParams.get("order");
+  const gameId = searchParams.get("game");
 
   // =======================================================
   // FIND GAMING SESSION
   // =======================================================
 
-  const gamingSession =
-    sessionId
-      ? getGamingSessionById(sessionId)
-      : orderId
-        ? getGamingSessionByOrderId(orderId)
-        : undefined;
-
+  const gamingSession = sessionId
+    ? getGamingSessionById(sessionId)
+    : orderId
+      ? getGamingSessionByOrderId(orderId)
+      : undefined;
 
   // =======================================================
   // FIND RELATED ORDER
   // =======================================================
 
-  const order =
-    gamingSession
-      ? getOrderById(
-          gamingSession.orderId,
-        )
-      : orderId
-        ? getOrderById(orderId)
-        : undefined;
-
+  const order = gamingSession
+    ? getOrderById(gamingSession.orderId)
+    : orderId
+      ? getOrderById(orderId)
+      : undefined;
 
   // =======================================================
   // FIND SELECTED GAME
   // =======================================================
 
-  const selectedGame =
-    singlePlayerGames.find(
-      (game) =>
-        game.id === gameId,
-    );
+  const selectedGame = singlePlayerGames.find(
+    (game) => game.id === gameId,
+  );
 
+  // =======================================================
+  // TIMER STATE
+  // =======================================================
+  //
+  // Store the session ID together with its timer value.
+  // This prevents a previous session's timer from being
+  // displayed while a different session is initializing.
+  //
+  // =======================================================
+
+  const [timerSnapshot, setTimerSnapshot] = useState<{
+    sessionId: string;
+    remainingSeconds: number;
+  } | null>(null);
+
+  // Only use timer data belonging to the current session.
+  const remainingSeconds =
+    gamingSession &&
+    timerSnapshot?.sessionId === gamingSession.id
+      ? timerSnapshot.remainingSeconds
+      : null;
 
   // =======================================================
   // GAMING TIMER
   // =======================================================
 
   useEffect(() => {
-
     if (!gamingSession) {
-
-      setRemainingSeconds(null);
-
       return;
     }
 
-
     const updateTimer = () => {
-
-      setRemainingSeconds(
-        getRemainingSeconds(
-          gamingSession,
-        ),
-      );
+      setTimerSnapshot({
+        sessionId: gamingSession.id,
+        remainingSeconds: getRemainingSeconds(gamingSession),
+      });
     };
 
-
-    // Initialize immediately
+    // Initialize immediately.
     updateTimer();
 
-
-    // Continue updating every second
-    const interval =
-      window.setInterval(
-        updateTimer,
-        1000,
-      );
-
+    // Continue updating every second.
+    const interval = window.setInterval(
+      updateTimer,
+      1000,
+    );
 
     return () => {
-
-      window.clearInterval(
-        interval,
-      );
-
+      window.clearInterval(interval);
     };
-
   }, [
     gamingSession,
     getRemainingSeconds,
   ]);
-
 
   // =======================================================
   // GAMING SESSION NOT FOUND
   // =======================================================
 
   if (!gamingSession) {
-
     return (
       <main
         style={{
           padding: "24px",
         }}
       >
-        <h1>
-          Gaming Session Not Found
-        </h1>
+        <h1>Gaming Session Not Found</h1>
 
         <p>
           The gaming session could not be
@@ -189,22 +152,18 @@ export default function SinglePlayerGamePage() {
     );
   }
 
-
   // =======================================================
   // ORDER NOT FOUND
   // =======================================================
 
   if (!order) {
-
     return (
       <main
         style={{
           padding: "24px",
         }}
       >
-        <h1>
-          Order Not Found
-        </h1>
+        <h1>Order Not Found</h1>
 
         <p>
           The order connected to this
@@ -214,25 +173,18 @@ export default function SinglePlayerGamePage() {
     );
   }
 
-
   // =======================================================
   // SESSION / ORDER VALIDATION
   // =======================================================
 
-  if (
-    gamingSession.orderId !==
-    order.id
-  ) {
-
+  if (gamingSession.orderId !== order.id) {
     return (
       <main
         style={{
           padding: "24px",
         }}
       >
-        <h1>
-          Invalid Gaming Session
-        </h1>
+        <h1>Invalid Gaming Session</h1>
 
         <p>
           This gaming session does not
@@ -242,7 +194,6 @@ export default function SinglePlayerGamePage() {
     );
   }
 
-
   // =======================================================
   // ORDER TYPE VALIDATION
   // =======================================================
@@ -251,16 +202,13 @@ export default function SinglePlayerGamePage() {
     order.type !== "dine-in" &&
     order.type !== "waiting-lounge"
   ) {
-
     return (
       <main
         style={{
           padding: "24px",
         }}
       >
-        <h1>
-          Gaming Not Available
-        </h1>
+        <h1>Gaming Not Available</h1>
 
         <p>
           Gaming is available only for
@@ -270,22 +218,18 @@ export default function SinglePlayerGamePage() {
     );
   }
 
-
   // =======================================================
   // GAME VALIDATION
   // =======================================================
 
   if (!selectedGame) {
-
     return (
       <main
         style={{
           padding: "24px",
         }}
       >
-        <h1>
-          Game Not Available
-        </h1>
+        <h1>Game Not Available</h1>
 
         <p>
           This single-player game could
@@ -295,14 +239,11 @@ export default function SinglePlayerGamePage() {
     );
   }
 
-
   // =======================================================
   // TIMER INITIALIZATION
   // =======================================================
 
-  const timerInitialized =
-    remainingSeconds !== null;
-
+  const timerInitialized = remainingSeconds !== null;
 
   // =======================================================
   // SESSION STATUS
@@ -311,21 +252,14 @@ export default function SinglePlayerGamePage() {
   const isExpired =
     gamingSession.status === "expired" ||
     gamingSession.status === "cancelled" ||
-    (
-      timerInitialized &&
-      remainingSeconds <= 0
-    );
+    (timerInitialized && remainingSeconds <= 0);
 
-
-  const isClosing =
-    gamingSession.status === "closing";
-
+  const isClosing = gamingSession.status === "closing";
 
   const isPlayable =
     gamingSession.status === "active" &&
     timerInitialized &&
     remainingSeconds > 0;
-
 
   // =======================================================
   // RENDER
@@ -338,32 +272,23 @@ export default function SinglePlayerGamePage() {
         padding: "24px",
       }}
     >
-
       {/* =================================================
           GAME HEADER
           ================================================= */}
 
       <GameHeader
-        title={
-          selectedGame.name
-        }
-        description={
-          selectedGame.description
-        }
+        title={selectedGame.name}
+        description={selectedGame.description}
         category="single-player"
       />
-
 
       {/* =================================================
           TIMER
           ================================================= */}
 
       <GameTimer
-        remainingSeconds={
-          remainingSeconds ?? 0
-        }
+        remainingSeconds={remainingSeconds ?? 0}
       />
-
 
       {/* =================================================
           TIMER LOADING
@@ -375,35 +300,27 @@ export default function SinglePlayerGamePage() {
             marginTop: "20px",
           }}
         >
-          <p>
-            Loading gaming timer...
-          </p>
+          <p>Loading gaming timer...</p>
         </section>
       )}
-
 
       {/* =================================================
           EXPIRED / CANCELLED
           ================================================= */}
 
-      {timerInitialized &&
-        isExpired && (
-
+      {timerInitialized && isExpired && (
         <section
           style={{
             marginTop: "24px",
           }}
         >
-          <h2>
-            Gaming Session Ended
-          </h2>
+          <h2>Gaming Session Ended</h2>
 
           <p>
             Your gaming session has ended.
           </p>
         </section>
       )}
-
 
       {/* =================================================
           CLOSING PERIOD
@@ -412,51 +329,34 @@ export default function SinglePlayerGamePage() {
       {timerInitialized &&
         !isExpired &&
         isClosing && (
+          <section
+            style={{
+              marginTop: "24px",
+            }}
+          >
+            <h2>Final Countdown</h2>
 
-        <section
-          style={{
-            marginTop: "24px",
-          }}
-        >
-          <h2>
-            Final Countdown
-          </h2>
+            <p>
+              Your gaming session is in
+              its final closing period.
+            </p>
 
-          <p>
-            Your gaming session is in
-            its final closing period.
-          </p>
+            <p>
+              New gameplay cannot be started
+              during the closing period.
+            </p>
 
-          <p>
-            New gameplay cannot be started
-            during the closing period.
-          </p>
+            {/* CURRENT GAME */}
 
+            {selectedGame.id === "target-tap" && (
+              <TargetTapGame isPlayable={false} />
+            )}
 
-          {/* ---------------------------------------------
-              CURRENT GAME
-              --------------------------------------------- */}
-
-          {selectedGame.id ===
-            "target-tap" && (
-
-            <TargetTapGame
-              isPlayable={false}
-            />
-          )}
-
-
-          {selectedGame.id ===
-            "memory-match" && (
-
-            <MemoryMatchGame
-              isPlayable={false}
-            />
-          )}
-
-        </section>
-      )}
-
+            {selectedGame.id === "memory-match" && (
+              <MemoryMatchGame isPlayable={false} />
+            )}
+          </section>
+        )}
 
       {/* =================================================
           ACTIVE GAME
@@ -465,41 +365,28 @@ export default function SinglePlayerGamePage() {
       {timerInitialized &&
         !isExpired &&
         !isClosing && (
+          <section
+            style={{
+              marginTop: "24px",
+            }}
+          >
+            {/* TARGET TAP */}
 
-        <section
-          style={{
-            marginTop: "24px",
-          }}
-        >
+            {selectedGame.id === "target-tap" && (
+              <TargetTapGame
+                isPlayable={isPlayable}
+              />
+            )}
 
-          {/* ---------------------------------------------
-              TARGET TAP
-              --------------------------------------------- */}
+            {/* MEMORY MATCH */}
 
-          {selectedGame.id ===
-            "target-tap" && (
-
-            <TargetTapGame
-              isPlayable={isPlayable}
-            />
-          )}
-
-
-          {/* ---------------------------------------------
-              MEMORY MATCH
-              --------------------------------------------- */}
-
-          {selectedGame.id ===
-            "memory-match" && (
-
-            <MemoryMatchGame
-              isPlayable={isPlayable}
-            />
-          )}
-
-        </section>
-      )}
-
+            {selectedGame.id === "memory-match" && (
+              <MemoryMatchGame
+                isPlayable={isPlayable}
+              />
+            )}
+          </section>
+        )}
     </main>
   );
 }

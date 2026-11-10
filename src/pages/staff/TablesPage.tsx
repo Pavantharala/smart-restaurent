@@ -16,7 +16,9 @@ import type {
   TableStatus,
 } from "../../types/Table";
 
+import { useState } from "react";
 import { useTable } from "../../context/TableContext";
+
 import { useReservation } from "../../context/ReservationContext";
 
 // =========================================================
@@ -52,6 +54,9 @@ function formatReservationDate(date: string): string {
 // =========================================================
 
 export default function TablesPage() {
+
+    // Capture the current time once when this page initializes.
+  const [currentTime] = useState(() => Date.now());
   // =======================================================
   // TABLE CONTEXT
   // =======================================================
@@ -138,7 +143,6 @@ export default function TablesPage() {
   function getNextReservation(
     tableId: string,
   ): TableReservation | undefined {
-    const now = Date.now();
 
     return reservations
       .filter((reservation) => {
@@ -162,7 +166,7 @@ export default function TablesPage() {
 
         return (
           Number.isFinite(reservationTime) &&
-          reservationTime >= now
+          reservationTime >= currentTime
         );
       })
       .sort(

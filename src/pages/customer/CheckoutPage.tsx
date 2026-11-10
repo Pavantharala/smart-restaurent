@@ -31,6 +31,8 @@ import { useQueue } from "../../context/QueueContext";
 import { useCustomer } from "../../context/CustomerContext";
 import { useSettings } from "../../context/SettingsContext";
 
+import { QRCodeSVG } from "qrcode.react";
+
 import type {
   OrderType,
   PaymentMethod,
@@ -42,21 +44,17 @@ import "./CheckoutPage.css";
 
 // ============================================================
 // SMART CAFE - PREMIUM CUSTOMER CHECKOUT
-// Phase 32.3.3 - Durable Waiting Lounge Retry Recovery
+// Phase 32.17 - Checkout State Synchronization Cleanup
 // ============================================================
-
-const CURRENT_QUEUE_ENTRY_KEY =
-  "smart-cafe-current-queue-entry";
 
 const PENDING_QUEUE_RETRY_KEY =
   "smart-cafe-pending-queue-retry";
 
+const CURRENT_QUEUE_ENTRY_KEY =
+  "smart-cafe-current-queue-entry";
+
 const MIN_PARTY_SIZE = 1;
 const MAX_PARTY_SIZE = 20;
-
-// ============================================================
-// WAITING LOUNGE RETRY DATA
-// ============================================================
 
 interface PendingQueueRetry {
   orderId: string;
@@ -64,25 +62,11 @@ interface PendingQueueRetry {
 }
 
 // ============================================================
-// SAVE PENDING QUEUE RETRY
+// WAITING LOUNGE RETRY STORAGE
 // ============================================================
 
-function savePendingQueueRetry(
-  orderId: string,
-  partySize: number,
-): void {
-  localStorage.setItem(
-    PENDING_QUEUE_RETRY_KEY,
-    JSON.stringify({
-      orderId,
-      partySize,
-    }),
-  );
-}
-
-// ============================================================
-// LOAD PENDING QUEUE RETRY
-// ============================================================
+// This function only reads storage.
+// It does not modify localStorage during rendering.
 
 function loadPendingQueueRetry(): PendingQueueRetry | null {
   try {
@@ -102,10 +86,6 @@ function loadPendingQueueRetry(): PendingQueueRetry | null {
       !("orderId" in parsed) ||
       !("partySize" in parsed)
     ) {
-      localStorage.removeItem(
-        PENDING_QUEUE_RETRY_KEY,
-      );
-
       return null;
     }
 
@@ -119,10 +99,6 @@ function loadPendingQueueRetry(): PendingQueueRetry | null {
       partySize < MIN_PARTY_SIZE ||
       partySize > MAX_PARTY_SIZE
     ) {
-      localStorage.removeItem(
-        PENDING_QUEUE_RETRY_KEY,
-      );
-
       return null;
     }
 
@@ -140,9 +116,18 @@ function loadPendingQueueRetry(): PendingQueueRetry | null {
   }
 }
 
-// ============================================================
-// CLEAR PENDING QUEUE RETRY
-// ============================================================
+function savePendingQueueRetry(
+  orderId: string,
+  partySize: number,
+): void {
+  localStorage.setItem(
+    PENDING_QUEUE_RETRY_KEY,
+    JSON.stringify({
+      orderId,
+      partySize,
+    }),
+  );
+}
 
 function clearPendingQueueRetry(): void {
   try {
@@ -156,10 +141,6 @@ function clearPendingQueueRetry(): void {
     );
   }
 }
-
-// ============================================================
-// SAVE CURRENT QUEUE ENTRY
-// ============================================================
 
 function saveCurrentQueueEntry(
   queueEntryId: string,
@@ -184,9 +165,7 @@ function saveCurrentQueueEntry(
 export default function CheckoutPage() {
   const navigate = useNavigate();
 
-  // ==========================================================
   // CART
-  // ==========================================================
 
   const {
     items,
@@ -194,46 +173,115 @@ export default function CheckoutPage() {
     clearCart,
   } = useCart();
 
-  // ==========================================================
   // ORDER
-  // ==========================================================
 
   const {
     createOrder,
     orders,
   } = useOrder();
 
-  // ==========================================================
-  // CUSTOMER PROFILE
-  // ==========================================================
-
-  // Uses the optional local customer profile ID.
-  // Guest checkout continues to work without a profile.
+  // CUSTOMER
 
   const { profile } = useCustomer();
 
-  // ==========================================================
   // QUEUE
-  // ==========================================================
 
   const { addToQueue } = useQueue();
 
-  // ==========================================================
   // TABLE
-  // ==========================================================
 
   const {
     selectedTable,
     tables,
   } = useTable();
 
-  // ==========================================================
-  // ADMIN SETTINGS
-  // ==========================================================
-
-  // GST is controlled by Admin Settings.
+  // SETTINGS
 
   const { settings } = useSettings();
+
+  // ==========================================================
+  // ENABLED PAYMENT METHODS
+  // ==========================================================
+
+  const enabledPaymentMethods = useMemo(() => {
+    const methods: PaymentMethod[] = [];
+
+    if (settings.upiPaymentsEnabled) {
+      methods.push("upi");
+    }
+
+    if (settings.cardPaymentsEnabled) {
+      methods.push("card");
+    }
+
+    if (settings.counterPaymentsEnabled) {
+      methods.push("counter");
+    }
+
+    return methods;
+  }, [
+    settings.upiPaymentsEnabled,
+    settings.cardPaymentsEnabled,
+    settings.counterPaymentsEnabled,
+  ]);
+
+  // ==========================================================
+  // RESTORE SAVED WAITING LOUNGE RETRY
+  // ==========================================================
+
+  // OrderContext loads orders synchronously from localStorage.
+  // Therefore, the saved retry can be matched during initialization.
+
+  const [restoredQueueRetry] = useState(() => {
+    const savedRetry = loadPendingQueueRetry();
+
+    if (!savedRetry) {
+      return null;
+    }
+
+    const existingOrder = orders.find(
+      (order) => order.id === savedRetry.orderId,
+    );
+
+    if (
+      !existingOrder ||
+      existingOrder.type !== "waiting-lounge"
+    ) {
+      return null;
+    }
+
+    return {
+      order: existingOrder,
+      partySize: savedRetry.partySize,
+    };
+  });
+
+  // Remove an invalid or stale retry record.
+  // This effect only cleans storage and does not update React state.
+
+  // Remove an invalid or stale retry record safely.
+// Storage failures must not interrupt the checkout page.
+
+useEffect(() => {
+  if (restoredQueueRetry) {
+    return;
+  }
+
+  try {
+    const stored = localStorage.getItem(
+      PENDING_QUEUE_RETRY_KEY,
+    );
+
+    if (stored) {
+      clearPendingQueueRetry();
+    }
+  } catch (error) {
+    console.error(
+      "Smart Cafe: Unable to check pending queue retry storage.",
+      error,
+    );
+  }
+}, [restoredQueueRetry]);
 
   // ==========================================================
   // CUSTOMER DETAILS
@@ -248,42 +296,59 @@ export default function CheckoutPage() {
   // ==========================================================
 
   const [orderType, setOrderType] =
-    useState<OrderType>("dine-in");
+    useState<OrderType>(() =>
+      restoredQueueRetry
+        ? "waiting-lounge"
+        : "dine-in",
+    );
 
   // ==========================================================
   // PARTY SIZE
   // ==========================================================
 
-  // partySize stores the last valid number.
-  // partySizeInput stores what the customer is typing.
-
-  const [partySize, setPartySize] = useState(2);
+  const [partySize, setPartySize] = useState(
+    () => restoredQueueRetry?.partySize ?? 2,
+  );
 
   const [partySizeInput, setPartySizeInput] =
-    useState("2");
+    useState(() =>
+      String(restoredQueueRetry?.partySize ?? 2),
+    );
 
   // ==========================================================
-  // SELECTED TABLE
+  // TABLE SELECTION
   // ==========================================================
 
-  const [selectedTableId, setSelectedTableId] =
-    useState<string | undefined>(selectedTable?.id);
+  // Keep the customer's manual selection as state.
+  // The actual valid selection is derived below.
+
+  const [selectedTableIdState, setSelectedTableId] =
+    useState<string | undefined>(
+      () => selectedTable?.id,
+    );
 
   // ==========================================================
   // PAYMENT
   // ==========================================================
 
   const [paymentMethod, setPaymentMethod] =
-    useState<PaymentMethod>("upi");
+    useState<PaymentMethod>("counter");
+
+  // Select a valid payment method without a state-update effect.
+
+  const effectivePaymentMethod: PaymentMethod =
+    enabledPaymentMethods.includes(paymentMethod)
+      ? paymentMethod
+      : enabledPaymentMethods[0] ?? "counter";
 
   // ==========================================================
-  // ORDER NOTES
+  // NOTES
   // ==========================================================
 
   const [orderNotes, setOrderNotes] = useState("");
 
   // ==========================================================
-  // SUBMISSION STATE
+  // SUBMISSION
   // ==========================================================
 
   const [submitError, setSubmitError] = useState("");
@@ -292,67 +357,13 @@ export default function CheckoutPage() {
     useState(false);
 
   // ==========================================================
-  // WAITING LOUNGE RETRY PROTECTION
+  // WAITING LOUNGE RETRY STATE
   // ==========================================================
-
-  // Stores an order that was created successfully but could
-  // not be added to the Waiting Lounge queue.
 
   const [pendingQueueOrder, setPendingQueueOrder] =
     useState<ReturnType<typeof createOrder> | null>(
-      null,
+      () => restoredQueueRetry?.order ?? null,
     );
-
-  // ==========================================================
-  // RESTORE PENDING ORDER AFTER REFRESH
-  // ==========================================================
-
-  // The order already exists in OrderContext/localStorage.
-  // We restore that order instead of creating another one.
-
-  useEffect(() => {
-    const savedRetry = loadPendingQueueRetry();
-
-    if (!savedRetry) {
-      return;
-    }
-
-    const existingOrder = orders.find(
-      (order) => order.id === savedRetry.orderId,
-    );
-
-    // The saved order no longer exists.
-    // Remove stale retry information.
-
-    if (
-      !existingOrder ||
-      existingOrder.type !== "waiting-lounge"
-    ) {
-      clearPendingQueueRetry();
-      return;
-    }
-
-    // Restore the original order.
-
-    setPendingQueueOrder(existingOrder);
-
-    // Restore the original party size.
-
-    setPartySize(savedRetry.partySize);
-
-    setPartySizeInput(
-      String(savedRetry.partySize),
-    );
-
-    // Lock checkout to the original order type.
-
-    setOrderType("waiting-lounge");
-
-    console.log(
-      "Smart Cafe: Pending Waiting Lounge order restored:",
-      existingOrder.id,
-    );
-  }, [orders]);
 
   // ==========================================================
   // SUITABLE TABLES
@@ -370,49 +381,29 @@ export default function CheckoutPage() {
   }, [tables, partySize]);
 
   // ==========================================================
-  // KEEP SELECTED TABLE VALID
+  // DERIVED SELECTED TABLE
   // ==========================================================
 
-  useEffect(() => {
-    if (orderType !== "dine-in") {
-      return;
-    }
+  // Priority:
+  // 1. Keep the customer's current selection if still suitable.
+  // 2. Otherwise use the QR-selected table if suitable.
+  // 3. Otherwise use the first suitable table.
+  // 4. If none exist, return undefined.
 
-    const selectedStillAvailable =
-      suitableTables.some(
-        (table) => table.id === selectedTableId,
-      );
-
-    if (selectedStillAvailable) {
-      return;
-    }
-
-    const qrTableIsSuitable =
-      selectedTable &&
-      suitableTables.some(
-        (table) => table.id === selectedTable.id,
-      );
-
-    if (qrTableIsSuitable) {
-      setSelectedTableId(selectedTable.id);
-      return;
-    }
-
-    if (suitableTables.length > 0) {
-      setSelectedTableId(suitableTables[0].id);
-      return;
-    }
-
-    setSelectedTableId(undefined);
-  }, [
-    suitableTables,
-    selectedTableId,
-    selectedTable,
-    orderType,
-  ]);
+  const selectedTableId =
+    suitableTables.some(
+      (table) => table.id === selectedTableIdState,
+    )
+      ? selectedTableIdState
+      : selectedTable &&
+          suitableTables.some(
+            (table) => table.id === selectedTable.id,
+          )
+        ? selectedTable.id
+        : suitableTables[0]?.id;
 
   // ==========================================================
-  // PRICE CALCULATIONS - ADMIN GST SETTINGS
+  // GST CALCULATIONS
   // ==========================================================
 
   const gstRate = Math.max(
@@ -428,6 +419,42 @@ export default function CheckoutPage() {
   const totalAmount = subtotal + taxAmount;
 
   // ==========================================================
+  // UPI PAYMENT URI
+  // ==========================================================
+
+  // This QR generates a payment request.
+  // It does not verify whether payment was completed.
+
+  const upiPaymentUri = useMemo(() => {
+    const validUpiId =
+      /^[A-Za-z0-9._-]{2,100}@[A-Za-z0-9.-]{2,64}$/.test(
+        settings.upiId.trim(),
+      );
+
+    if (
+      !validUpiId ||
+      !Number.isFinite(totalAmount) ||
+      totalAmount <= 0
+    ) {
+      return "";
+    }
+
+    const parameters = new URLSearchParams({
+      pa: settings.upiId.trim(),
+      pn: settings.upiPayeeName.trim(),
+      am: totalAmount.toFixed(2),
+      cu: "INR",
+      tn: "Smart Cafe order",
+    });
+
+    return `upi://pay?${parameters.toString()}`;
+  }, [
+    settings.upiId,
+    settings.upiPayeeName,
+    totalAmount,
+  ]);
+
+  // ==========================================================
   // SELECTED LIVE TABLE
   // ==========================================================
 
@@ -438,12 +465,10 @@ export default function CheckoutPage() {
   }, [suitableTables, selectedTableId]);
 
   // ==========================================================
-  // PARTY SIZE INPUT HANDLER
+  // PARTY SIZE INPUT
   // ==========================================================
 
   function handlePartySizeChange(value: string) {
-    // Allow only numeric characters.
-
     if (!/^\d*$/.test(value)) {
       return;
     }
@@ -465,10 +490,6 @@ export default function CheckoutPage() {
       setPartySize(parsedValue);
     }
   }
-
-  // ==========================================================
-  // PARTY SIZE INPUT BLUR
-  // ==========================================================
 
   function handlePartySizeBlur() {
     const parsedValue = Number(partySizeInput);
@@ -531,17 +552,13 @@ export default function CheckoutPage() {
   ) {
     event.preventDefault();
 
-    // Prevent repeated submissions.
-
     if (isSubmitting) {
       return;
     }
 
     setSubmitError("");
 
-    // ========================================================
     // WAITING LOUNGE PARTY SIZE VALIDATION
-    // ========================================================
 
     let submittedPartySize = partySize;
 
@@ -576,29 +593,20 @@ export default function CheckoutPage() {
     // RETRY EXISTING WAITING LOUNGE ORDER
     // ========================================================
 
-    // If the order was already created but queue creation
-    // failed, retry only the queue operation.
-    //
-    // Never create another order for this retry attempt.
+    // Retry creates only a queue entry.
+    // It must never create another order or payment.
 
     if (
       orderType === "waiting-lounge" &&
       pendingQueueOrder
     ) {
       try {
-        // Prefer the originally saved party size.
-        // This protects the retry from changed/stale state.
-
         const savedRetry = loadPendingQueueRetry();
 
         const retryPartySize =
           savedRetry?.orderId === pendingQueueOrder.id
             ? savedRetry.partySize
             : submittedPartySize;
-
-        // Refresh the retry record before attempting queue
-        // creation. If storage is unavailable, the current
-        // session can still attempt the queue operation.
 
         try {
           savePendingQueueRetry(
@@ -626,13 +634,9 @@ export default function CheckoutPage() {
 
         saveCurrentQueueEntry(queueEntry.id);
 
-        // Queue creation succeeded.
-
         clearPendingQueueRetry();
 
         setPendingQueueOrder(null);
-
-        // Complete checkout.
 
         clearCart();
 
@@ -654,8 +658,19 @@ export default function CheckoutPage() {
     }
 
     // ========================================================
-    // TAKEAWAY VALIDATION
+    // PAYMENT METHOD VALIDATION
     // ========================================================
+
+    if (enabledPaymentMethods.length === 0) {
+      setSubmitError(
+        "Online and counter payments are currently unavailable. Please contact the cafe staff.",
+      );
+
+      setIsSubmitting(false);
+      return;
+    }
+
+    // TAKEAWAY VALIDATION
 
     if (
       orderType === "takeaway" &&
@@ -682,8 +697,6 @@ export default function CheckoutPage() {
         setIsSubmitting(false);
         return;
       }
-
-      // Read the live table immediately before order creation.
 
       const liveSelectedTable = tables.find(
         (table) => table.id === selectedTableId,
@@ -740,9 +753,6 @@ export default function CheckoutPage() {
 
     try {
       order = createOrder({
-        // Optional local customer profile ID.
-        // Guest checkout remains supported.
-
         customerId: profile?.id,
 
         customer: {
@@ -761,7 +771,9 @@ export default function CheckoutPage() {
 
         items,
         type: orderType,
-        paymentMethod,
+
+        // Always submit the currently enabled method.
+        paymentMethod: effectivePaymentMethod,
 
         orderNotes:
           orderNotes.trim() || undefined,
@@ -787,9 +799,7 @@ export default function CheckoutPage() {
       return;
     }
 
-    // ========================================================
     // ORDER CREATION SAFETY
-    // ========================================================
 
     if (!order) {
       setSubmitError(
@@ -805,13 +815,7 @@ export default function CheckoutPage() {
     // ========================================================
 
     if (orderType === "waiting-lounge") {
-      // Remember the original order before attempting
-      // queue creation.
-
       setPendingQueueOrder(order);
-
-      // Persist recovery information immediately.
-      // This allows recovery after a page refresh.
 
       try {
         savePendingQueueRetry(
@@ -838,8 +842,6 @@ export default function CheckoutPage() {
         });
 
         saveCurrentQueueEntry(queueEntry.id);
-
-        // Queue creation succeeded.
 
         clearPendingQueueRetry();
 
@@ -971,7 +973,6 @@ export default function CheckoutPage() {
         className="checkout-layout"
         onSubmit={handleSubmit}
       >
-
         <div className="checkout-main-column">
 
           {/* ORDER TYPE */}
@@ -994,8 +995,6 @@ export default function CheckoutPage() {
             </div>
 
             <div className="checkout-order-types">
-
-              {/* DINE IN */}
 
               <label
                 className={
@@ -1031,8 +1030,6 @@ export default function CheckoutPage() {
                 </span>
               </label>
 
-              {/* WAITING LOUNGE */}
-
               <label
                 className={
                   "checkout-choice-card " +
@@ -1066,8 +1063,6 @@ export default function CheckoutPage() {
                   <CheckCircle2 size={18} />
                 </span>
               </label>
-
-              {/* TAKEAWAY */}
 
               <label
                 className={
@@ -1349,119 +1344,225 @@ export default function CheckoutPage() {
                 <h2>Payment method</h2>
 
                 <p>
-                  Choose how you want to pay.
+                  Choose an available payment option.
                 </p>
               </div>
             </div>
 
-            <div className="checkout-payment-options">
-
-              {/* UPI */}
-
-              <label
-                className={
-                  "checkout-payment-card " +
-                  (paymentMethod === "upi" ? "selected" : "")
-                }
+            {enabledPaymentMethods.length === 0 ? (
+              <div
+                className="checkout-error"
+                role="status"
               >
-                <input
-                  type="radio"
-                  name="paymentMethod"
-                  value="upi"
-                  checked={paymentMethod === "upi"}
-                  onChange={() => {
-                    setPaymentMethod("upi");
-                    setSubmitError("");
-                  }}
-                />
+                <strong>No payment methods available</strong>
 
-                <span className="checkout-payment-icon">
-                  <Wallet size={21} />
-                </span>
+                <p>
+                  All payment methods are currently disabled.
+                  Please contact cafe staff or ask an
+                  administrator to enable a payment method.
+                </p>
+              </div>
+            ) : (
+              <div className="checkout-payment-options">
 
-                <span>
-                  <strong>UPI</strong>
-                  <small>
-                    Development payment simulation
-                  </small>
-                </span>
+                {settings.upiPaymentsEnabled && (
+                  <label
+                    className={
+                      "checkout-payment-card " +
+                      (effectivePaymentMethod === "upi"
+                        ? "selected"
+                        : "")
+                    }
+                  >
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      value="upi"
+                      checked={effectivePaymentMethod === "upi"}
+                      onChange={() => {
+                        setPaymentMethod("upi");
+                        setSubmitError("");
+                      }}
+                    />
 
-                <span className="checkout-payment-check">
-                  <CheckCircle2 size={18} />
-                </span>
-              </label>
+                    <span className="checkout-payment-icon">
+                      <Wallet size={21} />
+                    </span>
 
-              {/* CARD */}
+                    <span>
+                      <strong>UPI</strong>
+                      <small>
+                        Scan QR and pay using your UPI app
+                      </small>
+                    </span>
 
-              <label
-                className={
-                  "checkout-payment-card " +
-                  (paymentMethod === "card" ? "selected" : "")
-                }
-              >
-                <input
-                  type="radio"
-                  name="paymentMethod"
-                  value="card"
-                  checked={paymentMethod === "card"}
-                  onChange={() => {
-                    setPaymentMethod("card");
-                    setSubmitError("");
-                  }}
-                />
+                    <span className="checkout-payment-check">
+                      <CheckCircle2 size={18} />
+                    </span>
+                  </label>
+                )}
 
-                <span className="checkout-payment-icon">
-                  <CreditCard size={21} />
-                </span>
+                {settings.cardPaymentsEnabled && (
+                  <label
+                    className={
+                      "checkout-payment-card " +
+                      (effectivePaymentMethod === "card"
+                        ? "selected"
+                        : "")
+                    }
+                  >
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      value="card"
+                      checked={effectivePaymentMethod === "card"}
+                      onChange={() => {
+                        setPaymentMethod("card");
+                        setSubmitError("");
+                      }}
+                    />
 
-                <span>
-                  <strong>Card</strong>
-                  <small>
-                    Development payment simulation
-                  </small>
-                </span>
+                    <span className="checkout-payment-icon">
+                      <CreditCard size={21} />
+                    </span>
 
-                <span className="checkout-payment-check">
-                  <CheckCircle2 size={18} />
-                </span>
-              </label>
+                    <span>
+                      <strong>Card</strong>
+                      <small>
+                        Development simulation — not live payment
+                      </small>
+                    </span>
 
-              {/* COUNTER */}
+                    <span className="checkout-payment-check">
+                      <CheckCircle2 size={18} />
+                    </span>
+                  </label>
+                )}
 
-              <label
-                className={
-                  "checkout-payment-card " +
-                  (paymentMethod === "counter" ? "selected" : "")
-                }
-              >
-                <input
-                  type="radio"
-                  name="paymentMethod"
-                  value="counter"
-                  checked={paymentMethod === "counter"}
-                  onChange={() => {
-                    setPaymentMethod("counter");
-                    setSubmitError("");
-                  }}
-                />
+                {settings.counterPaymentsEnabled && (
+                  <label
+                    className={
+                      "checkout-payment-card " +
+                      (effectivePaymentMethod === "counter"
+                        ? "selected"
+                        : "")
+                    }
+                  >
+                    <input
+                      type="radio"
+                      name="paymentMethod"
+                      value="counter"
+                      checked={effectivePaymentMethod === "counter"}
+                      onChange={() => {
+                        setPaymentMethod("counter");
+                        setSubmitError("");
+                      }}
+                    />
 
-                <span className="checkout-payment-icon">
-                  <Utensils size={21} />
-                </span>
+                    <span className="checkout-payment-icon">
+                      <Utensils size={21} />
+                    </span>
 
-                <span>
-                  <strong>Pay at Counter</strong>
-                  <small>
-                    Staff confirms payment
-                  </small>
-                </span>
+                    <span>
+                      <strong>Pay at Counter</strong>
+                      <small>
+                        Staff confirms payment after receipt
+                      </small>
+                    </span>
 
-                <span className="checkout-payment-check">
-                  <CheckCircle2 size={18} />
-                </span>
-              </label>
+                    <span className="checkout-payment-check">
+                      <CheckCircle2 size={18} />
+                    </span>
+                  </label>
+                )}
 
-            </div>
+              </div>
+            )}
+
+            {effectivePaymentMethod === "card" &&
+              enabledPaymentMethods.includes("card") && (
+                <p className="checkout-party-help">
+                  Card payments are not yet connected to a live
+                  payment gateway. No card payment is collected.
+                </p>
+              )}
+
+            {/* UPI PAYMENT QR */}
+
+            {effectivePaymentMethod === "upi" &&
+              enabledPaymentMethods.includes("upi") && (
+                <div className="checkout-upi-panel">
+                  <h3>{settings.paymentDisplayName}</h3>
+
+                  <p>
+                    {settings.paymentInstructions}
+                  </p>
+
+                  <div className="checkout-upi-amount">
+                    <span>Amount to pay</span>
+
+                    <strong>
+                      {formatCurrency(totalAmount)}
+                    </strong>
+                  </div>
+
+                  <div className="checkout-upi-qr">
+                    {settings.upiQrImage ? (
+                      <img
+                        src={settings.upiQrImage}
+                        alt="Restaurant UPI payment QR"
+                      />
+                    ) : upiPaymentUri ? (
+                      <QRCodeSVG
+                        value={upiPaymentUri}
+                        size={220}
+                        level="M"
+                        includeMargin
+                      />
+                    ) : (
+                      <p>
+                        UPI payment details are not configured
+                        correctly. Please contact cafe staff.
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Uploaded QR may not contain the checkout amount. */}
+
+                  {settings.upiQrImage && (
+                    <p className="checkout-upi-warning">
+                      If the uploaded QR does not automatically
+                      fill the payment amount, enter the exact
+                      amount displayed above.
+                    </p>
+                  )}
+
+                  <p className="checkout-upi-recipient">
+                    Pay to: <strong>{settings.upiPayeeName}</strong>
+                  </p>
+
+                  {settings.upiId && (
+                    <p className="checkout-upi-id">
+                      UPI ID: {settings.upiId}
+                    </p>
+                  )}
+
+                  {!settings.upiQrImage && upiPaymentUri && (
+                    <a
+                      className="checkout-upi-open"
+                      href={upiPaymentUri}
+                    >
+                      Open UPI App
+                    </a>
+                  )}
+
+                  <p className="checkout-upi-warning">
+                    After paying, show your payment receipt to
+                    cafe staff. Scanning this QR does not
+                    automatically verify or confirm payment.
+                  </p>
+                </div>
+              )}
           </section>
 
           {/* ORDER NOTES */}
@@ -1589,9 +1690,10 @@ export default function CheckoutPage() {
               <span>Payment</span>
 
               <strong>
-                {paymentMethod === "upi" && "UPI"}
-                {paymentMethod === "card" && "Card"}
-                {paymentMethod === "counter" && "Pay at Counter"}
+                {effectivePaymentMethod === "upi" && "UPI"}
+                {effectivePaymentMethod === "card" && "Card"}
+                {effectivePaymentMethod === "counter" &&
+                  "Pay at Counter"}
               </strong>
             </div>
 
@@ -1636,6 +1738,10 @@ export default function CheckoutPage() {
             className="checkout-submit-button"
             disabled={
               isSubmitting ||
+              (
+                !pendingQueueOrder &&
+                enabledPaymentMethods.length === 0
+              ) ||
               (
                 orderType === "dine-in" &&
                 suitableTables.length === 0

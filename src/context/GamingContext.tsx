@@ -78,7 +78,6 @@ interface GamingContextType {
   endGamingSession: (sessionId: string) => void;
 
   getRemainingSeconds: (session: GamingSession) => number;
-
   getRemainingMinutes: (session: GamingSession) => number;
 }
 
@@ -205,7 +204,12 @@ function loadGamingSessions(): GamingSession[] {
       seenIds.add(session.id);
       return true;
     });
-  } catch {
+  } catch (error) {
+    console.error(
+      "Failed to load Smart Cafe gaming sessions:",
+      error,
+    );
+
     return [];
   }
 }
@@ -228,39 +232,54 @@ export function GamingProvider({
   // can see the latest sessions before React rerenders.
   const sessionsRef = useRef(sessions);
 
-  // All internal session changes go through this function.
+  // =======================================================
+  // PERSISTENCE-FIRST SESSION UPDATE
+  // =======================================================
+  //
+  // Save before changing the ref or React state.
+  // If browser storage fails, the previous UI state remains.
+  //
+  // Returns:
+  // true  = saved successfully or nothing changed.
+  // false = persistence failed.
+  //
+  // =======================================================
+
   const updateSessions = useCallback(
     (
       updater: (
         currentSessions: GamingSession[],
       ) => GamingSession[],
-    ) => {
-      const nextSessions = updater(sessionsRef.current);
+    ): boolean => {
+      const currentSessions = sessionsRef.current;
+      const nextSessions = updater(currentSessions);
 
-      if (nextSessions === sessionsRef.current) {
-        return;
+      if (nextSessions === currentSessions) {
+        return true;
       }
 
+      try {
+        localStorage.setItem(
+          GAMING_STORAGE_KEY,
+          JSON.stringify(nextSessions),
+        );
+      } catch (error) {
+        console.error(
+          "Failed to persist Smart Cafe gaming sessions:",
+          error,
+        );
+
+        return false;
+      }
+
+      // Update application state only after storage succeeds.
       sessionsRef.current = nextSessions;
       setSessions(nextSessions);
+
+      return true;
     },
     [],
   );
-
-  // =======================================================
-  // SAVE SESSIONS
-  // =======================================================
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(
-        GAMING_STORAGE_KEY,
-        JSON.stringify(sessions),
-      );
-    } catch {
-      // Browser storage failures must not crash the app.
-    }
-  }, [sessions]);
 
   // =======================================================
   // SYNCHRONIZE OTHER TABS
@@ -330,6 +349,9 @@ export function GamingProvider({
   // Use each session's stored closingStartsAt value.
   // Changing settings later must not unexpectedly shift
   // the countdown for an already-running session.
+  //
+  // Failed automatic saves leave the previous state intact.
+  // The next timer interval can retry the transition.
   //
   // =======================================================
 
@@ -498,10 +520,18 @@ export function GamingProvider({
         playerCount: input.playerCount,
       };
 
-      updateSessions((currentSessions) => [
-        ...currentSessions,
-        session,
-      ]);
+      const saved = updateSessions(
+        (currentSessions) => [
+          ...currentSessions,
+          session,
+        ],
+      );
+
+      if (!saved) {
+        throw new Error(
+          "Gaming session could not be saved. The order can continue without gaming. Please check browser storage.",
+        );
+      }
 
       return session;
     },
@@ -581,7 +611,7 @@ export function GamingProvider({
       sessionId: string,
       status: GamingSessionStatus,
     ): void => {
-      updateSessions((currentSessions) => {
+      const saved = updateSessions((currentSessions) => {
         let changed = false;
 
         const updatedSessions = currentSessions.map(
@@ -630,6 +660,13 @@ export function GamingProvider({
 
         return changed ? updatedSessions : currentSessions;
       });
+
+      if (!saved) {
+        console.error(
+          "Gaming session status was not updated because persistence failed.",
+          { sessionId, status },
+        );
+      }
     },
     [updateSessions],
   );
@@ -649,7 +686,7 @@ export function GamingProvider({
 
   const endGamingSession = useCallback(
     (sessionId: string): void => {
-      updateSessions((currentSessions) => {
+      const saved = updateSessions((currentSessions) => {
         let changed = false;
 
         const updatedSessions = currentSessions.map(
@@ -673,6 +710,13 @@ export function GamingProvider({
 
         return changed ? updatedSessions : currentSessions;
       });
+
+      if (!saved) {
+        console.error(
+          "Gaming session could not be ended because persistence failed.",
+          { sessionId },
+        );
+      }
     },
     [updateSessions],
   );

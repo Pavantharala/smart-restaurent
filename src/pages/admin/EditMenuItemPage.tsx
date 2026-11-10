@@ -1,6 +1,6 @@
 
-import { useEffect, useState } from "react";
-import type { FormEvent } from "react";
+import { useState } from "react";
+import type { ChangeEvent, FormEvent } from "react";
 
 import {
   useNavigate,
@@ -24,14 +24,15 @@ import type {
 // ============================================================
 // SMART CAFE - ADMIN EDIT MENU ITEM
 //
-// Numeric inputs remain strings while the administrator types.
-// They are converted to numbers only when Save is clicked.
-//
-// CUSTOMIZATION GROUPS:
-// - Supports single-choice and multiple-choice groups.
-// - Supports required selections and selection limits.
-// - Supports option prices and option availability.
-// - Existing menu item customizations are preserved and editable.
+// Features:
+// - Edit existing menu items.
+// - Upload images from the computer.
+// - Preview and remove uploaded images.
+// - Save uploaded images through the existing MenuContext.
+// - Edit simple customizations.
+// - Edit and create customization groups.
+// - Validate prices and selection rules.
+// - Preserve existing menu item data.
 // ============================================================
 
 const CATEGORY_OPTIONS: {
@@ -69,114 +70,204 @@ const createId = (prefix: string) =>
     .toString(36)
     .slice(2, 8)}`;
 
+// ============================================================
+// OUTER PAGE
+//
+// The key ensures that when a different menu item is selected,
+// the editing form starts with that item's current data.
+// No state-setting effect is required.
+// ============================================================
+
 export default function EditMenuItemPage() {
   const { itemId } = useParams<{ itemId: string }>();
   const navigate = useNavigate();
-
-  const { getItemById, updateMenuItem } = useMenu();
+  const { getItemById } = useMenu();
 
   const item = itemId ? getItemById(itemId) : undefined;
 
-  const [form, setForm] = useState<CreateMenuItemInput | null>(
-    null,
-  );
+  if (!item) {
+    return (
+      <section
+        style={{
+          padding: "24px",
+          maxWidth: "900px",
+          margin: "0 auto",
+        }}
+      >
+        <h1>Menu item not found</h1>
 
+        <p>
+          The menu item may have been deleted or the ID is invalid.
+        </p>
+
+        <button
+          type="button"
+          onClick={() => navigate("/admin/menu")}
+        >
+          Back to Menu
+        </button>
+      </section>
+    );
+  }
+
+  return (
+    <EditMenuItemForm
+      key={item.id}
+      item={item}
+    />
+  );
+}
+
+// ============================================================
+// EDIT FORM
+// ============================================================
+
+function EditMenuItemForm({
+  item,
+}: {
+  item: MenuItem;
+}) {
+  const navigate = useNavigate();
+
+  const { updateMenuItem } = useMenu();
+
+  // Initialize the form directly from the selected menu item.
+  const [form, setForm] = useState<CreateMenuItemInput>(() => ({
+    name: item.name,
+    category: item.category,
+    foodType: item.foodType,
+    description: item.description ?? "",
+    details: item.details ?? "",
+    price: item.price,
+    originalPrice: item.originalPrice,
+    image: item.image ?? "",
+    isAvailable: item.isAvailable,
+    preparationTime: item.preparationTime ?? 0,
+    tags: item.tags ?? [],
+    customizations: (item.customizations ?? []).map(
+      (customization) => ({ ...customization }),
+    ),
+    customizationGroups: (item.customizationGroups ?? []).map(
+      (group) => ({
+        ...group,
+        options: group.options.map((option) => ({ ...option })),
+      }),
+    ),
+  }));
+
+  // Numeric inputs remain strings while the administrator types.
   const [numberInputs, setNumberInputs] = useState({
-    price: "",
-    originalPrice: "",
-    preparationTime: "",
+    price: String(item.price),
+    originalPrice:
+      item.originalPrice !== undefined
+        ? String(item.originalPrice)
+        : "",
+    preparationTime:
+      item.preparationTime !== undefined
+        ? String(item.preparationTime)
+        : "",
     customizationPrice: "",
   });
 
-  const [tagsText, setTagsText] = useState("");
+  const [tagsText, setTagsText] = useState(
+    (item.tags ?? []).join(", "),
+  );
+
   const [customizationName, setCustomizationName] = useState("");
   const [error, setError] = useState("");
 
   // New customization group form.
   const [groupName, setGroupName] = useState("");
+
   const [groupSelectionType, setGroupSelectionType] = useState<
     "single" | "multiple"
   >("single");
+
   const [groupRequired, setGroupRequired] = useState(false);
   const [groupMinSelections, setGroupMinSelections] = useState("0");
   const [groupMaxSelections, setGroupMaxSelections] = useState("1");
 
   const [groupOptionName, setGroupOptionName] = useState("");
   const [groupOptionPrice, setGroupOptionPrice] = useState("");
+
   const [draftOptions, setDraftOptions] = useState<
     MenuCustomizationOption[]
   >([]);
 
-  // Temporary option input for each existing group.
+  // Temporary option inputs for existing groups.
   const [existingGroupOptionInputs, setExistingGroupOptionInputs] =
     useState<
       Record<string, { name: string; price: string }>
     >({});
 
-  // Load the selected menu item into a separate editable form.
-  useEffect(() => {
-    if (!item) {
-      setForm(null);
+  // ==========================================================
+  // IMAGE UPLOAD
+  // ==========================================================
+
+  // Upload an image from the administrator's computer.
+  // The image becomes a data URL and is stored in form.image.
+  const handleImageUpload = (
+    event: ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.target.files?.[0];
+
+    if (!file) {
       return;
     }
 
-    setForm({
-      name: item.name,
-      category: item.category,
-      foodType: item.foodType,
-      description: item.description ?? "",
-      details: item.details ?? "",
-      price: item.price,
-      originalPrice: item.originalPrice,
-      image: item.image ?? "",
-      isAvailable: item.isAvailable,
-      preparationTime: item.preparationTime ?? 0,
-      tags: item.tags ?? [],
-      customizations: item.customizations ?? [],
-      customizationGroups: (item.customizationGroups ?? []).map(
-        (group) => ({
-          ...group,
-          options: group.options.map((option) => ({ ...option })),
-        }),
-      ),
-    });
+    if (!file.type.startsWith("image/")) {
+      setError("Please select a valid image file.");
+      event.target.value = "";
+      return;
+    }
 
-    setNumberInputs({
-      price: String(item.price),
-      originalPrice:
-        item.originalPrice !== undefined
-          ? String(item.originalPrice)
-          : "",
-      preparationTime:
-        item.preparationTime !== undefined
-          ? String(item.preparationTime)
-          : "",
-      customizationPrice: "",
-    });
+    // Limit uploads to 1 MB to reduce localStorage usage.
+    const MAX_IMAGE_SIZE = 1024 * 1024;
 
-    setTagsText((item.tags ?? []).join(", "));
-    setError("");
-    setExistingGroupOptionInputs({});
-  }, [item]);
+    if (file.size > MAX_IMAGE_SIZE) {
+      setError("Image must be 1 MB or smaller.");
+      event.target.value = "";
+      return;
+    }
 
-  // Update a single form field without changing other fields.
+    const reader = new FileReader();
+
+    reader.onload = () => {
+      if (typeof reader.result !== "string") {
+        setError("Could not read the selected image.");
+        return;
+      }
+
+      updateField("image", reader.result);
+      setError("");
+    };
+
+    reader.onerror = () => {
+      setError("Image upload failed. Please try again.");
+    };
+
+    reader.readAsDataURL(file);
+
+    // Allow selecting the same file again.
+    event.target.value = "";
+  };
+
+  // ==========================================================
+  // BASIC FORM HANDLERS
+  // ==========================================================
+
+  // Update one form field without changing the other fields.
   const updateField = <K extends keyof CreateMenuItemInput>(
     field: K,
     value: CreateMenuItemInput[K],
   ) => {
-    setForm((previous) => {
-      if (!previous) {
-        return previous;
-      }
-
-      return {
-        ...previous,
-        [field]: value,
-      };
-    });
+    setForm((previous) => ({
+      ...previous,
+      [field]: value,
+    }));
   };
 
-  // Keep numeric inputs as strings while the user types.
+  // Keep numeric inputs as strings while typing.
   const updateNumberInput = (
     field:
       | "price"
@@ -197,30 +288,22 @@ export default function EditMenuItemPage() {
 
   // Adjust food type when the category changes.
   const handleCategoryChange = (category: MenuCategory) => {
-    setForm((previous) => {
-      if (!previous) {
-        return previous;
-      }
-
-      return {
-        ...previous,
-        category,
-        foodType:
-          category === "drinks" || category === "desserts"
-            ? undefined
-            : previous.foodType ?? "veg",
-      };
-    });
+    setForm((previous) => ({
+      ...previous,
+      category,
+      foodType:
+        category === "drinks" || category === "desserts"
+          ? undefined
+          : previous.foodType ?? "veg",
+    }));
   };
 
-  // Add a customization option to the menu item.
+  // ==========================================================
+  // SIMPLE CUSTOMIZATIONS
+  // ==========================================================
+
   const handleAddCustomization = () => {
     setError("");
-
-    if (!form) {
-      setError("The menu item has not loaded yet.");
-      return;
-    }
 
     const name = customizationName.trim();
 
@@ -243,19 +326,13 @@ export default function EditMenuItemPage() {
       price,
     };
 
-    setForm((previous) => {
-      if (!previous) {
-        return previous;
-      }
-
-      return {
-        ...previous,
-        customizations: [
-          ...(previous.customizations ?? []),
-          customization,
-        ],
-      };
-    });
+    setForm((previous) => ({
+      ...previous,
+      customizations: [
+        ...(previous.customizations ?? []),
+        customization,
+      ],
+    }));
 
     setCustomizationName("");
 
@@ -265,124 +342,99 @@ export default function EditMenuItemPage() {
     }));
   };
 
-  // Remove a customization option.
   const handleRemoveCustomization = (id: string) => {
-    setForm((previous) => {
-      if (!previous) {
-        return previous;
-      }
-
-      return {
-        ...previous,
-        customizations:
-          previous.customizations?.filter(
-            (customization) => customization.id !== id,
-          ) ?? [],
-      };
-    });
+    setForm((previous) => ({
+      ...previous,
+      customizations:
+        previous.customizations?.filter(
+          (customization) => customization.id !== id,
+        ) ?? [],
+    }));
   };
 
-  // Update an existing customization group's settings.
+  // ==========================================================
+  // EXISTING CUSTOMIZATION GROUPS
+  // ==========================================================
+
   const handleUpdateGroup = (
     groupId: string,
     changes: Partial<MenuCustomizationGroup>,
   ) => {
-    setForm((previous) => {
-      if (!previous) {
-        return previous;
-      }
-
-      return {
-        ...previous,
-        customizationGroups: (
-          previous.customizationGroups ?? []
-        ).map((group) =>
-          group.id === groupId
-            ? { ...group, ...changes }
-            : group,
-        ),
-      };
-    });
+    setForm((previous) => ({
+      ...previous,
+      customizationGroups: (
+        previous.customizationGroups ?? []
+      ).map((group) =>
+        group.id === groupId
+          ? { ...group, ...changes }
+          : group,
+      ),
+    }));
   };
 
-  // Update an option inside an existing customization group.
   const handleUpdateGroupOption = (
     groupId: string,
     optionId: string,
     changes: Partial<MenuCustomizationOption>,
   ) => {
-    setForm((previous) => {
-      if (!previous) {
-        return previous;
-      }
-
-      return {
-        ...previous,
-        customizationGroups: (
-          previous.customizationGroups ?? []
-        ).map((group) =>
-          group.id === groupId
-            ? {
-                ...group,
-                options: group.options.map((option) =>
-                  option.id === optionId
-                    ? { ...option, ...changes }
-                    : option,
-                ),
-              }
-            : group,
-        ),
-      };
-    });
+    setForm((previous) => ({
+      ...previous,
+      customizationGroups: (
+        previous.customizationGroups ?? []
+      ).map((group) =>
+        group.id === groupId
+          ? {
+              ...group,
+              options: group.options.map((option) =>
+                option.id === optionId
+                  ? { ...option, ...changes }
+                  : option,
+              ),
+            }
+          : group,
+      ),
+    }));
   };
 
-  // Remove a group option.
   const handleRemoveGroupOption = (
     groupId: string,
     optionId: string,
   ) => {
-    setForm((previous) => {
-      if (!previous) {
-        return previous;
-      }
+    setForm((previous) => ({
+      ...previous,
+      customizationGroups: (
+        previous.customizationGroups ?? []
+      ).map((group) => {
+        if (group.id !== groupId) {
+          return group;
+        }
 
-      return {
-        ...previous,
-        customizationGroups: (
-          previous.customizationGroups ?? []
-        ).map((group) => {
-          if (group.id !== groupId) {
-            return group;
-          }
+        const options = group.options.filter(
+          (option) => option.id !== optionId,
+        );
 
-          const options = group.options.filter(
-            (option) => option.id !== optionId,
-          );
+        const maxSelections =
+          group.selectionType === "single"
+            ? 1
+            : group.maxSelections === undefined
+              ? undefined
+              : Math.min(group.maxSelections, options.length);
 
-          const maxSelections =
-            group.selectionType === "single"
-              ? 1
-              : group.maxSelections === undefined
-                ? undefined
-                : Math.min(group.maxSelections, options.length);
+        const minSelections = Math.min(
+          group.minSelections ?? (group.required ? 1 : 0),
+          options.length,
+        );
 
-          const minSelections = Math.min(
-            group.minSelections ?? (group.required ? 1 : 0),
-            options.length,
-          );
-
-          return {
-            ...group,
-            options,
-            minSelections,
-            maxSelections,
-          };
-        }),
-      };
-    });
+        return {
+          ...group,
+          options,
+          minSelections,
+          maxSelections,
+        };
+      }),
+    }));
   };
 
-  // Add an option to an existing customization group.
   const handleAddOptionToExistingGroup = (groupId: string) => {
     setError("");
 
@@ -412,38 +464,32 @@ export default function EditMenuItemPage() {
       isAvailable: true,
     };
 
-    setForm((previous) => {
-      if (!previous) {
-        return previous;
-      }
+    setForm((previous) => ({
+      ...previous,
+      customizationGroups: (
+        previous.customizationGroups ?? []
+      ).map((group) => {
+        if (group.id !== groupId) {
+          return group;
+        }
 
-      return {
-        ...previous,
-        customizationGroups: (
-          previous.customizationGroups ?? []
-        ).map((group) => {
-          if (group.id !== groupId) {
-            return group;
-          }
+        const options = [...group.options, option];
 
-          const options = [...group.options, option];
-
-          return {
-            ...group,
-            options,
-            maxSelections:
-              group.selectionType === "single"
-                ? 1
-                : group.maxSelections === undefined
-                  ? undefined
-                  : Math.min(
-                      Math.max(group.maxSelections, 1),
-                      options.length,
-                    ),
-          };
-        }),
-      };
-    });
+        return {
+          ...group,
+          options,
+          maxSelections:
+            group.selectionType === "single"
+              ? 1
+              : group.maxSelections === undefined
+                ? undefined
+                : Math.min(
+                    Math.max(group.maxSelections, 1),
+                    options.length,
+                  ),
+        };
+      }),
+    }));
 
     setExistingGroupOptionInputs((previous) => ({
       ...previous,
@@ -451,7 +497,6 @@ export default function EditMenuItemPage() {
     }));
   };
 
-  // Change the selection type for an existing group.
   const handleExistingGroupSelectionTypeChange = (
     group: MenuCustomizationGroup,
     selectionType: "single" | "multiple",
@@ -471,20 +516,13 @@ export default function EditMenuItemPage() {
     });
   };
 
-  // Remove an entire customization group.
   const handleRemoveGroup = (groupId: string) => {
-    setForm((previous) => {
-      if (!previous) {
-        return previous;
-      }
-
-      return {
-        ...previous,
-        customizationGroups: (
-          previous.customizationGroups ?? []
-        ).filter((group) => group.id !== groupId),
-      };
-    });
+    setForm((previous) => ({
+      ...previous,
+      customizationGroups: (
+        previous.customizationGroups ?? []
+      ).filter((group) => group.id !== groupId),
+    }));
 
     setExistingGroupOptionInputs((previous) => {
       const next = { ...previous };
@@ -493,7 +531,10 @@ export default function EditMenuItemPage() {
     });
   };
 
-  // Add an option to the new group being created.
+  // ==========================================================
+  // NEW CUSTOMIZATION GROUP
+  // ==========================================================
+
   const handleAddDraftOption = () => {
     setError("");
 
@@ -535,14 +576,12 @@ export default function EditMenuItemPage() {
     setGroupOptionPrice("");
   };
 
-  // Remove an option from the new group before saving it.
   const handleRemoveDraftOption = (optionId: string) => {
     setDraftOptions((previous) =>
       previous.filter((option) => option.id !== optionId),
     );
   };
 
-  // Keep required selection rules consistent in the new group form.
   const handleNewGroupRequiredChange = (required: boolean) => {
     setGroupRequired(required);
 
@@ -555,7 +594,6 @@ export default function EditMenuItemPage() {
     }
   };
 
-  // Keep the selection limit sensible when the new group type changes.
   const handleNewGroupSelectionTypeChange = (
     selectionType: "single" | "multiple",
   ) => {
@@ -572,14 +610,8 @@ export default function EditMenuItemPage() {
     }
   };
 
-  // Add the finished group to the menu item.
   const handleAddCustomizationGroup = () => {
     setError("");
-
-    if (!form) {
-      setError("The menu item has not loaded yet.");
-      return;
-    }
 
     const name = groupName.trim();
 
@@ -606,18 +638,12 @@ export default function EditMenuItemPage() {
     const minSelections = Number(groupMinSelections);
     const maxSelections = Number(groupMaxSelections);
 
-    if (
-      !Number.isInteger(minSelections) ||
-      minSelections < 0
-    ) {
+    if (!Number.isInteger(minSelections) || minSelections < 0) {
       setError("Minimum selections must be a whole number of 0 or greater.");
       return;
     }
 
-    if (
-      !Number.isInteger(maxSelections) ||
-      maxSelections < 1
-    ) {
+    if (!Number.isInteger(maxSelections) || maxSelections < 1) {
       setError("Maximum selections must be a whole number greater than 0.");
       return;
     }
@@ -658,19 +684,13 @@ export default function EditMenuItemPage() {
       options: draftOptions.map((option) => ({ ...option })),
     };
 
-    setForm((previous) => {
-      if (!previous) {
-        return previous;
-      }
-
-      return {
-        ...previous,
-        customizationGroups: [
-          ...(previous.customizationGroups ?? []),
-          newGroup,
-        ],
-      };
-    });
+    setForm((previous) => ({
+      ...previous,
+      customizationGroups: [
+        ...(previous.customizationGroups ?? []),
+        newGroup,
+      ],
+    }));
 
     setGroupName("");
     setGroupSelectionType("single");
@@ -682,7 +702,10 @@ export default function EditMenuItemPage() {
     setDraftOptions([]);
   };
 
-  // Validate existing customization groups before saving.
+  // ==========================================================
+  // CUSTOMIZATION GROUP VALIDATION
+  // ==========================================================
+
   const validateCustomizationGroups = (
     groups: MenuCustomizationGroup[],
   ): string | null => {
@@ -737,10 +760,7 @@ export default function EditMenuItemPage() {
           ? 1
           : group.maxSelections ?? group.options.length;
 
-      if (
-        !Number.isInteger(minSelections) ||
-        minSelections < 0
-      ) {
+      if (!Number.isInteger(minSelections) || minSelections < 0) {
         return `Minimum selections for "${groupNameValue}" must be a whole number of 0 or greater.`;
       }
 
@@ -771,15 +791,13 @@ export default function EditMenuItemPage() {
     return null;
   };
 
-  // Validate the form and save the updated menu item.
+  // ==========================================================
+  // SAVE MENU ITEM
+  // ==========================================================
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
-
-    if (!itemId || !form || !item) {
-      setError("Menu item could not be loaded.");
-      return;
-    }
 
     const name = form.name.trim();
 
@@ -815,9 +833,7 @@ export default function EditMenuItemPage() {
       originalPrice !== undefined &&
       originalPrice < price
     ) {
-      setError(
-        "Original price cannot be lower than selling price.",
-      );
+      setError("Original price cannot be lower than selling price.");
       return;
     }
 
@@ -890,6 +906,7 @@ export default function EditMenuItemPage() {
       isAvailable: form.isAvailable,
       preparationTime,
       tags,
+
       customizations: (form.customizations ?? []).map(
         (customization) => ({
           ...customization,
@@ -897,53 +914,24 @@ export default function EditMenuItemPage() {
           price: Number(customization.price ?? 0),
         }),
       ),
+
       customizationGroups: groups,
     };
 
-    updateMenuItem(itemId, cleanedData);
-    navigate("/admin/menu");
+    try {
+      updateMenuItem(item.id, cleanedData);
+      navigate("/admin/menu");
+    } catch (saveError) {
+      console.error("Failed to update menu item:", saveError);
+      setError(
+        "Could not save the menu item. Check available browser storage and try again.",
+      );
+    }
   };
 
-  // Show a message if the requested menu item does not exist.
-  if (!item) {
-    return (
-      <section
-        style={{
-          padding: "24px",
-          maxWidth: "900px",
-          margin: "0 auto",
-        }}
-      >
-        <h1>Menu item not found</h1>
-
-        <p>
-          The menu item may have been deleted or the ID is
-          invalid.
-        </p>
-
-        <button
-          type="button"
-          onClick={() => navigate("/admin/menu")}
-        >
-          Back to Menu
-        </button>
-      </section>
-    );
-  }
-
-  if (!form) {
-    return (
-      <section
-        style={{
-          padding: "24px",
-          maxWidth: "900px",
-          margin: "0 auto",
-        }}
-      >
-        <h1>Loading menu item...</h1>
-      </section>
-    );
-  }
+  // ==========================================================
+  // PAGE UI
+  // ==========================================================
 
   return (
     <section
@@ -1132,40 +1120,86 @@ export default function EditMenuItemPage() {
           />
         </div>
 
-        {/* IMAGE */}
+        {/* IMAGE UPLOAD */}
         <div style={sectionStyle}>
-          <h2>Image</h2>
+          <h2>Menu Item Image</h2>
+
+          <p style={{ opacity: 0.7 }}>
+            Upload an image from your computer or enter an
+            existing image path or URL.
+          </p>
+
+          <label htmlFor="menu-image-upload" style={labelStyle}>
+            Upload from Computer
+          </label>
+
+          <input
+            id="menu-image-upload"
+            type="file"
+            accept="image/*"
+            onChange={handleImageUpload}
+            style={{
+              ...inputStyle,
+              cursor: "pointer",
+            }}
+          />
+
+          <p style={{ fontSize: "13px", opacity: 0.65 }}>
+            Maximum image size: 1 MB.
+          </p>
 
           <label htmlFor="menu-image" style={labelStyle}>
             Image Path / URL
           </label>
 
-          <input
-            id="menu-image"
-            type="text"
-            value={form.image ?? ""}
-            onChange={(event) =>
-              updateField("image", event.target.value)
-            }
-            placeholder="/images/food/burger.jpg"
-            style={inputStyle}
-          />
+ <input
+  id="menu-image"
+  type="text"
+  value={
+    form.image?.startsWith("data:image/")
+      ? ""
+      : form.image ?? ""
+  }
+  onChange={(event) =>
+    updateField("image", event.target.value)
+  }
+  placeholder={
+    form.image?.startsWith("data:image/")
+      ? "Computer image uploaded successfully"
+      : "/images/food/burger.jpg"
+  }
+  style={inputStyle}
+/>
 
           {form.image && (
-            <img
-              src={form.image}
-              alt={form.name}
-              onError={(event) => {
-                event.currentTarget.style.display = "none";
-              }}
-              style={{
-                width: "220px",
-                height: "160px",
-                objectFit: "cover",
-                marginTop: "14px",
-                borderRadius: "10px",
-              }}
-            />
+            <div style={{ marginTop: "16px" }}>
+              <p style={{ fontWeight: 600 }}>
+                Image Preview
+              </p>
+
+              <img
+                src={form.image}
+                alt={form.name}
+                onError={(event) => {
+                  event.currentTarget.style.display = "none";
+                }}
+                style={{
+                  width: "220px",
+                  height: "160px",
+                  objectFit: "cover",
+                  borderRadius: "10px",
+                  border: "1px solid #ddd",
+                }}
+              />
+
+              <button
+                type="button"
+                onClick={() => updateField("image", "")}
+                style={{ display: "block", marginTop: "10px" }}
+              >
+                Remove Image
+              </button>
+            </div>
           )}
         </div>
 
@@ -1213,7 +1247,7 @@ export default function EditMenuItemPage() {
           />
         </div>
 
-        {/* CUSTOMIZATIONS */}
+        {/* SIMPLE CUSTOMIZATIONS */}
         <div style={sectionStyle}>
           <h2>Customizations</h2>
 
@@ -1399,12 +1433,8 @@ export default function EditMenuItemPage() {
                       }
                       style={inputStyle}
                     >
-                      <option value="single">
-                        Single choice
-                      </option>
-                      <option value="multiple">
-                        Multiple choices
-                      </option>
+                      <option value="single">Single choice</option>
+                      <option value="multiple">Multiple choices</option>
                     </select>
 
                     <label
@@ -1616,7 +1646,7 @@ export default function EditMenuItemPage() {
                       ))}
                     </div>
 
-                    {/* ADD AN OPTION TO THIS EXISTING GROUP */}
+                    {/* ADD OPTION TO EXISTING GROUP */}
                     <h4 style={{ marginBottom: "8px" }}>
                       Add Option
                     </h4>
@@ -1686,7 +1716,7 @@ export default function EditMenuItemPage() {
             </div>
           )}
 
-          {/* CREATE A NEW GROUP */}
+          {/* CREATE NEW GROUP */}
           <div
             style={{
               marginTop: "24px",

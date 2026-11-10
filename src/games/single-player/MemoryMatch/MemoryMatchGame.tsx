@@ -1,3 +1,4 @@
+
 import { useEffect, useMemo, useState } from "react";
 
 type Card = {
@@ -42,7 +43,6 @@ export default function MemoryMatchGame({
 
   const [flipped, setFlipped] = useState<number[]>([]);
   const [moves, setMoves] = useState(0);
-  const [completed, setCompleted] = useState(false);
 
   const flippedCards = useMemo(
     () =>
@@ -53,6 +53,19 @@ export default function MemoryMatchGame({
         .filter(Boolean) as Card[],
     [flipped, cards],
   );
+
+  // ======================================================
+  // GAME COMPLETION
+  // Derive completion from the current card state.
+  // ======================================================
+
+  const completed =
+    cards.length > 0 &&
+    cards.every((card) => card.matched);
+
+  // ======================================================
+  // CHECK TWO FLIPPED CARDS
+  // ======================================================
 
   useEffect(() => {
     if (flipped.length !== 2) {
@@ -66,12 +79,13 @@ export default function MemoryMatchGame({
     }
 
     const match = first.value === second.value;
+    const flippedIds = [...flipped];
 
     const timeout = window.setTimeout(() => {
       if (match) {
         setCards((currentCards) =>
           currentCards.map((card) =>
-            flipped.includes(card.id)
+            flippedIds.includes(card.id)
               ? {
                   ...card,
                   matched: true,
@@ -84,42 +98,30 @@ export default function MemoryMatchGame({
       setFlipped([]);
     }, 600);
 
-    setMoves((currentMoves) => currentMoves + 1);
-
     return () => {
       window.clearTimeout(timeout);
     };
   }, [flipped, flippedCards]);
 
-  useEffect(() => {
-    const allMatched =
-      cards.length > 0 &&
-      cards.every((card) => card.matched);
-
-    if (allMatched) {
-      setCompleted(true);
-    }
-  }, [cards]);
+  // ======================================================
+  // HANDLE CARD CLICK
+  // ======================================================
 
   function handleCardClick(card: Card) {
-    if (!isPlayable) {
+    if (!isPlayable || completed || card.matched) {
       return;
     }
 
-    if (completed) {
+    if (
+      flipped.includes(card.id) ||
+      flipped.length >= 2
+    ) {
       return;
     }
 
-    if (card.matched) {
-      return;
-    }
-
-    if (flipped.includes(card.id)) {
-      return;
-    }
-
-    if (flipped.length >= 2) {
-      return;
+    // One move means selecting two cards.
+    if (flipped.length === 1) {
+      setMoves((currentMoves) => currentMoves + 1);
     }
 
     setFlipped((currentFlipped) => [
@@ -128,12 +130,19 @@ export default function MemoryMatchGame({
     ]);
   }
 
+  // ======================================================
+  // RESTART GAME
+  // ======================================================
+
   function restartGame() {
     setCards(createCards());
     setFlipped([]);
     setMoves(0);
-    setCompleted(false);
   }
+
+  // ======================================================
+  // UI
+  // ======================================================
 
   return (
     <section>
@@ -218,9 +227,7 @@ export default function MemoryMatchGame({
             <button
               key={card.id}
               type="button"
-              onClick={() =>
-                handleCardClick(card)
-              }
+              onClick={() => handleCardClick(card)}
               disabled={
                 !isPlayable ||
                 card.matched ||

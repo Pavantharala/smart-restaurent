@@ -314,3 +314,60 @@
     width: 100%;
   }
 }
+
+/* ============================================================
+   UPI QR IMAGE UPLOAD
+   ============================================================ */
+
+.admin-upi-qr-upload {
+  display: grid;
+  gap: 14px;
+  margin-top: 22px;
+  padding: 18px;
+  border: 1px dashed var(--admin-border, #ccc);
+  border-radius: 12px;
+}
+
+.admin-upi-qr-upload h4 {
+  margin: 0 0 6px;
+}
+
+.admin-upi-qr-upload p,
+.admin-upi-qr-upload small {
+  color: var(--admin-muted, #777);
+  line-height: 1.6;
+}
+
+.admin-upi-qr-upload-button {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  justify-content: center;
+  padding: 11px 17px;
+  border-radius: 8px;
+  background: var(--admin-primary, #6b1028);
+  color: #fff;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.admin-upi-qr-upload-button input {
+  display: none;
+}
+
+.admin-upi-qr-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+}
+
+.admin-upi-qr-preview img {
+  width: 190px;
+  height: 190px;
+  object-fit: contain;
+  padding: 8px;
+  background: #fff;
+  border: 1px solid #ddd;
+  border-radius: 10px;
+}

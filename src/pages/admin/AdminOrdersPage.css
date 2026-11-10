@@ -491,3 +491,96 @@ Phase 17.9
     min-width: 0;
   }
 }
+
+/* =========================================================
+   PAYMENT VERIFICATION
+========================================================= */
+
+.admin-payment-verification {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid var(--admin-border, #ddd);
+  border-radius: 10px;
+  background: var(--admin-card-bg, #fff);
+}
+
+.admin-payment-verification p,
+.admin-payment-gateway-notice {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--admin-muted, #777);
+}
+
+.admin-payment-verify-button {
+  width: fit-content;
+  padding: 11px 16px;
+  border: none;
+  border-radius: 8px;
+  background: var(--admin-primary, #6b1028);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-payment-verify-button:hover {
+  opacity: 0.9;
+}
+
+.admin-payment-verify-button:focus-visible {
+  outline: 3px solid var(--admin-primary, #6b1028);
+  outline-offset: 3px;
+}
+
+.admin-payment-gateway-notice {
+  margin-top: 12px;
+}
+
+
+/* =========================================================
+   PHASE 32.4.2 - PAYMENT VERIFICATION
+========================================================= */
+
+.admin-payment-verification {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid var(--admin-border, #ddd);
+  border-radius: 10px;
+  background: var(--admin-card-bg, #fff);
+}
+
+.admin-payment-verification p,
+.admin-payment-gateway-notice {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--admin-muted, #777);
+}
+
+.admin-payment-verify-button {
+  width: fit-content;
+  padding: 11px 16px;
+  border: none;
+  border-radius: 8px;
+  background: var(--admin-primary, #6b1028);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-payment-verify-button:hover {
+  opacity: 0.9;
+}
+
+.admin-payment-verify-button:focus-visible {
+  outline: 3px solid var(--admin-primary, #6b1028);
+  outline-offset: 3px;
+}
+
+.admin-payment-gateway-notice {
+  margin-top: 12px;
+}

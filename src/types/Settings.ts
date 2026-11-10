@@ -56,4 +56,20 @@ export interface CafeSettings {
 
   // Lucky Draw
   luckyDrawEnabled: boolean;
+
+  // =======================================================
+  // PAYMENT CONFIGURATION
+  // =======================================================
+
+  // UPI dynamic QR configuration
+  upiPaymentsEnabled: boolean;
+  upiId: string;
+  upiPayeeName: string;
+  upiQrImage: string;
+  paymentDisplayName: string;
+  paymentInstructions: string;
+
+  // Other payment methods
+  cardPaymentsEnabled: boolean;
+  counterPaymentsEnabled: boolean;
 }

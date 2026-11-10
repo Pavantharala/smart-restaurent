@@ -84,7 +84,7 @@ export default function AdminGamingPage() {
   const [pendingAction, setPendingAction] =
     useState<PendingSessionAction | null>(null);
 
-  const [, setClock] = useState(Date.now());
+  const [, setClock] = useState(() => Date.now());
 
   // Refresh live countdowns every second.
   useEffect(() => {

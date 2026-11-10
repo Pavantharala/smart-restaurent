@@ -1,10 +1,12 @@
+
 // =========================================================
 // SMART CAFE - CUSTOMER TABLE RESERVATION
 // Meal hours and slot intervals come from Admin Settings.
 // Customer details are prefilled from CustomerContext.
+// Payment is never marked as paid without verification.
 // =========================================================
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { useCustomer } from "../../context/CustomerContext";
@@ -17,7 +19,6 @@ import type { ReservationPayment } from "../../types/Table";
 import "./TableReservationPage.css";
 
 type MealPeriod = "lunch" | "dinner";
-type PaymentChoice = "pay-later" | "partial" | "full";
 
 type MealConfiguration = {
   label: string;
@@ -47,7 +48,7 @@ function formatTime(time: string): string {
   const period = hours >= 12 ? "PM" : "AM";
   const displayHour = hours % 12 || 12;
 
-  return `${displayHour}:${String(minutes).padStart(2, "0")} ${period}`;
+  return `${String(displayHour).padStart(2, "0")}:${String(minutes).padStart(2, "0")} ${period}`;
 }
 
 function getTodayDate(): string {
@@ -86,7 +87,6 @@ function generateStartTimes(
     return starts;
   }
 
-  // Only include reservations that finish by the meal's end time.
   for (
     let start = mealStart;
     start + duration <= mealEnd;
@@ -114,6 +114,10 @@ export default function TableReservationPage() {
 
   const { tables } = useTable();
   const { settings } = useSettings();
+
+  // =======================================================
+  // ADMIN CONFIGURATION
+  // =======================================================
 
   const duration = Math.max(
     15,
@@ -163,66 +167,43 @@ export default function TableReservationPage() {
     ],
   );
 
+  // =======================================================
+  // CUSTOMER SELECTION
+  // =======================================================
+
   const [date, setDate] = useState(getTodayDate());
   const [mealPeriod, setMealPeriod] = useState<MealPeriod>("lunch");
   const [startTime, setStartTime] = useState("12:00");
   const [partySize, setPartySize] = useState(2);
   const [selectedTableId, setSelectedTableId] = useState("");
 
-  // Prefill customer details from the saved local customer profile.
-  // The customer can still edit these fields before booking.
-  const [customerName, setCustomerName] = useState(profile?.name ?? "");
-  const [customerPhone, setCustomerPhone] = useState(profile?.phone ?? "");
+  const [customerName, setCustomerName] = useState(
+    profile?.name ?? "",
+  );
+
+  const [customerPhone, setCustomerPhone] = useState(
+    profile?.phone ?? "",
+  );
+
+  // =======================================================
+  // RESERVATION PAYMENT SETTINGS
+  // =======================================================
 
   const reservationAmount = Math.max(
     0,
     Number(settings.reservationAmount) || 0,
   );
 
-  const partialPaymentAmount = Math.min(
-    reservationAmount,
-    Math.max(0, Number(settings.reservationPartialPaymentAmount) || 0),
-  );
-
-  const paymentRequired = settings.reservationPaymentRequired;
-
-  const [paymentChoice, setPaymentChoice] =
-    useState<PaymentChoice>(
-      settings.reservationPaymentRequired &&
-        Number(settings.reservationPartialPaymentAmount) <= 0
-        ? "full"
-        : settings.reservationPaymentRequired
-          ? "partial"
-          : "pay-later",
-    );
-
-  useEffect(() => {
-    if (paymentRequired && paymentChoice === "pay-later") {
-      if (partialPaymentAmount > 0) {
-        setPaymentChoice("partial");
-      } else if (reservationAmount > 0) {
-        setPaymentChoice("full");
-      }
-    }
-
-    if (
-      paymentChoice === "partial" &&
-      partialPaymentAmount <= 0 &&
-      paymentRequired &&
-      reservationAmount > 0
-    ) {
-      setPaymentChoice("full");
-    }
-  }, [
-    paymentRequired,
-    paymentChoice,
-    partialPaymentAmount,
-    reservationAmount,
-  ]);
+  const paymentRequired =
+    settings.reservationPaymentRequired === true;
 
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // =======================================================
+  // MEAL TIME SLOTS
+  // =======================================================
 
   const mealStartTimes = useMemo(
     () => ({
@@ -242,42 +223,47 @@ export default function TableReservationPage() {
 
   const currentStartTimes = mealStartTimes[mealPeriod];
 
-  // If Admin changes meal hours while the page is open,
-  // move the selected time to a valid slot.
-  useEffect(() => {
-    if (!currentStartTimes.includes(startTime)) {
-      setStartTime(currentStartTimes[0] ?? "");
-      setSelectedTableId("");
-    }
-  }, [currentStartTimes, startTime]);
+  // Use a valid time if Admin changes the configured meal hours.
+  // This avoids updating React state directly inside an effect.
+  const effectiveStartTime = currentStartTimes.includes(startTime)
+    ? startTime
+    : currentStartTimes[0] ?? "";
 
   const endTime = useMemo(() => {
-    if (!startTime) {
+    if (!effectiveStartTime) {
       return "";
     }
 
-    return minutesToTime(timeToMinutes(startTime) + duration);
-  }, [startTime, duration]);
+    return minutesToTime(
+      timeToMinutes(effectiveStartTime) + duration,
+    );
+  }, [effectiveStartTime, duration]);
+
+  // =======================================================
+  // LIVE TABLE AVAILABILITY
+  // =======================================================
 
   const availableTables = useMemo(() => {
     if (
-      !startTime ||
+      !effectiveStartTime ||
       !endTime ||
-      !currentStartTimes.includes(startTime) ||
       timeToMinutes(endTime) > 24 * 60
     ) {
       return [];
     }
 
     return getAvailableTablesForReservation(
-      { date, startTime, endTime },
+      {
+        date,
+        startTime: effectiveStartTime,
+        endTime,
+      },
       partySize,
     );
   }, [
     date,
-    startTime,
+    effectiveStartTime,
     endTime,
-    currentStartTimes,
     partySize,
     getAvailableTablesForReservation,
   ]);
@@ -311,19 +297,16 @@ export default function TableReservationPage() {
     getAvailableTablesForReservation,
   ]);
 
-  useEffect(() => {
-    if (!selectedTableId) {
-      return;
-    }
+  // Never treat a table as selected if it is no longer available.
+  const effectiveSelectedTableId = availableTables.some(
+    (table) => table.id === selectedTableId,
+  )
+    ? selectedTableId
+    : "";
 
-    const stillAvailable = availableTables.some(
-      (table) => table.id === selectedTableId,
-    );
-
-    if (!stillAvailable) {
-      setSelectedTableId("");
-    }
-  }, [availableTables, selectedTableId]);
+  // =======================================================
+  // FEEDBACK AND SELECTION HANDLERS
+  // =======================================================
 
   function clearFeedback() {
     setError("");
@@ -343,51 +326,27 @@ export default function TableReservationPage() {
     clearFeedback();
   }
 
+  // =======================================================
+  // PAYMENT DETAILS
+  // =======================================================
+
+  // This page does not process or verify online payments.
+  // Only unpaid reservation details are submitted.
+  // ReservationContext accepts this only when advance
+  // reservation payment is disabled in Admin Settings.
+
   function getPaymentDetails(): ReservationPayment {
-    if (paymentChoice === "pay-later") {
-      return {
-        amountDue: reservationAmount,
-        amountPaid: 0,
-        status: "not-paid",
-        method: "no-payment",
-      };
-    }
-
-    if (paymentChoice === "partial") {
-      return {
-        amountDue: reservationAmount,
-        amountPaid: partialPaymentAmount,
-        status:
-          partialPaymentAmount >= reservationAmount
-            ? "fully-paid"
-            : "partially-paid",
-        method: "upi",
-        transactionId: `SIM-${Date.now()}`,
-        paidAt: new Date().toISOString(),
-      };
-    }
-
     return {
       amountDue: reservationAmount,
-      amountPaid: reservationAmount,
-      status: "fully-paid",
-      method: "upi",
-      transactionId: `SIM-${Date.now()}`,
-      paidAt: new Date().toISOString(),
+      amountPaid: 0,
+      status: "not-paid",
+      method: "no-payment",
     };
   }
 
-  function getPaymentLabel(): string {
-    if (paymentChoice === "pay-later") {
-      return "Pay Later";
-    }
-
-    if (paymentChoice === "partial") {
-      return `Pay ₹${partialPaymentAmount}`;
-    }
-
-    return `Pay ₹${reservationAmount}`;
-  }
+  // =======================================================
+  // FORM VALIDATION
+  // =======================================================
 
   function validateForm(): boolean {
     setError("");
@@ -399,6 +358,13 @@ export default function TableReservationPage() {
 
     if (!settings.reservationsEnabled) {
       setError("Table reservations are currently disabled.");
+      return false;
+    }
+
+    if (paymentRequired) {
+      setError(
+        "Advance reservation payment is required, but online reservation payment verification is not available yet. Please contact the cafe.",
+      );
       return false;
     }
 
@@ -419,17 +385,23 @@ export default function TableReservationPage() {
       return false;
     }
 
-    if (!startTime || !currentStartTimes.includes(startTime)) {
-      setError("Please select a valid time within the selected meal period.");
+    if (!effectiveStartTime) {
+      setError(
+        "Please select a valid time within the selected meal period.",
+      );
       return false;
     }
 
-    const startMinutes = timeToMinutes(startTime);
+    const startMinutes = timeToMinutes(effectiveStartTime);
     const endMinutes = startMinutes + duration;
-    const mealEndMinutes = timeToMinutes(meals[mealPeriod].endTime);
+    const mealEndMinutes = timeToMinutes(
+      meals[mealPeriod].endTime,
+    );
 
     if (endMinutes > mealEndMinutes) {
-      setError("The reservation must finish before the selected meal period ends.");
+      setError(
+        "The reservation must finish before the selected meal period ends.",
+      );
       return false;
     }
 
@@ -438,7 +410,7 @@ export default function TableReservationPage() {
       return false;
     }
 
-    if (!selectedTableId) {
+    if (!effectiveSelectedTableId) {
       setError("Please select an available table.");
       return false;
     }
@@ -448,23 +420,8 @@ export default function TableReservationPage() {
       return false;
     }
 
-    if (paymentRequired && paymentChoice === "pay-later") {
-      setError("Payment is required. Please choose partial or full payment.");
-      return false;
-    }
-
-    if (paymentChoice === "partial" && partialPaymentAmount <= 0) {
-      setError("Partial payment is unavailable. Please choose full payment.");
-      return false;
-    }
-
-    if (paymentChoice === "full" && reservationAmount <= 0) {
-      setError("The reservation payment amount must be greater than ₹0.");
-      return false;
-    }
-
     const tableStillAvailable = availableTables.some(
-      (table) => table.id === selectedTableId,
+      (table) => table.id === effectiveSelectedTableId,
     );
 
     if (!tableStillAvailable) {
@@ -477,6 +434,10 @@ export default function TableReservationPage() {
     return true;
   }
 
+  // =======================================================
+  // CREATE RESERVATION
+  // =======================================================
+
   function handleSubmit() {
     if (isSubmitting || !validateForm()) {
       return;
@@ -488,66 +449,82 @@ export default function TableReservationPage() {
 
     try {
       const reservation = createReservation({
-        tableId: selectedTableId,
+        tableId: effectiveSelectedTableId,
 
-        // Save the profile ID so this reservation can be
-        // associated with the same customer later.
         customerId: profile?.id,
 
         customerName: customerName.trim(),
         customerPhone: customerPhone.trim(),
         partySize,
+
         slot: {
           date,
-          startTime,
+          startTime: effectiveStartTime,
           endTime,
         },
+
         status: "pending",
         payment: getPaymentDetails(),
       });
 
       if (!reservation) {
         setError(
-          "This table is no longer available. Please choose another table or time.",
+          "Reservation could not be created. The table may no longer be available, or the reservation settings may have changed. Please check and try again.",
         );
+
         setIsSubmitting(false);
         return;
       }
 
       setSuccessMessage(
-        `Reservation created successfully. ${getPaymentLabel()}.`,
+        "Your reservation was created successfully. Payment is due at the cafe.",
       );
 
       window.setTimeout(() => {
-        navigate(`/reservation-success/${reservation.id}`);
+        navigate(
+          `/reservation-success/${reservation.id}`,
+        );
       }, 1500);
     } catch (reservationError) {
-      console.error("Reservation creation failed:", reservationError);
+      console.error(
+        "Reservation creation failed:",
+        reservationError,
+      );
+
       setError(
         "Something went wrong while creating the reservation. Please try again.",
       );
+
       setIsSubmitting(false);
     }
   }
 
+  // =======================================================
+  // SUMMARY
+  // =======================================================
+
   const selectedTable = tables.find(
-    (table) => table.id === selectedTableId,
+    (table) => table.id === effectiveSelectedTableId,
   );
 
-  const paymentSummary =
-    paymentChoice === "pay-later"
-      ? "Pay Later"
-      : paymentChoice === "partial"
-        ? `₹${partialPaymentAmount} partial payment`
-        : `₹${reservationAmount} full payment`;
+  const paymentSummary = paymentRequired
+    ? "Advance payment required"
+    : reservationAmount > 0
+      ? `₹${reservationAmount} due at cafe`
+      : "Pay at cafe";
 
   const canSubmit =
     !isSubmitting &&
-    Boolean(startTime) &&
+    !paymentRequired &&
+    Boolean(effectiveStartTime) &&
     settings.restaurantOpen &&
     settings.reservationsEnabled &&
     availableTables.length > 0 &&
-    Boolean(selectedTableId);
+    Boolean(effectiveSelectedTableId);
+
+  // =======================================================
+  // UI
+  // =======================================================
 
   return (
     <main className="reservation-page">
@@ -576,27 +553,42 @@ export default function TableReservationPage() {
         </header>
 
         {!settings.restaurantOpen && (
-          <div className="reservation-alert reservation-alert-error" role="alert">
+          <div
+            className="reservation-alert reservation-alert-error"
+            role="alert"
+          >
             <span className="reservation-alert-icon">!</span>
             <div>
               <strong>Restaurant closed</strong>
-              <p>Reservations are unavailable while the restaurant is closed.</p>
+              <p>
+                Reservations are unavailable while the restaurant
+                is closed.
+              </p>
             </div>
           </div>
         )}
 
         {!settings.reservationsEnabled && (
-          <div className="reservation-alert reservation-alert-error" role="alert">
+          <div
+            className="reservation-alert reservation-alert-error"
+            role="alert"
+          >
             <span className="reservation-alert-icon">!</span>
             <div>
               <strong>Reservations disabled</strong>
-              <p>The administrator has temporarily disabled reservations.</p>
+              <p>
+                The administrator has temporarily disabled
+                reservations.
+              </p>
             </div>
           </div>
         )}
 
         {error && (
-          <div className="reservation-alert reservation-alert-error" role="alert">
+          <div
+            className="reservation-alert reservation-alert-error"
+            role="alert"
+          >
             <span className="reservation-alert-icon">!</span>
             <div>
               <strong>Something needs your attention</strong>
@@ -606,7 +598,10 @@ export default function TableReservationPage() {
         )}
 
         {successMessage && (
-          <div className="reservation-alert reservation-alert-success" role="status">
+          <div
+            className="reservation-alert reservation-alert-success"
+            role="status"
+          >
             <span className="reservation-alert-icon">✓</span>
             <div>
               <strong>Reservation created</strong>
@@ -615,17 +610,26 @@ export default function TableReservationPage() {
           </div>
         )}
 
+        {/* =================================================
+            01 - DATE AND MEAL
+        ================================================= */}
+
         <section className="reservation-card">
           <div className="reservation-section-heading">
             <span className="reservation-step step-green">01</span>
             <div>
               <h2>When would you like to visit?</h2>
-              <p>Select a date, meal period and available time.</p>
+              <p>
+                Select a date, meal period and available time.
+              </p>
             </div>
           </div>
 
           <div className="reservation-date-field">
-            <label htmlFor="reservation-date">Reservation date</label>
+            <label htmlFor="reservation-date">
+              Reservation date
+            </label>
+
             <input
               id="reservation-date"
               className="reservation-input"
@@ -639,47 +643,56 @@ export default function TableReservationPage() {
                 clearFeedback();
               }}
             />
+
             <p className="reservation-privacy-note">
               You can book up to {bookingWindowDays} days ahead.
             </p>
           </div>
 
-          <h3 className="reservation-subheading">Choose your meal</h3>
+          <h3 className="reservation-subheading">
+            Choose your meal
+          </h3>
 
           <div className="reservation-meal-grid">
-            {(["lunch", "dinner"] as MealPeriod[]).map((period) => {
-              const isSelected = mealPeriod === period;
-              const meal = meals[period];
+            {(["lunch", "dinner"] as MealPeriod[]).map(
+              (period) => {
+                const isSelected = mealPeriod === period;
+                const meal = meals[period];
 
-              return (
-                <button
-                  key={period}
-                  type="button"
-                  className={`reservation-meal-card ${isSelected ? "is-selected" : ""}`}
-                  aria-pressed={isSelected}
-                  onClick={() => selectMealPeriod(period)}
-                >
-                  <span className="reservation-meal-icon">
-                    {period === "lunch" ? "☀" : "☾"}
-                  </span>
-
-                  <span className="reservation-meal-copy">
-                    <strong>{meal.label}</strong>
-                    <span>
-                      {formatTime(meal.startTime)} – {formatTime(meal.endTime)}
+                return (
+                  <button
+                    key={period}
+                    type="button"
+                    className={`reservation-meal-card ${isSelected ? "is-selected" : ""}`}
+                    aria-pressed={isSelected}
+                    onClick={() => selectMealPeriod(period)}
+                  >
+                    <span className="reservation-meal-icon">
+                      {period === "lunch" ? "☀" : "☾"}
                     </span>
-                  </span>
 
-                  <span className="reservation-selection-mark">
-                    {isSelected ? "✓" : ""}
-                  </span>
-                </button>
-              );
-            })}
+                    <span className="reservation-meal-copy">
+                      <strong>{meal.label}</strong>
+                      <span>
+                        {formatTime(meal.startTime)} –{" "}
+                        {formatTime(meal.endTime)}
+                      </span>
+                    </span>
+
+                    <span className="reservation-selection-mark">
+                      {isSelected ? "✓" : ""}
+                    </span>
+                  </button>
+                );
+              },
+            )}
           </div>
 
           <div className="reservation-slot-heading">
-            <h3 className="reservation-subheading">Available time slots</h3>
+            <h3 className="reservation-subheading">
+              Available time slots
+            </h3>
+
             <span className="reservation-duration-pill">
               {duration} minutes each · every {slotInterval} minutes
             </span>
@@ -689,14 +702,18 @@ export default function TableReservationPage() {
             <div className="reservation-empty-state">
               <h3>No valid time slots</h3>
               <p>
-                Check the meal hours and reservation duration in Admin Settings.
+                Check the meal hours and reservation duration
+                in Admin Settings.
               </p>
             </div>
           ) : (
             <div className="reservation-slot-grid">
               {slotAvailability.map((slot) => {
-                const selected = startTime === slot.startTime;
-                const slotAvailable = slot.availableCount > 0;
+                const selected =
+                  effectiveStartTime === slot.startTime;
+
+                const slotAvailable =
+                  slot.availableCount > 0;
 
                 return (
                   <button
@@ -705,12 +722,18 @@ export default function TableReservationPage() {
                     className={`reservation-slot-card ${selected ? "is-selected" : ""} ${!slotAvailable ? "is-unavailable" : ""}`}
                     disabled={!slotAvailable}
                     aria-pressed={selected}
-                    onClick={() => selectTimeSlot(slot.startTime)}
+                    onClick={() =>
+                      selectTimeSlot(slot.startTime)
+                    }
                   >
-                    <strong>{formatTime(slot.startTime)}</strong>
+                    <strong>
+                      {formatTime(slot.startTime)}
+                    </strong>
+
                     <span className="reservation-slot-end">
                       Until {formatTime(slot.endTime)}
                     </span>
+
                     <span className="reservation-slot-status">
                       {slotAvailable
                         ? `${slot.availableCount} table${slot.availableCount === 1 ? "" : "s"} available`
@@ -724,36 +747,51 @@ export default function TableReservationPage() {
 
           <div className="reservation-time-preview">
             <div className="reservation-preview-icon">◷</div>
+
             <div className="reservation-preview-copy">
               <span>Your selected dining time</span>
+
               <strong>
-                {startTime && endTime
-                  ? `${formatTime(startTime)} – ${formatTime(endTime)}`
+                {effectiveStartTime && endTime
+                  ? `${formatTime(effectiveStartTime)} – ${formatTime(endTime)}`
                   : "No valid time selected"}
               </strong>
+
               <small>
                 {meals[mealPeriod].label} · {duration}-minute reservation
               </small>
             </div>
+
             <span className="reservation-confirmed-pill">
               <span>✓</span> Selected
             </span>
           </div>
         </section>
 
+        {/* =================================================
+            02 - GUESTS
+        ================================================= */}
+
         <section className="reservation-card">
           <div className="reservation-section-heading">
             <span className="reservation-step step-blue">02</span>
             <div>
               <h2>How many guests?</h2>
-              <p>Tell us how many people will be joining you.</p>
+              <p>
+                Tell us how many people will be joining you.
+              </p>
             </div>
           </div>
 
           <div className="reservation-guests-row">
             <div>
-              <label htmlFor="party-size">Number of guests</label>
-              <p className="reservation-field-help">Choose between 1 and 20 people.</p>
+              <label htmlFor="party-size">
+                Number of guests
+              </label>
+
+              <p className="reservation-field-help">
+                Choose between 1 and 20 people.
+              </p>
             </div>
 
             <div className="reservation-guest-control">
@@ -762,7 +800,10 @@ export default function TableReservationPage() {
                 aria-label="Decrease number of guests"
                 disabled={partySize <= 1}
                 onClick={() => {
-                  setPartySize((current) => Math.max(1, current - 1));
+                  setPartySize((current) =>
+                    Math.max(1, current - 1),
+                  );
+
                   setSelectedTableId("");
                   clearFeedback();
                 }}
@@ -779,7 +820,9 @@ export default function TableReservationPage() {
                 value={partySize}
                 onChange={(event) => {
                   const rawValue = event.target.value;
-                  const value = rawValue === "" ? 0 : Number(rawValue);
+
+                  const value =
+                    rawValue === "" ? 0 : Number(rawValue);
 
                   if (Number.isFinite(value)) {
                     setPartySize(value);
@@ -799,7 +842,10 @@ export default function TableReservationPage() {
                 aria-label="Increase number of guests"
                 disabled={partySize >= 20}
                 onClick={() => {
-                  setPartySize((current) => Math.min(20, current + 1));
+                  setPartySize((current) =>
+                    Math.min(20, current + 1),
+                  );
+
                   setSelectedTableId("");
                   clearFeedback();
                 }}
@@ -810,12 +856,19 @@ export default function TableReservationPage() {
           </div>
         </section>
 
+        {/* =================================================
+            03 - TABLE SELECTION
+        ================================================= */}
+
         <section className="reservation-card">
           <div className="reservation-section-heading">
             <span className="reservation-step step-purple">03</span>
             <div>
               <h2>Choose your table</h2>
-              <p>Available tables update based on your time and party size.</p>
+              <p>
+                Available tables update based on your time and
+                party size.
+              </p>
             </div>
           </div>
 
@@ -823,12 +876,16 @@ export default function TableReservationPage() {
             <div className="reservation-empty-state">
               <span className="reservation-empty-icon">⌑</span>
               <h3>No tables available</h3>
-              <p>Try a different time slot or adjust the number of guests.</p>
+              <p>
+                Try a different time slot or adjust the number
+                of guests.
+              </p>
             </div>
           ) : (
             <div className="reservation-table-grid">
               {availableTables.map((table) => {
-                const isSelected = selectedTableId === table.id;
+                const isSelected =
+                  effectiveSelectedTableId === table.id;
 
                 return (
                   <button
@@ -842,16 +899,21 @@ export default function TableReservationPage() {
                     }}
                   >
                     <div className="reservation-table-top">
-                      <span className="reservation-table-icon">▦</span>
+                      <span className="reservation-table-icon">
+                        ▦
+                      </span>
+
                       <span className="reservation-table-check">
                         {isSelected ? "✓" : ""}
                       </span>
                     </div>
 
                     <strong>Table {table.number}</strong>
+
                     <span className="reservation-table-capacity">
                       Capacity: {table.capacity} guests
                     </span>
+
                     <span className="reservation-table-status">
                       {isSelected ? "Selected" : "Available"}
                     </span>
@@ -862,18 +924,27 @@ export default function TableReservationPage() {
           )}
         </section>
 
+        {/* =================================================
+            04 - CUSTOMER INFORMATION
+        ================================================= */}
+
         <section className="reservation-card">
           <div className="reservation-section-heading">
             <span className="reservation-step step-amber">04</span>
             <div>
               <h2>Your information</h2>
-              <p>Who should we put this reservation under?</p>
+              <p>
+                Who should we put this reservation under?
+              </p>
             </div>
           </div>
 
           <div className="reservation-form-grid">
             <div className="reservation-form-field">
-              <label htmlFor="customer-name">Full name *</label>
+              <label htmlFor="customer-name">
+                Full name *
+              </label>
+
               <input
                 id="customer-name"
                 className="reservation-input"
@@ -893,6 +964,7 @@ export default function TableReservationPage() {
               <label htmlFor="customer-phone">
                 Phone number <span>(optional)</span>
               </label>
+
               <input
                 id="customer-phone"
                 className="reservation-input"
@@ -915,83 +987,20 @@ export default function TableReservationPage() {
           </p>
         </section>
 
+        {/* =================================================
+            05 - RESERVATION PAYMENT
+        ================================================= */}
+
         <section className="reservation-card">
           <div className="reservation-section-heading">
             <span className="reservation-step step-pink">05</span>
             <div>
               <h2>Reservation payment</h2>
+
               <p>
-                {paymentRequired
-                  ? "Payment is required for this reservation."
-                  : "Choose whether to pay now or later."}
+                Payment requirements are controlled by Admin Settings.
               </p>
             </div>
-          </div>
-
-          <div className="reservation-payment-options">
-            {!paymentRequired && (
-              <label
-                className={`reservation-payment-option ${paymentChoice === "pay-later" ? "is-selected" : ""}`}
-              >
-                <input
-                  type="radio"
-                  name="reservation-payment"
-                  value="pay-later"
-                  checked={paymentChoice === "pay-later"}
-                  onChange={() => setPaymentChoice("pay-later")}
-                />
-                <span className="reservation-payment-radio" />
-                <span className="reservation-payment-copy">
-                  <strong>Pay later</strong>
-                  <span>Reserve now and pay at the cafe.</span>
-                </span>
-                <span className="reservation-payment-amount">₹0 now</span>
-              </label>
-            )}
-
-            {partialPaymentAmount > 0 && (
-              <label
-                className={`reservation-payment-option ${paymentChoice === "partial" ? "is-selected" : ""}`}
-              >
-                <input
-                  type="radio"
-                  name="reservation-payment"
-                  value="partial"
-                  checked={paymentChoice === "partial"}
-                  onChange={() => setPaymentChoice("partial")}
-                />
-                <span className="reservation-payment-radio" />
-                <span className="reservation-payment-copy">
-                  <strong>Partial payment</strong>
-                  <span>Pay a part of the reservation amount.</span>
-                </span>
-                <span className="reservation-payment-amount">
-                  ₹{partialPaymentAmount}
-                </span>
-              </label>
-            )}
-
-            {reservationAmount > 0 && (
-              <label
-                className={`reservation-payment-option ${paymentChoice === "full" ? "is-selected" : ""}`}
-              >
-                <input
-                  type="radio"
-                  name="reservation-payment"
-                  value="full"
-                  checked={paymentChoice === "full"}
-                  onChange={() => setPaymentChoice("full")}
-                />
-                <span className="reservation-payment-radio" />
-                <span className="reservation-payment-copy">
-                  <strong>Full payment</strong>
-                  <span>Pay the entire reservation amount.</span>
-                </span>
-                <span className="reservation-payment-amount">
-                  ₹{reservationAmount}
-                </span>
-              </label>
-            )}
           </div>
 
           <div className="reservation-payment-details">
@@ -999,30 +1008,67 @@ export default function TableReservationPage() {
               <span>Reservation amount</span>
               <strong>₹{reservationAmount}</strong>
             </div>
-            <div>
-              <span>Partial payment amount</span>
-              <strong>₹{partialPaymentAmount}</strong>
-            </div>
+
             <div>
               <span>Payment required</span>
               <strong>{paymentRequired ? "Yes" : "No"}</strong>
             </div>
-            <p>Payment requirements and amounts come from Admin Settings.</p>
+
+            <div>
+              <span>Payment method</span>
+              <strong>
+                {paymentRequired
+                  ? "Advance payment"
+                  : "Pay at cafe"}
+              </strong>
+            </div>
+
+            <p>
+              These payment settings are managed by the administrator.
+            </p>
           </div>
 
-          <p className="reservation-payment-disclaimer">
-            Payment records created by this page use simulated UPI transaction
-            details. They do not process a real payment. Connect a verified
-            payment gateway before accepting real online payments.
-          </p>
+          {paymentRequired ? (
+            <div
+              className="reservation-alert reservation-alert-error"
+              role="alert"
+            >
+              <span className="reservation-alert-icon">!</span>
+
+              <div>
+                <strong>Advance payment is enabled</strong>
+
+                <p>
+                  Online reservation payment verification has not
+                  been connected yet. Reservations requiring advance
+                  payment cannot currently be submitted from this page.
+                  Please contact the cafe.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <p className="reservation-payment-disclaimer">
+              No online payment will be collected on this page.
+              Your reservation will remain unpaid, and payment
+              can be made at the cafe.
+            </p>
+          )}
         </section>
+
+        {/* =================================================
+            RESERVATION SUMMARY
+        ================================================= */}
 
         <section className="reservation-card reservation-summary-card">
           <div className="reservation-summary-heading">
             <div>
-              <span className="reservation-summary-kicker">ALMOST THERE</span>
+              <span className="reservation-summary-kicker">
+                ALMOST THERE
+              </span>
+
               <h2>Your reservation summary</h2>
             </div>
+
             <span className="reservation-summary-icon">✓</span>
           </div>
 
@@ -1031,40 +1077,54 @@ export default function TableReservationPage() {
               <span>DATE</span>
               <strong>{date || "Not selected"}</strong>
             </div>
+
             <div className="reservation-summary-item">
               <span>MEAL</span>
               <strong>{meals[mealPeriod].label}</strong>
             </div>
+
             <div className="reservation-summary-item">
               <span>TIME</span>
               <strong>
-                {startTime && endTime
-                  ? `${formatTime(startTime)} – ${formatTime(endTime)}`
+                {effectiveStartTime && endTime
+                  ? `${formatTime(effectiveStartTime)} – ${formatTime(endTime)}`
                   : "Not selected"}
               </strong>
             </div>
+
             <div className="reservation-summary-item">
               <span>GUESTS</span>
               <strong>
                 {partySize} {partySize === 1 ? "person" : "people"}
               </strong>
             </div>
+
             <div className="reservation-summary-item">
               <span>TABLE</span>
               <strong>
-                {selectedTable ? `Table ${selectedTable.number}` : "Not selected"}
+                {selectedTable
+                  ? `Table ${selectedTable.number}`
+                  : "Not selected"}
               </strong>
             </div>
+
             <div className="reservation-summary-item">
               <span>PAYMENT</span>
               <strong>{paymentSummary}</strong>
             </div>
+
             <div className="reservation-summary-item reservation-summary-wide">
               <span>BOOKING NAME</span>
-              <strong>{customerName.trim() || "Not entered"}</strong>
+              <strong>
+                {customerName.trim() || "Not entered"}
+              </strong>
             </div>
           </div>
         </section>
+
+        {/* =================================================
+            SUBMIT
+        ================================================= */}
 
         <div className="reservation-submit-area">
           <button
@@ -1073,11 +1133,20 @@ export default function TableReservationPage() {
             onClick={handleSubmit}
             disabled={!canSubmit}
           >
-            {isSubmitting ? "Creating reservation..." : "Confirm reservation"}
-            {!isSubmitting && <span>→</span>}
+            {isSubmitting
+              ? "Creating reservation..."
+              : paymentRequired
+                ? "Advance payment unavailable"
+                : "Confirm reservation"}
+
+            {!isSubmitting && !paymentRequired && (
+              <span>→</span>
+            )}
           </button>
 
-          <p>Your reservation is subject to the final availability check.</p>
+          <p>
+            Your reservation is subject to the final availability check.
+          </p>
         </div>
       </div>
     </main>

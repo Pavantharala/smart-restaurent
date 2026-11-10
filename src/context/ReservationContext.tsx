@@ -3,7 +3,6 @@ import {
   createContext,
   useContext,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -541,11 +540,6 @@ export function ReservationProvider({
       return false;
     }
   };
-
-  useEffect(() => {
-    persistReservations(reservations, "state synchronization");
-  }, [reservations]);
-
   const recordReservationEvent = (
     reservation: TableReservation,
     nextStatus: TableReservationStatus,
@@ -981,7 +975,6 @@ export function ReservationProvider({
           return false;
         }
 
-        // Never expire a reservation already linked to an order.
         if (reservation.orderId) {
           return false;
         }
@@ -990,7 +983,6 @@ export function ReservationProvider({
           return false;
         }
 
-        // Construct local restaurant time from the stored date and end time.
         const slotEnd = new Date(
           `${reservation.slot.date}T${reservation.slot.endTime}:00`,
         );
@@ -1008,7 +1000,6 @@ export function ReservationProvider({
       });
 
     expiredReservations.forEach((expiredReservation) => {
-      // Recheck current state before processing.
       const currentReservation =
         reservationsRef.current.find(
           (item) => item.id === expiredReservation.id,
@@ -1030,15 +1021,35 @@ export function ReservationProvider({
         handled: boolean;
         success: boolean;
         reason?: string;
+        commitReservation: () => boolean;
       } = {
         reservationId: currentReservation.id,
         tableId: currentReservation.tableId,
         handled: false,
         success: false,
+
+        commitReservation: () => {
+          const latest = reservationsRef.current.find(
+            (item) => item.id === currentReservation.id,
+          );
+
+          if (
+            !latest ||
+            !["pending", "confirmed", "waiting"].includes(
+              latest.status,
+            ) ||
+            latest.orderId
+          ) {
+            return false;
+          }
+
+          return updateReservationStatus(
+            latest.id,
+            "no-show",
+          );
+        },
       };
 
-      // QueueContext must synchronously cancel any linked active
-      // queue entry and safely release the reserved table.
       window.dispatchEvent(
         new CustomEvent(
           RESERVATION_AUTO_EXPIRY_REQUEST_EVENT,
@@ -1046,10 +1057,9 @@ export function ReservationProvider({
         ),
       );
 
-      // Fail safely if QueueContext is unavailable or cleanup fails.
       if (!detail.handled || !detail.success) {
         console.warn(
-          "Automatic reservation expiry skipped because queue/table cleanup was unsuccessful.",
+          "Automatic reservation expiry skipped because coordinated queue/table/reservation persistence failed.",
           {
             reservationId: currentReservation.id,
             reason: detail.reason,
@@ -1059,41 +1069,11 @@ export function ReservationProvider({
         return;
       }
 
-      // Recheck once more in case another operation changed the status.
-      const latestReservation =
-        reservationsRef.current.find(
-          (item) => item.id === currentReservation.id,
-        );
-
-      if (
-        !latestReservation ||
-        !["pending", "confirmed", "waiting"].includes(
-          latestReservation.status,
-        ) ||
-        latestReservation.orderId
-      ) {
-        return;
-      }
-
-      if (
-        !updateReservationStatus(
-          latestReservation.id,
-          "no-show",
-        )
-      ) {
-        console.error(
-          "Queue/table cleanup completed, but automatic reservation expiry could not persist the no-show status.",
-          { reservationId: latestReservation.id },
-        );
-
-        return;
-      }
-
       recordReservationEvent(
-        latestReservation,
+        currentReservation,
         "no-show",
         "Reservation Automatically Expired",
-        `Reservation ${latestReservation.id} expired after its scheduled end time and the configured ${graceMinutes}-minute grace period.`,
+        `Reservation ${currentReservation.id} expired after its scheduled end time and the configured ${graceMinutes}-minute grace period.`,
       );
     });
   };
@@ -1102,30 +1082,38 @@ export function ReservationProvider({
   // AUTOMATIC EXPIRY SCHEDULER
   // =======================================================
 
+  // Keep the latest expiry function available to the scheduler.
+  const processAutomaticReservationExpiryRef = useRef(
+    processAutomaticReservationExpiry,
+  );
+
+  // Refresh the function reference after every render.
+  useEffect(() => {
+    processAutomaticReservationExpiryRef.current =
+      processAutomaticReservationExpiry;
+  });
+
   useEffect(() => {
     if (settings.reservationAutoExpiryEnabled !== true) {
       return;
     }
 
-    // Initial check runs after child effects have had an opportunity
-    // to register the QueueContext event listener.
     const initialCheck = window.setTimeout(() => {
-      processAutomaticReservationExpiry();
+      processAutomaticReservationExpiryRef.current();
     }, 0);
 
-    // Check periodically while the application is open.
     const expiryInterval = window.setInterval(() => {
-      processAutomaticReservationExpiry();
+      processAutomaticReservationExpiryRef.current();
     }, 30 * 1000);
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
-        processAutomaticReservationExpiry();
+        processAutomaticReservationExpiryRef.current();
       }
     };
 
     const handleWindowFocus = () => {
-      processAutomaticReservationExpiry();
+      processAutomaticReservationExpiryRef.current();
     };
 
     document.addEventListener(
@@ -1150,7 +1138,6 @@ export function ReservationProvider({
       );
     };
   }, [
-    reservations,
     settings.reservationAutoExpiryEnabled,
     settings.reservationExpiryGraceMinutes,
   ]);
@@ -1345,13 +1332,36 @@ export function ReservationProvider({
 
     const detail: {
       reservationId: string;
+      tableId: string;
       handled: boolean;
       success: boolean;
       reason?: string;
+      commitReservation: () => boolean;
     } = {
       reservationId,
+      tableId: reservation.tableId,
       handled: false,
       success: false,
+
+      commitReservation: () => {
+        const latest = reservationsRef.current.find(
+          (item) => item.id === reservationId,
+        );
+
+        if (
+          !latest ||
+          !ALLOWED_RESERVATION_TRANSITIONS[
+            latest.status
+          ].includes("cancelled")
+        ) {
+          return false;
+        }
+
+        return updateReservationStatus(
+          reservationId,
+          "cancelled",
+        );
+      },
     };
 
     window.dispatchEvent(
@@ -1363,25 +1373,11 @@ export function ReservationProvider({
 
     if (!detail.handled || !detail.success) {
       console.warn(
-        "Reservation cancellation stopped because its queue entry could not be safely cancelled.",
+        "Reservation cancellation stopped because coordinated queue/table/reservation persistence failed.",
         {
           reservationId,
           reason: detail.reason,
         },
-      );
-
-      return false;
-    }
-
-    if (
-      !updateReservationStatus(
-        reservationId,
-        "cancelled",
-      )
-    ) {
-      console.error(
-        "Queue entry was cancelled, but reservation status could not be persisted.",
-        { reservationId },
       );
 
       return false;
@@ -1825,50 +1821,27 @@ export function ReservationProvider({
   // CONTEXT VALUE
   // =======================================================
 
-  const value = useMemo<ReservationContextValue>(
-    () => ({
-      reservations,
-      createReservation,
-      cancelReservation,
-      confirmReservation,
-      checkInReservation,
-      rollbackReservationCheckIn,
-      sendReservationToWaiting,
-      completeReservation,
-      markReservationNoShow,
+  const value: ReservationContextValue = {
+    reservations,
+    createReservation,
+    cancelReservation,
+    confirmReservation,
+    checkInReservation,
+    rollbackReservationCheckIn,
+    sendReservationToWaiting,
+    completeReservation,
+    markReservationNoShow,
 
-      linkReservationToOrder,
-      completeReservationForOrder,
-      unlinkReservationFromOrder,
+    linkReservationToOrder,
+    completeReservationForOrder,
+    unlinkReservationFromOrder,
 
-      getReservationById,
-      getReservationsForTable,
-      isTableAvailableForReservation,
-      hasConflictingReservationForTable,
-      getAvailableTablesForReservation,
-    }),
-    [
-      reservations,
-      tables,
-      settings.restaurantOpen,
-      settings.reservationsEnabled,
-      settings.restaurantOpeningTime,
-      settings.restaurantClosingTime,
-      settings.lunchStartTime,
-      settings.lunchEndTime,
-      settings.dinnerStartTime,
-      settings.dinnerEndTime,
-      settings.reservationSlotIntervalMinutes,
-      settings.reservationAmount,
-      settings.reservationPartialPaymentAmount,
-      settings.reservationPaymentRequired,
-      settings.reservationTurnoverBufferMinutes,
-      settings.reservationBookingWindowDays,
-      settings.defaultReservationDurationMinutes,
-      settings.reservationAutoExpiryEnabled,
-      settings.reservationExpiryGraceMinutes,
-    ],
-  );
+    getReservationById,
+    getReservationsForTable,
+    isTableAvailableForReservation,
+    hasConflictingReservationForTable,
+    getAvailableTablesForReservation,
+  };
 
   return (
     <ReservationContext.Provider value={value}>

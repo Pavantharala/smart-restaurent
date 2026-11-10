@@ -1,9 +1,7 @@
-// src/context/OrderContext.tsx
 
 import {
   createContext,
   useContext,
-  useMemo,
   useState,
   type ReactNode,
 } from "react";
@@ -12,6 +10,8 @@ import { useTable } from "./TableContext";
 import { useGaming } from "./GamingContext";
 import { useSettings } from "./SettingsContext";
 import { useReservation } from "./ReservationContext";
+import { useAuth } from "./AuthContext";
+import { useMenu } from "./MenuContext";
 
 import type {
   Order,
@@ -20,6 +20,8 @@ import type {
   OrderType,
   PaymentMethod,
 } from "../types/Order";
+
+import type { MenuItem } from "../types/Menu";
 
 import { canChangeOrderStatus } from "../utils/orderStatus";
 import { recordStaffHistoryEvent } from "../utils/staffHistory";
@@ -88,7 +90,6 @@ function loadOrders(): Order[] {
       return [];
     }
 
-    // Preserve historical orders and add a GST snapshot to older records.
     return parsed.map((rawOrder) => {
       if (
         !rawOrder ||
@@ -126,14 +127,28 @@ function saveOrders(orders: Order[]): void {
   }
 }
 
+// Generate and persist the next customer-facing order ID number.
+// Stop order creation if the counter cannot be saved.
+
 function getNextOrderNumber(): number {
   try {
-    const stored = localStorage.getItem(NEXT_ORDER_NUMBER_STORAGE_KEY);
-    const currentNumber = stored ? Number(stored) : 1000;
+    const stored = localStorage.getItem(
+      NEXT_ORDER_NUMBER_STORAGE_KEY,
+    );
 
-    const nextNumber = Number.isFinite(currentNumber)
-      ? currentNumber + 1
-      : 1001;
+    const currentNumber = stored
+      ? Number(stored)
+      : 1000;
+
+    const nextNumber =
+      Number.isSafeInteger(currentNumber) &&
+      currentNumber >= 1000
+        ? currentNumber + 1
+        : 1001;
+
+    if (!Number.isSafeInteger(nextNumber)) {
+      throw new Error("Order number limit reached.");
+    }
 
     localStorage.setItem(
       NEXT_ORDER_NUMBER_STORAGE_KEY,
@@ -142,8 +157,14 @@ function getNextOrderNumber(): number {
 
     return nextNumber;
   } catch (error) {
-    console.error("Smart Cafe: Failed to generate order number:", error);
-    return Date.now();
+    console.error(
+      "Smart Cafe: Failed to generate order number:",
+      error,
+    );
+
+    throw new Error(
+      "Unable to generate an order number. Please try again.",
+    );
   }
 }
 
@@ -280,6 +301,138 @@ function validateOrderInput(
 }
 
 // ============================================================
+// VALIDATE CART ITEMS AGAINST THE CURRENT MENU
+//
+// The cart contains snapshots of menu items.
+// The current menu is the source of truth.
+//
+// This prevents orders with:
+// - Deleted menu items
+// - Unavailable menu items
+// - Outdated product prices
+// - Removed customizations
+// - Outdated customization prices
+// ============================================================
+
+function validateCurrentMenuItems(
+  input: CreateOrderInput,
+  getItemById: (id: string) => MenuItem | undefined,
+): string | null {
+  const PRICE_TOLERANCE = 0.000001;
+
+  for (const cartItem of input.items) {
+    // Find the latest version of this menu item.
+    const menuItem = getItemById(cartItem.menuItemId);
+
+    // Check whether the menu item still exists.
+    if (!menuItem) {
+      return `"${cartItem.name}" is no longer available in the menu. Please remove it from your cart.`;
+    }
+
+    // Check whether the menu item is available.
+    if (menuItem.isAvailable !== true) {
+      return `"${menuItem.name}" is currently unavailable. Please remove it from your cart.`;
+    }
+
+    const currentPrice = Number(menuItem.price);
+
+    if (
+      !Number.isFinite(currentPrice) ||
+      currentPrice < 0
+    ) {
+      return `The current price for "${menuItem.name}" is invalid. Please contact staff.`;
+    }
+
+    // Check whether the product name has changed.
+    if (cartItem.name !== menuItem.name) {
+      return `"${menuItem.name}" has been updated. Please remove the old cart item and add it again.`;
+    }
+
+    // Check whether the base price has changed.
+    if (
+      Math.abs(cartItem.basePrice - currentPrice) >
+      PRICE_TOLERANCE
+    ) {
+      return `The price of "${menuItem.name}" has changed. Please remove it from your cart and add it again.`;
+    }
+
+    // Get current and selected customizations.
+    const currentCustomizations =
+      menuItem.customizations ?? [];
+
+    const selectedCustomizations =
+      cartItem.customizations ?? [];
+
+    const selectedIds = new Set<string>();
+
+    let customizationTotal = 0;
+
+    for (const selected of selectedCustomizations) {
+      // Prevent duplicate customization selections.
+      if (selectedIds.has(selected.id)) {
+        return `Duplicate customization detected for "${menuItem.name}". Please update your cart.`;
+      }
+
+      selectedIds.add(selected.id);
+
+      // Find the current customization by ID.
+      const currentCustomization =
+        currentCustomizations.find(
+          (option) => option.id === selected.id,
+        );
+
+      // Reject customizations that were removed.
+      if (!currentCustomization) {
+        return `A customization for "${menuItem.name}" is no longer available. Please remove the item and add it again.`;
+      }
+
+      const currentCustomizationPrice = Number(
+        currentCustomization.price ?? 0,
+      );
+
+      const selectedCustomizationPrice = Number(
+        selected.price ?? 0,
+      );
+
+      if (
+        !Number.isFinite(currentCustomizationPrice) ||
+        currentCustomizationPrice < 0
+      ) {
+        return `A customization price for "${menuItem.name}" is invalid. Please contact staff.`;
+      }
+
+      // Check customization name and price.
+      if (
+        selected.name !== currentCustomization.name ||
+        Math.abs(
+          selectedCustomizationPrice -
+            currentCustomizationPrice,
+        ) > PRICE_TOLERANCE
+      ) {
+        return `A customization for "${menuItem.name}" has changed. Please remove the item and add it again.`;
+      }
+
+      customizationTotal += currentCustomizationPrice;
+    }
+
+    // Calculate the expected unit price from current menu data.
+    const expectedUnitPrice =
+      currentPrice + customizationTotal;
+
+    // Reject outdated or manipulated cart totals.
+    if (
+      Math.abs(
+        cartItem.unitPrice - expectedUnitPrice,
+      ) > PRICE_TOLERANCE
+    ) {
+      return `The total price for "${menuItem.name}" has changed. Please update your cart before checkout.`;
+    }
+  }
+
+  return null;
+}
+
+// ============================================================
 // ORDER PROVIDER
 // ============================================================
 
@@ -288,8 +441,12 @@ export function OrderProvider({
 }: {
   children: ReactNode;
 }) {
+  // Access the current menu so checkout can validate cart snapshots.
+  const { getItemById } = useMenu();
+
   const {
     tables,
+    getTableById,
     setTableOrder,
     clearTableOrder,
     completeTableOrder,
@@ -305,6 +462,7 @@ export function OrderProvider({
   } = useReservation();
 
   const { settings } = useSettings();
+  const { role } = useAuth();
 
   const {
     startGamingSession,
@@ -327,10 +485,39 @@ export function OrderProvider({
       );
     }
 
+    // Validate the basic order input.
     const validationError = validateOrderInput(input);
 
     if (validationError) {
       throw new Error(validationError);
+    }
+
+    // Validate every cart item against the current menu.
+    const menuValidationError =
+      validateCurrentMenuItems(
+        input,
+        getItemById,
+      );
+
+    if (menuValidationError) {
+      throw new Error(menuValidationError);
+    }
+
+    // ========================================================
+    // PAYMENT METHOD AVAILABILITY
+    // ========================================================
+
+    const paymentMethodEnabled =
+      input.paymentMethod === "upi"
+        ? settings.upiPaymentsEnabled
+        : input.paymentMethod === "card"
+          ? settings.cardPaymentsEnabled
+          : settings.counterPaymentsEnabled;
+
+    if (!paymentMethodEnabled) {
+      throw new Error(
+        "This payment method is currently disabled. Please select another payment method.",
+      );
     }
 
     // ========================================================
@@ -468,7 +655,6 @@ export function OrderProvider({
       0,
     );
 
-    // Read the current GST percentage from Admin Settings.
     const gstRate = Math.max(
       0,
       Math.min(100, Number(settings.gstRate) || 0),
@@ -477,8 +663,8 @@ export function OrderProvider({
     const taxAmount = subtotal * (gstRate / 100);
     const totalAmount = subtotal + taxAmount;
 
-    const paymentStatus =
-      input.paymentMethod === "counter" ? "pending" : "paid";
+    // All payment methods remain pending until verified.
+    const paymentStatus = "pending" as const;
 
     const orderStatus: OrderStatus =
       input.type === "takeaway" && paymentStatus === "pending"
@@ -518,7 +704,24 @@ export function OrderProvider({
 
     let tableAssigned = false;
 
+    // Preserve the original state so rollback can restore it.
+    let originalTableStatus:
+      | "available"
+      | "reserved"
+      | undefined;
+
     if (input.type === "dine-in" && input.tableId) {
+      const tableBeforeAssignment = getTableById(input.tableId);
+
+      if (
+        tableBeforeAssignment &&
+        (tableBeforeAssignment.status === "available" ||
+          (checkedInReservation &&
+            tableBeforeAssignment.status === "reserved"))
+      ) {
+        originalTableStatus = tableBeforeAssignment.status;
+      }
+
       tableAssigned = setTableOrder(
         input.tableId,
         newOrder.id,
@@ -608,6 +811,7 @@ export function OrderProvider({
         }
       }
 
+      // Restore the table's original state after failed order saving.
       if (tableAssigned && input.tableId) {
         try {
           const cleared = clearTableOrder(
@@ -616,13 +820,35 @@ export function OrderProvider({
           );
 
           if (!cleared) {
-            console.warn(
-              "Smart Cafe: Table rollback was not completed.",
+            console.error(
+              "Smart Cafe: Table ownership rollback failed.",
               {
                 tableId: input.tableId,
                 orderId: newOrder.id,
               },
             );
+          } else if (originalTableStatus) {
+            updateTableStatus(
+              input.tableId,
+              originalTableStatus,
+            );
+
+            const restoredTable = getTableById(input.tableId);
+
+            if (
+              restoredTable?.status !== originalTableStatus ||
+              restoredTable.orderId
+            ) {
+              console.error(
+                "Smart Cafe: Original table status could not be restored.",
+                {
+                  tableId: input.tableId,
+                  expectedStatus: originalTableStatus,
+                  actualStatus: restoredTable?.status,
+                  orderId: restoredTable?.orderId,
+                },
+              );
+            }
           }
         } catch (rollbackError) {
           console.error(
@@ -773,6 +999,30 @@ export function OrderProvider({
       return false;
     }
 
+    const kitchenProgressStatuses: OrderStatus[] = [
+      "accepted",
+      "preparing",
+      "ready",
+      "served",
+      "completed",
+    ];
+
+    if (
+      kitchenProgressStatuses.includes(nextStatus) &&
+      currentOrder.paymentStatus !== "paid"
+    ) {
+      console.warn(
+        "Smart Cafe: Unpaid orders cannot progress through the kitchen.",
+        {
+          orderId,
+          paymentStatus: currentOrder.paymentStatus,
+          nextStatus,
+        },
+      );
+
+      return false;
+    }
+
     const previousStatus = currentOrder.status;
 
     const updatedOrder: Order = {
@@ -914,7 +1164,29 @@ export function OrderProvider({
       return false;
     }
 
-    if (currentOrder.paymentStatus !== "pending") {
+    if (role !== "staff" && role !== "admin") {
+      console.warn(
+        "Smart Cafe: Unauthorized payment confirmation.",
+        { orderId, role },
+      );
+
+      return false;
+    }
+
+    if (
+      currentOrder.paymentStatus !== "pending" ||
+      (currentOrder.paymentMethod !== "upi" &&
+        currentOrder.paymentMethod !== "counter")
+    ) {
+      console.warn(
+        "Smart Cafe: Payment confirmation rejected.",
+        {
+          orderId,
+          paymentMethod: currentOrder.paymentMethod,
+          paymentStatus: currentOrder.paymentStatus,
+        },
+      );
+
       return false;
     }
 
@@ -946,11 +1218,17 @@ export function OrderProvider({
     saveOrders(updatedOrders);
     setOrders(updatedOrders);
 
+    const paymentLabel =
+      currentOrder.paymentMethod === "upi"
+        ? "UPI"
+        : "Counter";
+
     recordStaffHistoryEvent({
       dedupeKey: `order-payment-confirmed-${orderId}`,
       category: "order",
       title: "Payment Confirmed",
-      description: `Payment was confirmed for order ${orderId}.`,
+      description:
+        `${paymentLabel} payment was manually verified and confirmed for order ${orderId}.`,
       entityId: orderId,
     });
 
@@ -961,44 +1239,18 @@ export function OrderProvider({
   // CONTEXT VALUE
   // ==========================================================
 
-  const value = useMemo<OrderContextType>(
-    () => ({
-      orders,
-      createOrder,
-      getOrderById,
-      getCustomerOrders,
-      updateOrderStatus,
-      cancelOrder,
-      confirmPayment,
-    }),
-    [
-      orders,
-
-      // Table dependencies
-      tables,
-      setTableOrder,
-      clearTableOrder,
-      completeTableOrder,
-      cancelTableOrder,
-      updateTableStatus,
-
-      // Reservation dependencies
-      getReservationById,
-      linkReservationToOrder,
-      completeReservationForOrder,
-      unlinkReservationFromOrder,
-
-      // Settings dependency
-      settings,
-
-      // Gaming dependencies
-      startGamingSession,
-      getGamingSessionById,
-      getGamingSessionByOrderId,
-      endGamingSession,
-      updateGamingSessionStatus,
-    ],
-  );
+  // The context value exposes only the order state and public actions.
+  // A plain object avoids stale references from an incomplete useMemo
+  // dependency list. The provider recreates it whenever it renders.
+  const value: OrderContextType = {
+    orders,
+    createOrder,
+    getOrderById,
+    getCustomerOrders,
+    updateOrderStatus,
+    cancelOrder,
+    confirmPayment,
+  };
 
   return (
     <OrderContext.Provider value={value}>

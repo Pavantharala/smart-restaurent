@@ -1,31 +1,13 @@
+
 //
 // SMART CAFE - ADMIN ORDER MANAGEMENT
 //
 // Phase 17.10
-//
-// ADVANCED ORDER SEARCH & FILTERING
-//
-// Admin can:
-// - Search orders
-// - Filter by order status
-// - Filter by order type
-// - Filter by payment status
-// - Filter by payment method
-// - Filter gaming orders
-// - Sort newest/oldest
-// - Clear all filters
-// - View customer information
-// - View table information
-// - View payment information
-// - View gaming information
-// - View order items
-// - View totals
-// - Change valid order statuses
-// - Cancel orders safely
-// - Open individual order details
-//
-// IMPORTANT:
-// Existing OrderContext remains the single source of truth.
+// Advanced Order Search & Filtering
+// Phase 32.4.2
+// Staff/Admin Payment Verification
+// Phase 32.5
+// Persistence Error Handling
 //
 // =========================================================
 
@@ -80,31 +62,22 @@ function formatStatus(status: OrderStatus) {
   switch (status) {
     case "created":
       return "Created";
-
     case "payment-pending":
       return "Payment Pending";
-
     case "confirmed":
       return "Confirmed";
-
     case "accepted":
       return "Accepted";
-
     case "preparing":
       return "Preparing";
-
     case "ready":
       return "Ready";
-
     case "served":
       return "Served";
-
     case "completed":
       return "Completed";
-
     case "cancelled":
       return "Cancelled";
-
     default:
       return status;
   }
@@ -118,13 +91,10 @@ function formatOrderType(type: OrderType) {
   switch (type) {
     case "dine-in":
       return "Dine-in";
-
     case "waiting-lounge":
       return "Waiting Lounge";
-
     case "takeaway":
       return "Takeaway";
-
     default:
       return type;
   }
@@ -138,19 +108,14 @@ function formatPaymentStatus(status: string) {
   switch (status) {
     case "paid":
       return "Paid";
-
     case "pending":
       return "Pending";
-
     case "failed":
       return "Failed";
-
     case "refunded":
       return "Refunded";
-
     case "cancelled":
       return "Cancelled";
-
     default:
       return status;
   }
@@ -164,13 +129,10 @@ function formatPaymentMethod(method: string) {
   switch (method) {
     case "upi":
       return "UPI";
-
     case "card":
       return "Card";
-
     case "counter":
       return "Counter";
-
     default:
       return method;
   }
@@ -211,6 +173,7 @@ export default function AdminOrdersPage() {
     orders,
     updateOrderStatus,
     cancelOrder,
+    confirmPayment,
   } = useOrder();
 
   // =======================================================
@@ -258,27 +221,16 @@ export default function AdminOrdersPage() {
   // =======================================================
 
   const filteredOrders = useMemo(() => {
-    const search = searchText
-      .trim()
-      .toLowerCase();
+    const search = searchText.trim().toLowerCase();
 
     return [...orders]
       .filter((order) => {
-
-        // ---------------------------------------------------
-        // STATUS FILTER
-        // ---------------------------------------------------
-
         if (
           statusFilter !== "all" &&
           order.status !== statusFilter
         ) {
           return false;
         }
-
-        // ---------------------------------------------------
-        // ORDER TYPE FILTER
-        // ---------------------------------------------------
 
         if (
           typeFilter !== "all" &&
@@ -287,61 +239,33 @@ export default function AdminOrdersPage() {
           return false;
         }
 
-        // ---------------------------------------------------
-        // PAYMENT STATUS FILTER
-        // ---------------------------------------------------
-
         if (
           paymentStatusFilter !== "all" &&
-          order.paymentStatus !==
-            paymentStatusFilter
+          order.paymentStatus !== paymentStatusFilter
         ) {
           return false;
         }
-
-        // ---------------------------------------------------
-        // PAYMENT METHOD FILTER
-        // ---------------------------------------------------
 
         if (
           paymentMethodFilter !== "all" &&
-          order.paymentMethod !==
-            paymentMethodFilter
+          order.paymentMethod !== paymentMethodFilter
         ) {
           return false;
         }
 
-        // ---------------------------------------------------
-        // GAMING FILTER
-        //
-        // An order with gamingSessionId is considered
-        // a gaming order.
-        // ---------------------------------------------------
-
-        if (gamingFilter === "gaming") {
-          if (!order.gamingSessionId) {
-            return false;
-          }
+        if (
+          gamingFilter === "gaming" &&
+          !order.gamingSessionId
+        ) {
+          return false;
         }
 
-        if (gamingFilter === "non-gaming") {
-          if (order.gamingSessionId) {
-            return false;
-          }
+        if (
+          gamingFilter === "non-gaming" &&
+          order.gamingSessionId
+        ) {
+          return false;
         }
-
-        // ---------------------------------------------------
-        // SEARCH
-        //
-        // Search supports:
-        // - Order ID
-        // - Customer name
-        // - Customer phone
-        // - Customer email
-        // - Table ID
-        // - Order type
-        // - Order status
-        // ---------------------------------------------------
 
         if (search) {
           const searchableText = [
@@ -360,9 +284,7 @@ export default function AdminOrdersPage() {
             .join(" ")
             .toLowerCase();
 
-          if (
-            !searchableText.includes(search)
-          ) {
+          if (!searchableText.includes(search)) {
             return false;
           }
         }
@@ -370,11 +292,8 @@ export default function AdminOrdersPage() {
         return true;
       })
       .sort((a, b) => {
-        const timeA =
-          new Date(a.createdAt).getTime();
-
-        const timeB =
-          new Date(b.createdAt).getTime();
+        const timeA = new Date(a.createdAt).getTime();
+        const timeB = new Date(b.createdAt).getTime();
 
         if (sortOrder === "newest") {
           return timeB - timeA;
@@ -406,13 +325,11 @@ export default function AdminOrdersPage() {
   ).length;
 
   const completedOrders = orders.filter(
-    (order) =>
-      order.status === "completed",
+    (order) => order.status === "completed",
   ).length;
 
   const cancelledOrders = orders.filter(
-    (order) =>
-      order.status === "cancelled",
+    (order) => order.status === "cancelled",
   ).length;
 
   // =======================================================
@@ -423,10 +340,6 @@ export default function AdminOrdersPage() {
     orderId: string,
     nextStatus: OrderStatus,
   ) {
-    // -----------------------------------------------------
-    // Cancellation requires confirmation.
-    // -----------------------------------------------------
-
     if (nextStatus === "cancelled") {
       const confirmed = window.confirm(
         `Are you sure you want to cancel order ${orderId}?`,
@@ -435,24 +348,70 @@ export default function AdminOrdersPage() {
       if (!confirmed) {
         return;
       }
+    }
 
-      cancelOrder(orderId);
+    try {
+      const success =
+        nextStatus === "cancelled"
+          ? cancelOrder(orderId)
+          : updateOrderStatus(orderId, nextStatus);
 
+      if (!success) {
+        window.alert(
+          "Order status could not be updated. Please refresh and check the order.",
+        );
+      }
+    } catch (error) {
+      console.error(
+        "Smart Cafe: Order status update failed:",
+        error,
+      );
+
+      window.alert(
+        error instanceof Error
+          ? error.message
+          : "Failed to save the order status. Please try again.",
+      );
+    }
+  }
+
+  // =======================================================
+  // MANUAL PAYMENT VERIFICATION
+  // =======================================================
+
+  function handlePaymentConfirmation(orderId: string) {
+    const confirmed = window.confirm(
+      `Have you independently verified the actual UPI/Counter transaction for order ${orderId}?\n\nOnly continue after checking the merchant payment record.`,
+    );
+
+    if (!confirmed) {
       return;
     }
 
-    // -----------------------------------------------------
-    // Normal status changes are validated by:
-    //
-    // OrderContext
-    // +
-    // src/utils/orderStatus.ts
-    // -----------------------------------------------------
+    try {
+      const success = confirmPayment(orderId);
 
-    updateOrderStatus(
-      orderId,
-      nextStatus,
-    );
+      if (success) {
+        window.alert(
+          `Payment successfully confirmed for order ${orderId}.`,
+        );
+      } else {
+        window.alert(
+          "Payment confirmation failed. Please refresh and check the order status.",
+        );
+      }
+    } catch (error) {
+      console.error(
+        "Smart Cafe: Payment confirmation failed:",
+        error,
+      );
+
+      window.alert(
+        error instanceof Error
+          ? error.message
+          : "Failed to save payment confirmation. Please try again.",
+      );
+    }
   }
 
   // =======================================================
@@ -476,87 +435,52 @@ export default function AdminOrdersPage() {
   return (
     <section className="admin-orders-page">
 
-      {/* =================================================
-          HEADER
-      ================================================= */}
+      {/* HEADER */}
 
       <header className="admin-orders-header">
-
         <div>
           <p className="admin-orders-eyebrow">
             SMART CAFE ADMIN
           </p>
 
-          <h1>
-            Order Management
-          </h1>
+          <h1>Order Management</h1>
 
           <p className="admin-orders-description">
             Monitor customer orders and manage
             their order status.
           </p>
         </div>
-
       </header>
 
-      {/* =================================================
-          SUMMARY CARDS
-      ================================================= */}
+      {/* SUMMARY CARDS */}
 
       <div className="admin-order-summary-grid">
-
         <div className="admin-order-summary-card">
-          <span>
-            Total Orders
-          </span>
-
-          <strong>
-            {totalOrders}
-          </strong>
+          <span>Total Orders</span>
+          <strong>{totalOrders}</strong>
         </div>
 
         <div className="admin-order-summary-card">
-          <span>
-            Active Orders
-          </span>
-
-          <strong>
-            {activeOrders}
-          </strong>
+          <span>Active Orders</span>
+          <strong>{activeOrders}</strong>
         </div>
 
         <div className="admin-order-summary-card">
-          <span>
-            Completed
-          </span>
-
-          <strong>
-            {completedOrders}
-          </strong>
+          <span>Completed</span>
+          <strong>{completedOrders}</strong>
         </div>
 
         <div className="admin-order-summary-card">
-          <span>
-            Cancelled
-          </span>
-
-          <strong>
-            {cancelledOrders}
-          </strong>
+          <span>Cancelled</span>
+          <strong>{cancelledOrders}</strong>
         </div>
-
       </div>
 
-      {/* =================================================
-          SEARCH + FILTERS
-      ================================================= */}
+      {/* SEARCH + FILTERS */}
 
       <div className="admin-order-filters">
 
-        {/* SEARCH */}
-
         <div className="admin-order-search">
-
           <label htmlFor="admin-order-search">
             Search Orders
           </label>
@@ -566,19 +490,13 @@ export default function AdminOrdersPage() {
             type="text"
             value={searchText}
             onChange={(event) =>
-              setSearchText(
-                event.target.value,
-              )
+              setSearchText(event.target.value)
             }
             placeholder="Order ID, customer, phone, table..."
           />
-
         </div>
 
-        {/* STATUS */}
-
         <div className="admin-order-filter-field">
-
           <label htmlFor="admin-order-status-filter">
             Status
           </label>
@@ -588,59 +506,24 @@ export default function AdminOrdersPage() {
             value={statusFilter}
             onChange={(event) =>
               setStatusFilter(
-                event.target.value as
-                  | "all"
-                  | OrderStatus,
+                event.target.value as "all" | OrderStatus,
               )
             }
           >
-            <option value="all">
-              All Statuses
-            </option>
-
-            <option value="created">
-              Created
-            </option>
-
-            <option value="payment-pending">
-              Payment Pending
-            </option>
-
-            <option value="confirmed">
-              Confirmed
-            </option>
-
-            <option value="accepted">
-              Accepted
-            </option>
-
-            <option value="preparing">
-              Preparing
-            </option>
-
-            <option value="ready">
-              Ready
-            </option>
-
-            <option value="served">
-              Served
-            </option>
-
-            <option value="completed">
-              Completed
-            </option>
-
-            <option value="cancelled">
-              Cancelled
-            </option>
+            <option value="all">All Statuses</option>
+            <option value="created">Created</option>
+            <option value="payment-pending">Payment Pending</option>
+            <option value="confirmed">Confirmed</option>
+            <option value="accepted">Accepted</option>
+            <option value="preparing">Preparing</option>
+            <option value="ready">Ready</option>
+            <option value="served">Served</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
           </select>
-
         </div>
 
-        {/* ORDER TYPE */}
-
         <div className="admin-order-filter-field">
-
           <label htmlFor="admin-order-type-filter">
             Order Type
           </label>
@@ -650,35 +533,18 @@ export default function AdminOrdersPage() {
             value={typeFilter}
             onChange={(event) =>
               setTypeFilter(
-                event.target.value as
-                  | "all"
-                  | OrderType,
+                event.target.value as "all" | OrderType,
               )
             }
           >
-            <option value="all">
-              All Order Types
-            </option>
-
-            <option value="dine-in">
-              Dine-in
-            </option>
-
-            <option value="waiting-lounge">
-              Waiting Lounge
-            </option>
-
-            <option value="takeaway">
-              Takeaway
-            </option>
+            <option value="all">All Order Types</option>
+            <option value="dine-in">Dine-in</option>
+            <option value="waiting-lounge">Waiting Lounge</option>
+            <option value="takeaway">Takeaway</option>
           </select>
-
         </div>
 
-        {/* PAYMENT STATUS */}
-
         <div className="admin-order-filter-field">
-
           <label htmlFor="admin-order-payment-status">
             Payment Status
           </label>
@@ -688,42 +554,20 @@ export default function AdminOrdersPage() {
             value={paymentStatusFilter}
             onChange={(event) =>
               setPaymentStatusFilter(
-                event.target.value as
-                  PaymentStatusFilter,
+                event.target.value as PaymentStatusFilter,
               )
             }
           >
-            <option value="all">
-              All Payment Statuses
-            </option>
-
-            <option value="pending">
-              Pending
-            </option>
-
-            <option value="paid">
-              Paid
-            </option>
-
-            <option value="failed">
-              Failed
-            </option>
-
-            <option value="refunded">
-              Refunded
-            </option>
-
-            <option value="cancelled">
-              Cancelled
-            </option>
+            <option value="all">All Payment Statuses</option>
+            <option value="pending">Pending</option>
+            <option value="paid">Paid</option>
+            <option value="failed">Failed</option>
+            <option value="refunded">Refunded</option>
+            <option value="cancelled">Cancelled</option>
           </select>
-
         </div>
 
-        {/* PAYMENT METHOD */}
-
         <div className="admin-order-filter-field">
-
           <label htmlFor="admin-order-payment-method">
             Payment Method
           </label>
@@ -733,34 +577,18 @@ export default function AdminOrdersPage() {
             value={paymentMethodFilter}
             onChange={(event) =>
               setPaymentMethodFilter(
-                event.target.value as
-                  PaymentMethodFilter,
+                event.target.value as PaymentMethodFilter,
               )
             }
           >
-            <option value="all">
-              All Payment Methods
-            </option>
-
-            <option value="upi">
-              UPI
-            </option>
-
-            <option value="card">
-              Card
-            </option>
-
-            <option value="counter">
-              Counter
-            </option>
+            <option value="all">All Payment Methods</option>
+            <option value="upi">UPI</option>
+            <option value="card">Card</option>
+            <option value="counter">Counter</option>
           </select>
-
         </div>
 
-        {/* GAMING */}
-
         <div className="admin-order-filter-field">
-
           <label htmlFor="admin-order-gaming">
             Gaming
           </label>
@@ -770,30 +598,17 @@ export default function AdminOrdersPage() {
             value={gamingFilter}
             onChange={(event) =>
               setGamingFilter(
-                event.target.value as
-                  GamingFilter,
+                event.target.value as GamingFilter,
               )
             }
           >
-            <option value="all">
-              All Orders
-            </option>
-
-            <option value="gaming">
-              Gaming Orders
-            </option>
-
-            <option value="non-gaming">
-              Non-Gaming Orders
-            </option>
+            <option value="all">All Orders</option>
+            <option value="gaming">Gaming Orders</option>
+            <option value="non-gaming">Non-Gaming Orders</option>
           </select>
-
         </div>
 
-        {/* SORT */}
-
         <div className="admin-order-filter-field">
-
           <label htmlFor="admin-order-sort">
             Sort
           </label>
@@ -807,18 +622,10 @@ export default function AdminOrdersPage() {
               )
             }
           >
-            <option value="newest">
-              Newest First
-            </option>
-
-            <option value="oldest">
-              Oldest First
-            </option>
+            <option value="newest">Newest First</option>
+            <option value="oldest">Oldest First</option>
           </select>
-
         </div>
-
-        {/* CLEAR */}
 
         <button
           type="button"
@@ -830,44 +637,28 @@ export default function AdminOrdersPage() {
 
       </div>
 
-      {/* =================================================
-          ACTIVE FILTER SUMMARY
-      ================================================= */}
+      {/* ACTIVE FILTER SUMMARY */}
 
       <div className="admin-order-results-info">
-
         Showing{" "}
-        <strong>
-          {filteredOrders.length}
-        </strong>{" "}
+        <strong>{filteredOrders.length}</strong>{" "}
         of{" "}
-        <strong>
-          {orders.length}
-        </strong>{" "}
+        <strong>{orders.length}</strong>{" "}
         orders
 
         {searchText.trim() && (
           <>
-            {" "}
-            matching{" "}
-            <strong>
-              "{searchText.trim()}"
-            </strong>
+            {" "}matching{" "}
+            <strong>"{searchText.trim()}"</strong>
           </>
         )}
-
       </div>
 
-      {/* =================================================
-          EMPTY STATE
-      ================================================= */}
+      {/* EMPTY STATE */}
 
       {filteredOrders.length === 0 && (
         <div className="admin-orders-empty">
-
-          <h2>
-            No Orders Found
-          </h2>
+          <h2>No Orders Found</h2>
 
           <p>
             There are no orders matching
@@ -881,22 +672,16 @@ export default function AdminOrdersPage() {
           >
             Clear All Filters
           </button>
-
         </div>
       )}
 
-      {/* =================================================
-          ORDER LIST
-      ================================================= */}
+      {/* ORDER LIST */}
 
       <div className="admin-order-list">
-
         {filteredOrders.map((order) => {
-
-          const nextStatuses =
-            getNextOrderStatuses(
-              order.status,
-            );
+          const nextStatuses = getNextOrderStatuses(
+            order.status,
+          );
 
           return (
             <article
@@ -904,41 +689,27 @@ export default function AdminOrdersPage() {
               className="admin-order-card"
             >
 
-              {/* =========================================
-                  ORDER HEADER
-              ========================================== */}
+              {/* ORDER HEADER */}
 
               <div className="admin-order-card-header">
-
                 <div>
-
-                  <h2>
-                    Order #{order.id}
-                  </h2>
+                  <h2>Order #{order.id}</h2>
 
                   <p className="admin-order-type">
-                    {formatOrderType(
-                      order.type,
-                    )}
+                    {formatOrderType(order.type)}
                   </p>
 
                   <p className="admin-order-created">
                     Created:{" "}
-                    {formatDateTime(
-                      order.createdAt,
-                    )}
+                    {formatDateTime(order.createdAt)}
                   </p>
-
                 </div>
 
                 <div className="admin-order-header-actions">
-
                   <span
                     className={`admin-order-status admin-order-status-${order.status}`}
                   >
-                    {formatStatus(
-                      order.status,
-                    )}
+                    {formatStatus(order.status)}
                   </span>
 
                   <Link
@@ -947,243 +718,181 @@ export default function AdminOrdersPage() {
                   >
                     View Details
                   </Link>
-
                 </div>
-
               </div>
 
-              {/* =========================================
-                  CUSTOMER
-              ========================================== */}
+              {/* CUSTOMER */}
 
               <div className="admin-order-section">
-
-                <h3>
-                  Customer
-                </h3>
+                <h3>Customer</h3>
 
                 <p>
-                  <strong>
-                    Name:
-                  </strong>{" "}
+                  <strong>Name:</strong>{" "}
                   {order.customer.name}
                 </p>
 
                 {order.customer.phone && (
                   <p>
-                    <strong>
-                      Phone:
-                    </strong>{" "}
+                    <strong>Phone:</strong>{" "}
                     {order.customer.phone}
                   </p>
                 )}
 
                 {order.customer.email && (
                   <p>
-                    <strong>
-                      Email:
-                    </strong>{" "}
+                    <strong>Email:</strong>{" "}
                     {order.customer.email}
                   </p>
                 )}
-
               </div>
 
-              {/* =========================================
-                  TABLE
-              ========================================== */}
+              {/* TABLE */}
 
               {order.tableId && (
                 <div className="admin-order-section">
-
-                  <h3>
-                    Table
-                  </h3>
+                  <h3>Table</h3>
 
                   <p>
-                    <strong>
-                      Table ID:
-                    </strong>{" "}
+                    <strong>Table ID:</strong>{" "}
                     {order.tableId}
                   </p>
-
                 </div>
               )}
 
-              {/* =========================================
-                  PAYMENT
-              ========================================== */}
+              {/* PAYMENT */}
 
               <div className="admin-order-section">
-
-                <h3>
-                  Payment
-                </h3>
+                <h3>Payment</h3>
 
                 <p>
-                  <strong>
-                    Method:
-                  </strong>{" "}
-                  {formatPaymentMethod(
-                    order.paymentMethod,
-                  )}
+                  <strong>Method:</strong>{" "}
+                  {formatPaymentMethod(order.paymentMethod)}
                 </p>
 
                 <p>
-                  <strong>
-                    Status:
-                  </strong>{" "}
-                  {formatPaymentStatus(
-                    order.paymentStatus,
-                  )}
+                  <strong>Status:</strong>{" "}
+                  {formatPaymentStatus(order.paymentStatus)}
                 </p>
+
+                {/* UPI / COUNTER VERIFICATION */}
+
+                {order.paymentStatus === "pending" &&
+                  (order.paymentMethod === "upi" ||
+                    order.paymentMethod === "counter") && (
+                    <div className="admin-payment-verification">
+                      <p>
+                        Verify the actual transaction in the
+                        merchant payment record before
+                        confirming this payment.
+                      </p>
+
+                      <button
+                        type="button"
+                        className="admin-payment-verify-button"
+                        onClick={() =>
+                          handlePaymentConfirmation(order.id)
+                        }
+                      >
+                        Verify & Confirm Payment
+                      </button>
+                    </div>
+                  )}
+
+                {/* CARD NOTICE */}
+
+                {order.paymentStatus === "pending" &&
+                  order.paymentMethod === "card" && (
+                    <p className="admin-payment-gateway-notice">
+                      Card payment requires gateway verification.
+                      Manual confirmation is unavailable.
+                    </p>
+                  )}
 
               </div>
 
-              {/* =========================================
-                  ITEMS
-              ========================================== */}
+              {/* ITEMS */}
 
               <div className="admin-order-section">
-
-                <h3>
-                  Items
-                </h3>
+                <h3>Items</h3>
 
                 <div className="admin-order-items">
+                  {order.items.map((item, index) => (
+                    <div
+                      key={`${order.id}-${item.menuItemId}-${index}`}
+                      className="admin-order-item"
+                    >
+                      <span>
+                        {item.name} × {item.quantity}
+                      </span>
 
-                  {order.items.map(
-                    (item, index) => (
-                      <div
-                        key={`${order.id}-${item.menuItemId}-${index}`}
-                        className="admin-order-item"
-                      >
-
-                        <span>
-                          {item.name} ×{" "}
-                          {item.quantity}
-                        </span>
-
-                        <strong>
-                          {formatCurrency(
-                            item.unitPrice *
-                              item.quantity,
-                          )}
-                        </strong>
-
-                      </div>
-                    ),
-                  )}
-
+                      <strong>
+                        {formatCurrency(
+                          item.unitPrice * item.quantity,
+                        )}
+                      </strong>
+                    </div>
+                  ))}
                 </div>
-
               </div>
 
-              {/* =========================================
-                  TOTAL
-              ========================================== */}
+              {/* TOTAL */}
 
               <div className="admin-order-total">
-
                 <div>
-                  <span>
-                    Subtotal
-                  </span>
-
+                  <span>Subtotal</span>
                   <strong>
-                    {formatCurrency(
-                      order.subtotal,
-                    )}
+                    {formatCurrency(order.subtotal)}
                   </strong>
                 </div>
 
                 <div>
-                  <span>
-                    Tax
-                  </span>
-
+                  <span>Tax</span>
                   <strong>
-                    {formatCurrency(
-                      order.taxAmount,
-                    )}
+                    {formatCurrency(order.taxAmount)}
                   </strong>
                 </div>
 
                 <div className="admin-order-grand-total">
-
-                  <span>
-                    Total
-                  </span>
-
+                  <span>Total</span>
                   <strong>
-                    {formatCurrency(
-                      order.totalAmount,
-                    )}
+                    {formatCurrency(order.totalAmount)}
                   </strong>
-
                 </div>
-
               </div>
 
-              {/* =========================================
-                  GAMING
-              ========================================== */}
+              {/* GAMING */}
 
               {order.gamingSessionId && (
                 <div className="admin-order-gaming">
+                  <strong>Gaming Session</strong>
 
-                  <strong>
-                    Gaming Session
-                  </strong>
-
-                  <p>
-                    {order.gamingSessionId}
-                  </p>
-
+                  <p>{order.gamingSessionId}</p>
                 </div>
               )}
 
-              {/* =========================================
-                  ORDER NOTES
-              ========================================== */}
+              {/* ORDER NOTES */}
 
               {order.orderNotes && (
                 <div className="admin-order-section">
-
-                  <h3>
-                    Order Notes
-                  </h3>
-
-                  <p>
-                    {order.orderNotes}
-                  </p>
-
+                  <h3>Order Notes</h3>
+                  <p>{order.orderNotes}</p>
                 </div>
               )}
 
-              {/* =========================================
-                  STATUS CONTROL
-              ========================================== */}
+              {/* STATUS CONTROL */}
 
               <div className="admin-order-status-control">
-
                 <div>
-
-                  <h3>
-                    Update Status
-                  </h3>
+                  <h3>Update Status</h3>
 
                   <p>
-                    Only valid status transitions
-                    are shown.
+                    Only valid status transitions are shown.
                   </p>
-
                 </div>
 
                 {nextStatuses.length === 0 ? (
                   <span className="admin-order-no-next-status">
-                    No further status changes
-                    are available.
+                    No further status changes are available.
                   </span>
                 ) : (
                   <select
@@ -1202,33 +911,25 @@ export default function AdminOrdersPage() {
                       );
                     }}
                   >
-
                     <option value="">
                       Select next status
                     </option>
 
-                    {nextStatuses.map(
-                      (status) => (
-                        <option
-                          key={status}
-                          value={status}
-                        >
-                          {formatStatus(
-                            status,
-                          )}
-                        </option>
-                      ),
-                    )}
-
+                    {nextStatuses.map((status) => (
+                      <option
+                        key={status}
+                        value={status}
+                      >
+                        {formatStatus(status)}
+                      </option>
+                    ))}
                   </select>
                 )}
-
               </div>
 
             </article>
           );
         })}
-
       </div>
 
     </section>

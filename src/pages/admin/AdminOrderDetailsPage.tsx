@@ -159,22 +159,42 @@ export default function AdminOrderDetailsPage() {
     currentOrder.status,
   );
 
-  function handleStatusChange(nextStatus: OrderStatus) {
-    if (nextStatus === "cancelled") {
-      const confirmed = window.confirm(
-        `Are you sure you want to cancel order ${currentOrder.id}?`,
-      );
+  // Safely update or cancel an order and handle storage errors.
+function handleStatusChange(nextStatus: OrderStatus) {
+  if (nextStatus === "cancelled") {
+    const confirmed = window.confirm(
+      `Are you sure you want to cancel order ${currentOrder.id}?`,
+    );
 
-      if (!confirmed) {
-        return;
-      }
-
-      cancelOrder(currentOrder.id);
+    if (!confirmed) {
       return;
     }
-
-    updateOrderStatus(currentOrder.id, nextStatus);
   }
+
+  try {
+    const success =
+      nextStatus === "cancelled"
+        ? cancelOrder(currentOrder.id)
+        : updateOrderStatus(currentOrder.id, nextStatus);
+
+    if (!success) {
+      window.alert(
+        "Order status could not be updated. Please refresh and check the order.",
+      );
+    }
+  } catch (error) {
+    console.error(
+      "Smart Cafe: Order details status update failed:",
+      error,
+    );
+
+    window.alert(
+      error instanceof Error
+        ? error.message
+        : "Failed to save the order status. Please try again.",
+    );
+  }
+}
 
   return (
     <section
