@@ -3,11 +3,13 @@
 // ============================================================
 
 import { Link, Outlet } from "react-router-dom";
-// Read the restaurant name saved in Admin Settings.
 import { useSettings } from "../context/SettingsContext";
+import { useAuth } from "../context/AuthContext";
 
 export default function AdminLayout() {
   const { settings } = useSettings();
+  const { logout } = useAuth();
+
   return (
     <div className="admin-layout">
       <aside className="admin-sidebar">
@@ -30,10 +32,19 @@ export default function AdminLayout() {
           <Link to="/admin/queue">Waiting Queue</Link>
           <Link to="/admin/customers">Customers</Link>
 
-          {/* Phase 20: Lucky Draw campaign and prize management */}
+          {/* Lucky Draw campaign and prize management */}
           <Link to="/admin/lucky-draw">Lucky Draw</Link>
 
           <Link to="/admin/settings">Settings</Link>
+
+          {/* Sign out of the admin account */}
+          <button
+            type="button"
+            className="admin-logout-button"
+            onClick={() => void logout()}
+          >
+            Log Out
+          </button>
         </nav>
       </aside>
 

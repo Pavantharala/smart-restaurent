@@ -794,6 +794,7 @@ async function handleSubmit(
           pendingQueueOrder.customerId ??
           `guest-${pendingQueueOrder.id}`,
         orderId: pendingQueueOrder.id,
+        order: pendingQueueOrder,
         partySize: retryPartySize,
         notifyWhenReady: true,
       });
@@ -984,6 +985,7 @@ async function handleSubmit(
         customerId:
           order.customerId ?? `guest-${order.id}`,
         orderId: order.id,
+        order: order,
         partySize: submittedPartySize,
         notifyWhenReady: true,
       });

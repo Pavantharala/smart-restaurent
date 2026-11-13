@@ -1,0 +1,86 @@
+
+import {
+  doc,
+  onSnapshot,
+  serverTimestamp,
+  setDoc,
+  type Unsubscribe,
+} from "firebase/firestore";
+
+import { auth, db } from "../firebase";
+import type { CafeSettings } from "../types/Settings";
+
+const SETTINGS_COLLECTION = "settings";
+const SETTINGS_DOCUMENT = "public";
+
+export interface FirestoreSettingsDocument {
+  settings: CafeSettings;
+  updatedBy?: string;
+}
+
+// Listen for settings changes from Firestore.
+export function subscribeToPublicSettings(
+  onSettings: (settings: CafeSettings) => void,
+  onMissing: () => void,
+  onError: (error: Error) => void,
+): Unsubscribe {
+  const settingsRef = doc(
+    db,
+    SETTINGS_COLLECTION,
+    SETTINGS_DOCUMENT,
+  );
+
+  return onSnapshot(
+    settingsRef,
+    (snapshot) => {
+      if (!snapshot.exists()) {
+        onMissing();
+        return;
+      }
+
+      const data = snapshot.data();
+
+      if (
+        !data.settings ||
+        typeof data.settings !== "object"
+      ) {
+        onError(
+          new Error("The Firestore settings document is invalid."),
+        );
+        return;
+      }
+
+      onSettings(data.settings as CafeSettings);
+    },
+    (error) => {
+      onError(error);
+    },
+  );
+}
+
+// Save settings. Firestore security rules must verify Admin role.
+export async function savePublicSettings(
+  settings: CafeSettings,
+  adminUid: string,
+): Promise<void> {
+  if (
+    !auth.currentUser ||
+    auth.currentUser.uid !== adminUid
+  ) {
+    throw new Error(
+      "A verified Firebase Admin account is required.",
+    );
+  }
+
+  const settingsRef = doc(
+    db,
+    SETTINGS_COLLECTION,
+    SETTINGS_DOCUMENT,
+  );
+
+  await setDoc(settingsRef, {
+    settings,
+    updatedBy: adminUid,
+    updatedAt: serverTimestamp(),
+  });
+}

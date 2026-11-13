@@ -2969,3 +2969,42 @@
     text-align: center;
   }
 }
+
+/* ==========================================================
+   PHASE 32.5 - ADMIN AND STAFF LOGOUT BUTTONS
+========================================================== */
+
+.admin-logout-button {
+  width: 100%;
+  margin-top: 18px;
+  padding: 12px;
+  border: 1px solid #555b64;
+  border-radius: 9px;
+  background: transparent;
+  color: #ffb4a9;
+  text-align: left;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-logout-button:hover {
+  background: #292d33;
+  color: white;
+}
+
+.staff-logout-button {
+  padding: 8px 12px;
+  border: 1px solid #69727e;
+  border-radius: 7px;
+  background: transparent;
+  color: #ffb4a9;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.staff-logout-button:hover {
+  background: #303944;
+  color: white;
+}

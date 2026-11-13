@@ -9,6 +9,13 @@ import {
   type ReactNode,
 } from "react";
 
+import { useAuth } from "./AuthContext";
+
+import {
+  savePublicSettings,
+  subscribeToPublicSettings,
+} from "../services/settingsFirestore";
+
 import type { CafeSettings } from "../types/Settings";
 
 const SETTINGS_STORAGE_KEY = "smart-cafe-settings";
@@ -71,10 +78,7 @@ const DEFAULT_SETTINGS: CafeSettings = {
   // Lucky Draw
   luckyDrawEnabled: false,
 
-  // =======================================================
-  // PAYMENT CONFIGURATION
-  // =======================================================
-
+  // Payment configuration
   upiPaymentsEnabled: false,
   upiId: "",
   upiPayeeName: "Smart Cafe",
@@ -93,8 +97,12 @@ const DEFAULT_SETTINGS: CafeSettings = {
 
 interface SettingsContextType {
   settings: CafeSettings;
-  updateSettings: (updates: Partial<CafeSettings>) => boolean;
-  resetSettings: () => boolean;
+
+  updateSettings: (
+    updates: Partial<CafeSettings>,
+  ) => Promise<boolean>;
+
+  resetSettings: () => Promise<boolean>;
 }
 
 const SettingsContext =
@@ -384,10 +392,7 @@ function normalizeSettings(
       DEFAULT_SETTINGS.luckyDrawEnabled,
     ),
 
-    // =====================================================
-    // PAYMENT CONFIGURATION
-    // =====================================================
-
+    // Payment configuration
     upiPaymentsEnabled: safeBoolean(
       merged.upiPaymentsEnabled,
       DEFAULT_SETTINGS.upiPaymentsEnabled,
@@ -462,7 +467,6 @@ function loadSettings(): CafeSettings {
 
 // =========================================================
 // SAVE SETTINGS TO LOCAL STORAGE
-// Returns true only when saving succeeds.
 // =========================================================
 
 function persistSettings(settings: CafeSettings): boolean {
@@ -492,6 +496,8 @@ export function SettingsProvider({
     loadSettings,
   );
 
+  const { user, role, loading } = useAuth();
+
   // =======================================================
   // CROSS-TAB SETTINGS SYNCHRONIZATION
   // =======================================================
@@ -502,7 +508,6 @@ export function SettingsProvider({
         return;
       }
 
-      // Another tab removed the saved settings.
       if (event.newValue === null) {
         setSettings({ ...DEFAULT_SETTINGS });
         return;
@@ -543,44 +548,160 @@ export function SettingsProvider({
   }, []);
 
   // =======================================================
+  // FIRESTORE SETTINGS SYNCHRONIZATION
+  // =======================================================
+
+  useEffect(() => {
+    if (
+      loading ||
+      !user ||
+      user.uid.startsWith("local-")
+    ) {
+      return;
+    }
+
+    const unsubscribe = subscribeToPublicSettings(
+      (remoteSettings) => {
+        const normalizedSettings = normalizeSettings(
+          remoteSettings,
+        );
+
+        persistSettings(normalizedSettings);
+        setSettings(normalizedSettings);
+      },
+      () => {
+        // No cloud settings document exists yet.
+        // Preserve the existing local settings.
+        console.info(
+          "[Smart Cafe] Firestore settings document not created yet.",
+        );
+      },
+      (error) => {
+        console.error(
+          "[Smart Cafe] Firestore settings sync failed:",
+          error,
+        );
+      },
+    );
+
+    return unsubscribe;
+  }, [user, loading]);
+
+  // =======================================================
+  // CHECK LOCAL DEVELOPMENT ADMIN
+  // =======================================================
+
+  const isLocalDevelopmentAdmin =
+    import.meta.env.DEV &&
+    role === "admin" &&
+    Boolean(user?.uid.startsWith("local-"));
+
+  // =======================================================
   // UPDATE SETTINGS
   // =======================================================
 
   const updateSettings = useCallback(
-    (updates: Partial<CafeSettings>): boolean => {
+    async (
+      updates: Partial<CafeSettings>,
+    ): Promise<boolean> => {
       const nextSettings = normalizeSettings({
         ...settings,
         ...updates,
       });
 
-      const savedSuccessfully = persistSettings(nextSettings);
+      // Local development Admin:
+      // Save locally without attempting a cloud write.
+      if (isLocalDevelopmentAdmin) {
+        const savedSuccessfully = persistSettings(nextSettings);
 
-      if (!savedSuccessfully) {
+        if (!savedSuccessfully) {
+          return false;
+        }
+
+        setSettings(nextSettings);
+        return true;
+      }
+
+      // Only a Firebase Admin can save cloud settings.
+      if (role !== "admin" || !user) {
+        console.error(
+          "[Smart Cafe] Only an Admin can update settings.",
+        );
         return false;
       }
 
-      setSettings(nextSettings);
-      return true;
+      try {
+        // Firestore security rules must verify the Admin role.
+        await savePublicSettings(nextSettings, user.uid);
+
+        // Cloud save succeeded. Keep a local fallback too.
+        persistSettings(nextSettings);
+
+        setSettings(nextSettings);
+        return true;
+      } catch (error) {
+        console.error(
+          "[Smart Cafe] Failed to update cloud settings:",
+          error,
+        );
+
+        return false;
+      }
     },
-    [settings],
+    [settings, isLocalDevelopmentAdmin, role, user],
   );
 
   // =======================================================
   // RESET SETTINGS
   // =======================================================
 
-  const resetSettings = useCallback((): boolean => {
-    const defaultSettings = { ...DEFAULT_SETTINGS };
+  const resetSettings = useCallback(
+    async (): Promise<boolean> => {
+      const defaultSettings = { ...DEFAULT_SETTINGS };
 
-    const savedSuccessfully = persistSettings(defaultSettings);
+      // Local development Admin:
+      // Reset only local settings.
+      if (isLocalDevelopmentAdmin) {
+        const savedSuccessfully = persistSettings(defaultSettings);
 
-    if (!savedSuccessfully) {
-      return false;
-    }
+        if (!savedSuccessfully) {
+          return false;
+        }
 
-    setSettings(defaultSettings);
-    return true;
-  }, []);
+        setSettings(defaultSettings);
+        return true;
+      }
+
+      // Only a Firebase Admin can reset cloud settings.
+      if (role !== "admin" || !user) {
+        console.error(
+          "[Smart Cafe] Only an Admin can reset settings.",
+        );
+        return false;
+      }
+
+      try {
+        await savePublicSettings(defaultSettings, user.uid);
+
+        persistSettings(defaultSettings);
+        setSettings(defaultSettings);
+
+        return true;
+      } catch (error) {
+        console.error(
+          "[Smart Cafe] Failed to reset cloud settings:",
+          error,
+        );
+
+        return false;
+      }
+    },
+    [isLocalDevelopmentAdmin, role, user],
+  );
+
+  // =======================================================
+  // CONTEXT VALUE
+  // =======================================================
 
   const value = useMemo(
     () => ({

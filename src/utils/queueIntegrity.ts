@@ -213,21 +213,16 @@ export function queueEntryIdExists(
 export function validateQueueOrderReference(
   queue: QueueEntry[],
   orderId?: string,
+  suppliedOrder?: Order,
 ): string | null {
-  // ----------------------------------------------------------
-  // No order is allowed for flexible queue usage.
-  // ----------------------------------------------------------
+  if (!orderId) return null;
 
-  if (!orderId) {
-    return null;
-  }
-
-  // ----------------------------------------------------------
-  // ORDER MUST EXIST
-  // ----------------------------------------------------------
-
+  // Prefer the exact order supplied by checkout.
+  // Fall back to localStorage for older callers.
   const order =
-    findStoredOrder(orderId);
+    suppliedOrder?.id === orderId
+      ? suppliedOrder
+      : findStoredOrder(orderId);
 
   if (!order) {
     return (
@@ -236,15 +231,7 @@ export function validateQueueOrderReference(
     );
   }
 
-  // ----------------------------------------------------------
-  // ORDER CANNOT HAVE ANOTHER QUEUE ENTRY
-  // ----------------------------------------------------------
-
-  const existingQueueEntry =
-    findQueueEntryByOrder(
-      queue,
-      orderId,
-    );
+  const existingQueueEntry = findQueueEntryByOrder(queue, orderId);
 
   if (existingQueueEntry) {
     return (
@@ -253,42 +240,17 @@ export function validateQueueOrderReference(
     );
   }
 
-  // ----------------------------------------------------------
-  // ORDER'S OWN queueEntryId MUST NOT POINT ELSEWHERE
-  // ----------------------------------------------------------
-  //
-  // If the Order already contains a queueEntryId, it means
-  // another queue relationship already exists.
-  //
-  // QueueContext cannot silently overwrite that relationship.
-  // ----------------------------------------------------------
+  if (order.queueEntryId) {
+    const linkedQueueEntry = queue.find(
+      (entry) => entry.id === order.queueEntryId,
+    );
 
-  if (
-    order.queueEntryId
-  ) {
-    const linkedQueueEntry =
-      queue.find(
-        (entry) =>
-          entry.id ===
-          order.queueEntryId,
-      );
-
-    if (
-      linkedQueueEntry
-    ) {
+    if (linkedQueueEntry) {
       return (
         `Order "${orderId}" is already linked to queue entry ` +
         `"${order.queueEntryId}".`
       );
     }
-
-    // --------------------------------------------------------
-    // The order references a queue entry that is not present
-    // in the current queue.
-    //
-    // We do not automatically overwrite it.
-    // This is safer until the recovery phase.
-    // --------------------------------------------------------
 
     return (
       `Order "${orderId}" already contains queue entry ID ` +

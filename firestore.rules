@@ -1,0 +1,170 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function hasUserRole(roleName) {
+      return signedIn()
+        && exists(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        )
+        && get(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        ).data.role == roleName;
+    }
+
+    function isAdmin() {
+      return hasUserRole("admin");
+    }
+
+    function isStaff() {
+      return hasUserRole("staff");
+    }
+
+    function isKitchen() {
+      return hasUserRole("kitchen");
+    }
+
+    function isStaffOrAdmin() {
+      return isStaff() || isAdmin();
+    }
+
+    function canReadOrder() {
+      return signedIn()
+        && (
+          resource.data.ownerUid == request.auth.uid
+          || isStaffOrAdmin()
+          || isKitchen()
+        );
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn()
+        && request.auth.uid == userId;
+
+      allow write: if false;
+    }
+
+    match /orders/{orderId} {
+
+      // Allows the transaction to check a new order ID.
+      allow get: if signedIn()
+        && (
+          !exists(
+            /databases/$(database)/documents/orders/$(orderId)
+          )
+          || canReadOrder()
+        );
+
+      // Customers can query their own orders only.
+      // Staff, Admin and Kitchen can query all orders.
+      allow list: if signedIn()
+        && (
+          isStaffOrAdmin()
+          || isKitchen()
+          || resource.data.ownerUid == request.auth.uid
+        );
+
+      // Customer order creation.
+      allow create: if signedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.id == orderId
+        && request.resource.data.paymentStatus == "pending"
+        && request.resource.data.paymentMethod in [
+          "upi",
+          "card",
+          "counter"
+        ]
+        && request.resource.data.status in [
+          "confirmed",
+          "payment-pending"
+        ]
+        && request.resource.data.type in [
+          "dine-in",
+          "waiting-lounge",
+          "takeaway"
+        ]
+        && request.resource.data.subtotal is number
+        && request.resource.data.taxAmount is number
+        && request.resource.data.totalAmount is number
+        && request.resource.data.subtotal >= 0
+        && request.resource.data.taxAmount >= 0
+        && request.resource.data.totalAmount >= 0
+        && request.resource.data.additionalItems.size() == 0
+        && request.resource.data.additionalBatches.size() == 0;
+
+      // Only Staff/Admin can update complete order records.
+      // Kitchen can change only the main status of paid orders.
+      // Customers cannot update existing orders.
+      allow update: if (
+        isStaffOrAdmin()
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.ownerUid == resource.data.ownerUid
+      ) || (
+        isKitchen()
+        && resource.data.paymentStatus == "paid"
+        && request.resource.data.paymentStatus
+          == resource.data.paymentStatus
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.diff(resource.data)
+          .affectedKeys()
+          .hasOnly(["status", "updatedAt"])
+        && (
+          (
+            resource.data.status == "confirmed"
+            && request.resource.data.status == "accepted"
+          )
+          || (
+            resource.data.status == "accepted"
+            && request.resource.data.status == "preparing"
+          )
+          || (
+            resource.data.status == "preparing"
+            && request.resource.data.status == "ready"
+          )
+          || (
+            resource.data.status == "ready"
+            && request.resource.data.status == "served"
+          )
+        )
+      );
+
+      allow delete: if false;
+    }
+
+    // =====================================================
+    // PUBLIC CAFE SETTINGS
+    // =====================================================
+
+    match /settings/{settingsId} {
+
+      // Signed-in customers, including anonymous customers,
+      // can read the public cafe settings.
+      allow get: if signedIn()
+        && settingsId == "public";
+
+      // No settings collection queries.
+      allow list: if false;
+
+      // Only a Firebase Admin can create or update settings.
+      allow create, update: if isAdmin()
+        && settingsId == "public"
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.settings is map;
+
+      // Settings cannot be deleted through the app.
+      allow delete: if false;
+    }
+
+    // Deny all other database access by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

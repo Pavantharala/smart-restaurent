@@ -1,4 +1,5 @@
-// SMART CAFE - FIREBASE STAFF / ADMIN LOGIN
+
+// SMART CAFE - FIREBASE STAFF / KITCHEN / ADMIN LOGIN
 // Production login uses Firebase Authentication.
 // Local development access is available only in DEV mode.
 
@@ -20,6 +21,16 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
+  function navigateByRole(role: "admin" | "staff" | "kitchen") {
+    if (role === "admin") {
+      navigate("/admin", { replace: true });
+    } else if (role === "staff") {
+      navigate("/staff", { replace: true });
+    } else {
+      navigate("/kitchen", { replace: true });
+    }
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -27,17 +38,14 @@ export default function LoginPage() {
     setSubmitting(true);
 
     try {
-      const role = await loginWithEmailPassword(
-        email,
-        password,
-      );
+      const role = await loginWithEmailPassword(email, password);
 
-      if (role === "admin") {
-        navigate("/admin", { replace: true });
-      } else if (role === "staff") {
-        navigate("/staff", { replace: true });
+      if (role) {
+        navigateByRole(role);
       } else {
-        setError("This account does not have staff or admin access.");
+        setError(
+          "This account does not have an authorized Admin, Staff or Kitchen role.",
+        );
       }
     } catch (err: unknown) {
       const errorCode =
@@ -66,14 +74,11 @@ export default function LoginPage() {
     }
   }
 
-  function handleLocalLogin(role: "admin" | "staff") {
+  function handleLocalLogin(role: "admin" | "staff" | "kitchen") {
     if (!import.meta.env.DEV) return;
 
     loginLocal(role);
-
-    navigate(role === "admin" ? "/admin" : "/staff", {
-      replace: true,
-    });
+    navigateByRole(role);
   }
 
   if (loading && !submitting) {
@@ -91,7 +96,7 @@ export default function LoginPage() {
     <main className="login-page">
       <section className="login-card">
         <h1>Smart Cafe</h1>
-        <h2>Staff & Admin Login</h2>
+        <h2>Staff, Kitchen & Admin Login</h2>
 
         <p>
           Sign in using your authorized Smart Cafe account.
@@ -152,6 +157,13 @@ export default function LoginPage() {
               onClick={() => handleLocalLogin("staff")}
             >
               Continue as Staff (Local)
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleLocalLogin("kitchen")}
+            >
+              Continue as Kitchen (Local)
             </button>
           </div>
         )}

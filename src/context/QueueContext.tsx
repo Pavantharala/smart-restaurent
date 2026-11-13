@@ -13,6 +13,7 @@ import type { QueueEntry, QueueStatus } from "../types/Queue";
 import { useTable } from "./TableContext";
 import { useReservation } from "./ReservationContext";
 import { useSettings } from "./SettingsContext";
+import type { Order } from "../types/Order";
 
 import {
   validateQueueEntryId,
@@ -52,6 +53,7 @@ interface QueueContextType {
   addToQueue: (input: {
     customerId: string;
     orderId?: string;
+    order?: Order;
     reservationId?: string;
     partySize: number;
     notifyWhenReady?: boolean;
@@ -700,6 +702,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   const addToQueue = (input: {
     customerId: string;
     orderId?: string;
+    order?: Order;
     reservationId?: string;
     partySize: number;
     notifyWhenReady?: boolean;
@@ -779,6 +782,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     const orderError = validateQueueOrderReference(
       queue,
       input.orderId,
+      input.order,
     );
 
     if (orderError) {

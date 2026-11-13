@@ -12,7 +12,11 @@ import {
 } from "firebase/firestore";
 
 import { db } from "../firebase";
-import type { Order, OrderItem } from "../types/Order";
+import type {
+  Order,
+  OrderItem,
+  OrderStatus,
+} from "../types/Order";
 
 const ORDERS_COLLECTION = "orders";
 
@@ -122,6 +126,31 @@ export async function updateFirestoreOrder(
   }
 
   await updateDoc(orderRef, orderFields);
+}
+
+// Kitchen can update only the main order status and timestamp.
+// Payment, customer, item and pricing fields are never written here.
+export async function updateFirestoreOrderStatus(
+  orderId: string,
+  ownerUid: string,
+  status: OrderStatus,
+  updatedAt: string,
+): Promise<void> {
+  const orderRef = doc(db, ORDERS_COLLECTION, orderId);
+  const existingOrder = await getDoc(orderRef);
+
+  if (!existingOrder.exists()) {
+    throw new Error("The order does not exist in Firestore.");
+  }
+
+  if (existingOrder.data().ownerUid !== ownerUid) {
+    throw new Error("The order owner does not match.");
+  }
+
+  await updateDoc(orderRef, {
+    status,
+    updatedAt,
+  });
 }
 
 // Customers can subscribe only to orders matching their Firebase UID.

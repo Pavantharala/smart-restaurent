@@ -55,7 +55,9 @@ const MultiplayerGamePage = lazy(() => import("./pages/customer/MultiplayerGameP
 const TableReservationPage = lazy(() => import("./pages/customer/TableReservationPage"));
 const ReservationSuccessPage = lazy(() => import("./pages/customer/ReservationSuccessPage"));
 const MyReservationsPage = lazy(() => import("./pages/customer/MyReservationsPage"));
-
+const KitchenLayout = lazy(
+  () => import("./layouts/KitchenLayout"),
+);
 // =========================================================
 // STAFF PAGES
 // =========================================================
@@ -264,6 +266,7 @@ function App() {
             />
           </Route>
 
+
           {/* STAFF ROUTES - STAFF OR ADMIN */}
 
           <Route
@@ -275,7 +278,6 @@ function App() {
             }
           >
             <Route index element={<StaffDashboardPage />} />
-            <Route path="kitchen" element={<KitchenPage />} />
             <Route path="tables" element={<TablesPage />} />
             <Route path="queue" element={<QueueManagementPage />} />
             <Route
@@ -284,6 +286,20 @@ function App() {
             />
             <Route path="history" element={<StaffHistoryPage />} />
           </Route>
+
+          {/* KITCHEN ROUTES - KITCHEN ONLY */}
+
+          <Route
+            path="/kitchen"
+            element={
+              <ProtectedRoute allowedRoles={["kitchen"]}>
+                <KitchenLayout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<KitchenPage />} />
+          </Route>
+
 
           {/* ADMIN ROUTES - ADMIN ONLY */}
 
@@ -295,6 +311,7 @@ function App() {
               </ProtectedRoute>
             }
           >
+
             <Route index element={<AdminDashboardPage />} />
 
             <Route path="menu" element={<AdminMenuPage />} />

@@ -430,11 +430,11 @@ export default function AdminSettingsPage() {
     return "";
   }
 
+
   // ============================================================
   // SAVE SETTINGS
   // ============================================================
-
-  function handleSave() {
+  async function handleSave() {
     const cleanedSettings: CafeSettings = {
       ...draftSettings,
     };
@@ -491,11 +491,16 @@ export default function AdminSettingsPage() {
       return;
     }
 
-    const savedSuccessfully = updateSettings(cleanedSettings);
+    setValidationError("");
+    setSaved(false);
+
+    const savedSuccessfully = await updateSettings(
+      cleanedSettings,
+    );
 
     if (!savedSuccessfully) {
       setValidationError(
-        "Settings could not be saved. Check browser storage and try again.",
+        "Settings could not be saved. Check your Firebase Admin access or browser storage, then try again.",
       );
 
       setSaved(false);
@@ -509,11 +514,12 @@ export default function AdminSettingsPage() {
     setSaved(true);
   }
 
+
+
   // ============================================================
   // RESET SETTINGS
   // ============================================================
-
-  function handleReset() {
+  async function handleReset() {
     if (
       !window.confirm(
         "Reset all Smart Cafe settings to their default values?",
@@ -522,11 +528,14 @@ export default function AdminSettingsPage() {
       return;
     }
 
-    const resetSuccessfully = resetSettings();
+    setValidationError("");
+    setSaved(false);
+
+    const resetSuccessfully = await resetSettings();
 
     if (!resetSuccessfully) {
       setValidationError(
-        "Settings could not be reset. Check browser storage and try again.",
+        "Settings could not be reset. Check your Firebase Admin access or browser storage, then try again.",
       );
 
       setSaved(false);
@@ -535,6 +544,7 @@ export default function AdminSettingsPage() {
 
     window.location.reload();
   }
+
 
   // ============================================================
   // NUMERIC FIELD
@@ -731,7 +741,7 @@ export default function AdminSettingsPage() {
               className="admin-settings-success"
               role="status"
             >
-              ✓ Settings saved
+              âœ“ Settings saved
             </span>
           )}
 
@@ -1056,7 +1066,7 @@ export default function AdminSettingsPage() {
             "Time Between Slots (minutes)",
             5,
             120,
-            "Choose 5–120 minutes. Example: 12:00, 12:30, 1:00.",
+            "Choose 5â€“120 minutes. Example: 12:00, 12:30, 1:00.",
           )}
         </div>
       </section>
@@ -1195,13 +1205,13 @@ export default function AdminSettingsPage() {
 
           {numberField(
             "reservationAmount",
-            "Reservation Amount (₹)",
+            "Reservation Amount (â‚¹)",
             0,
           )}
 
           {numberField(
             "reservationPartialPaymentAmount",
-            "Partial Payment Amount (₹)",
+            "Partial Payment Amount (â‚¹)",
             0,
           )}
         </div>
@@ -1260,7 +1270,7 @@ export default function AdminSettingsPage() {
             "Expiry Grace Period (minutes)",
             1,
             120,
-            "Default: 5 minutes. Range: 1–120 minutes after the reservation end time.",
+            "Default: 5 minutes. Range: 1â€“120 minutes after the reservation end time.",
           )}
         </div>
 

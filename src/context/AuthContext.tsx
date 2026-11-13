@@ -26,7 +26,7 @@ import { auth, db } from "../firebase";
 // SMART CAFE - FIREBASE AUTHENTICATION
 // =========================================================
 
-export type UserRole = "admin" | "staff" | null;
+export type UserRole = "admin" | "staff" | "kitchen" | null;
 
 interface AuthUser {
   uid: string;
@@ -34,7 +34,7 @@ interface AuthUser {
 }
 
 interface LocalUser extends AuthUser {
-  role: "admin" | "staff";
+  role: "admin" | "staff" | "kitchen";
 }
 
 interface AuthContextType {
@@ -43,7 +43,7 @@ interface AuthContextType {
   active: boolean;
   loading: boolean;
 
-  loginLocal: (role: "admin" | "staff") => void;
+  loginLocal: (role: "admin" | "staff" | "kitchen") => void;
 
   loginWithEmailPassword: (
     email: string,
@@ -80,7 +80,11 @@ function readLocalUser(): LocalUser | null {
       "email" in parsed &&
       "role" in parsed &&
       typeof parsed.email === "string" &&
-      (parsed.role === "admin" || parsed.role === "staff")
+      (
+        parsed.role === "admin" ||
+        parsed.role === "staff" ||
+        parsed.role === "kitchen"
+      )
     ) {
       return {
         uid: `local-${parsed.role}`,
@@ -115,9 +119,13 @@ async function getUserRole(
 
   const data = userDocument.data();
 
-  if (data.role === "admin" || data.role === "staff") {
-    return data.role;
-  }
+  if (
+  data.role === "admin" ||
+  data.role === "staff" ||
+  data.role === "kitchen"
+  ) {
+  return data.role;
+}
 
   return null;
 }
@@ -246,7 +254,9 @@ export function AuthProvider({
   // LOCAL DEVELOPMENT LOGIN
   // =======================================================
 
-  function loginLocal(nextRole: "admin" | "staff"): void {
+  function loginLocal(
+  nextRole: "admin" | "staff" | "kitchen",
+  ): void {
     if (!import.meta.env.DEV) return;
 
     authRequestRef.current += 1;
@@ -254,9 +264,11 @@ export function AuthProvider({
     const localUser: LocalUser = {
       uid: `local-${nextRole}`,
       email:
-        nextRole === "admin"
-          ? "local-admin@smartcafe.test"
-          : "local-staff@smartcafe.test",
+  nextRole === "admin"
+    ? "local-admin@smartcafe.test"
+    : nextRole === "staff"
+      ? "local-staff@smartcafe.test"
+      : "local-kitchen@smartcafe.test",
       role: nextRole,
     };
 

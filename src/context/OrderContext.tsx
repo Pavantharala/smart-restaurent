@@ -10,6 +10,7 @@ import {
 import {
   createFirestoreOrder,
   updateFirestoreOrder,
+  updateFirestoreOrderStatus,
   subscribeToCustomerOrders,
   subscribeToStaffOrders,
   type FirestoreOrder,
@@ -493,60 +494,97 @@ export function OrderProvider({
   // PERSIST FIRESTORE ORDER
   // ==========================================================
 
-  async function persistFirestoreOrder(
-    order: Order,
-  ): Promise<void> {
-    const ownerUid = (
-      order as Order & { ownerUid?: string }
-    ).ownerUid;
 
-    if (!ownerUid) {
+async function persistFirestoreOrder(
+  order: Order,
+  allowKitchenStatusUpdate = false,
+): Promise<void> {
+  const ownerUid = (
+    order as Order & { ownerUid?: string }
+  ).ownerUid;
+
+  if (!ownerUid) {
+    throw new Error(
+      "Historical orders are read-only and cannot be modified.",
+    );
+  }
+
+  const isStaffOrAdmin =
+    role === "staff" || role === "admin";
+
+  const isKitchenStatusUpdate =
+    role === "kitchen" && allowKitchenStatusUpdate;
+
+  if (
+    !user?.uid ||
+    (!isStaffOrAdmin && !isKitchenStatusUpdate)
+  ) {
+    throw new Error(
+      "You are not authorized to modify this order.",
+    );
+  }
+
+  if (isKitchenStatusUpdate) {
+    const allowedKitchenStatuses: OrderStatus[] = [
+      "accepted",
+      "preparing",
+      "ready",
+      "served",
+    ];
+
+    if (
+      !allowedKitchenStatuses.includes(order.status) ||
+      order.paymentStatus !== "paid"
+    ) {
       throw new Error(
-        "Historical orders are read-only and cannot be modified.",
+        "Kitchen can only update the status of paid orders.",
       );
     }
 
-    const isOwner = user?.uid === ownerUid;
-    const isStaffOrAdmin =
-      role === "staff" || role === "admin";
-
-    if (!user?.uid || (!isOwner && !isStaffOrAdmin)) {
-      throw new Error(
-        "You are not authorized to modify this order.",
-      );
-    }
-
+    await updateFirestoreOrderStatus(
+      order.id,
+      ownerUid,
+      order.status,
+      order.updatedAt,
+    );
+  } else {
     await updateFirestoreOrder({
       ...order,
       ownerUid,
     });
-
-    setFirestoreOrders((previousOrders) =>
-      previousOrders.map((existingOrder) =>
-        existingOrder.id === order.id
-          ? { ...order, ownerUid }
-          : existingOrder,
-      ),
-    );
   }
+
+  setFirestoreOrders((previousOrders) =>
+    previousOrders.map((existingOrder) =>
+      existingOrder.id === order.id
+        ? { ...order, ownerUid }
+        : existingOrder,
+    ),
+  );
+}
+
 
   // ==========================================================
   // VISIBLE ORDERS
   // ==========================================================
 
   const orders = useMemo(() => {
-    if (role === "admin" || role === "staff") {
-      return [...legacyOrders, ...firestoreOrders];
-    }
+  if (role === "admin" || role === "staff") {
+    return [...legacyOrders, ...firestoreOrders];
+  }
 
-    if (!firebaseUid) {
-      return [];
-    }
+  if (role === "kitchen") {
+    return firestoreOrders;
+  }
 
-    return firestoreOrders.filter(
-      (order) => order.ownerUid === firebaseUid,
-    );
-  }, [legacyOrders, firestoreOrders, role, firebaseUid]);
+  if (!firebaseUid) {
+    return [];
+  }
+
+  return firestoreOrders.filter(
+    (order) => order.ownerUid === firebaseUid,
+  );
+}, [legacyOrders, firestoreOrders, role, firebaseUid]);
 
   // ==========================================================
   // FIRESTORE SUBSCRIPTION
@@ -571,7 +609,11 @@ export function OrderProvider({
       );
     };
 
-    if (role === "admin" || role === "staff") {
+    if (
+    role === "admin" ||
+    role === "staff" ||
+    role === "kitchen"
+  ) {
       return subscribeToStaffOrders(
         handleOrders,
         handleError,
@@ -1056,6 +1098,11 @@ export function OrderProvider({
     orderId: string,
     input: AddOrderItemsInput,
   ): Promise<OrderAdditionBatch | null> {
+    if (role !== "staff" && role !== "admin") {
+      throw new Error(
+        "Customer additional-item ordering is temporarily unavailable while secure price validation is being implemented.",
+      );
+    }
     if (!settings.restaurantOpen) {
       throw new Error(
         "Smart Cafe is currently closed and cannot accept additional items.",
@@ -1318,7 +1365,19 @@ export function OrderProvider({
       )
     ) {
       console.error(
-        `Smart Cafe: Invalid order status transition: ${currentOrder.status} → ${nextStatus}`,
+        `Smart Cafe: Invalid order status transition: ${currentOrder.status} â†’ ${nextStatus}`,
+      );
+      return false;
+    }
+    // Kitchen can only perform its own paid-order workflow.
+    if (
+      role === "kitchen" &&
+      !["accepted", "preparing", "ready", "served"].includes(
+        nextStatus,
+      )
+    ) {
+      console.warn(
+        "Kitchen is not authorized to perform this status change.",
       );
       return false;
     }
@@ -1396,7 +1455,10 @@ export function OrderProvider({
 
     // Save first. Do not run lifecycle side effects if Firestore
     // rejects the update.
-    await persistFirestoreOrder(updatedOrder);
+    await persistFirestoreOrder(
+    updatedOrder,
+    role === "kitchen",
+  );
 
     recordStaffHistoryEvent({
       dedupeKey:
