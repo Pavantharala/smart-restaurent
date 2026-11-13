@@ -1,32 +1,56 @@
 
 import { Link, useNavigate, useParams } from "react-router-dom";
+
 import { useReservation } from "../../context/ReservationContext";
 import { useTable } from "../../context/TableContext";
+import { useSettings } from "../../context/SettingsContext";
+
 import "./ReservationSuccessPage.css";
 
 export default function ReservationSuccessPage() {
-  const { reservationId } = useParams<{ reservationId: string }>();
+  // Read the restaurant name configured by admin.
+  const { settings } = useSettings();
+
+  const { reservationId } = useParams<{
+    reservationId: string;
+  }>();
+
   const navigate = useNavigate();
 
-  const { getReservationById, cancelReservation } = useReservation();
+  const { getReservationById, cancelReservation } =
+    useReservation();
+
   const { getTableById } = useTable();
 
   const reservation = reservationId
     ? getReservationById(reservationId)
     : undefined;
 
+  // -------------------------------------------------------
+  // RESERVATION NOT FOUND
+  // -------------------------------------------------------
+
   if (!reservation) {
     return (
       <main className="reservation-success-page">
         <section className="reservation-not-found">
           <div className="reservation-not-found-icon">?</div>
-          <span className="reservation-eyebrow">SMART CAFE</span>
+
+          <span className="reservation-eyebrow">
+            {settings.restaurantName.toUpperCase()}
+          </span>
+
           <h1>Reservation Not Found</h1>
+
           <p>
             We couldn't find this reservation. It may have been removed
             or the reservation link may be incorrect.
           </p>
-          <Link to="/reserve-table" className="reservation-primary-button">
+
+          <Link
+            to="/reserve-table"
+            className="reservation-primary-button"
+          >
             Make a New Reservation
           </Link>
         </section>
@@ -34,15 +58,27 @@ export default function ReservationSuccessPage() {
     );
   }
 
+  // -------------------------------------------------------
+  // RESERVATION DATA
+  // -------------------------------------------------------
+
   const table = getTableById(reservation.tableId);
 
   const amountDue = reservation.payment?.amountDue ?? 0;
   const amountPaid = reservation.payment?.amountPaid ?? 0;
-  const remainingAmount = Math.max(0, amountDue - amountPaid);
+
+  const remainingAmount = Math.max(
+    0,
+    amountDue - amountPaid,
+  );
 
   const isPending = reservation.status === "pending";
   const isConfirmed = reservation.status === "confirmed";
   const isCancelled = reservation.status === "cancelled";
+
+  // -------------------------------------------------------
+  // CANCEL RESERVATION
+  // -------------------------------------------------------
 
   const handleCancel = () => {
     const confirmed = window.confirm(
@@ -52,9 +88,15 @@ export default function ReservationSuccessPage() {
     if (!confirmed) return;
 
     cancelReservation(reservation.id);
+
     alert("Reservation cancelled successfully.");
+
     navigate("/reservations");
   };
+
+  // -------------------------------------------------------
+  // STATUS LABEL
+  // -------------------------------------------------------
 
   const getStatusLabel = () => {
     switch (reservation.status) {
@@ -76,6 +118,10 @@ export default function ReservationSuccessPage() {
         return reservation.status;
     }
   };
+
+  // -------------------------------------------------------
+  // PAYMENT LABELS
+  // -------------------------------------------------------
 
   const getPaymentStatusLabel = () => {
     switch (reservation.payment?.status) {
@@ -107,10 +153,16 @@ export default function ReservationSuccessPage() {
     }
   };
 
+  // -------------------------------------------------------
+  // FORMATTING
+  // -------------------------------------------------------
+
   const formatDate = (date: string) => {
     const parsedDate = new Date(`${date}T00:00:00`);
 
-    if (Number.isNaN(parsedDate.getTime())) return date;
+    if (Number.isNaN(parsedDate.getTime())) {
+      return date;
+    }
 
     return parsedDate.toLocaleDateString("en-IN", {
       day: "numeric",
@@ -122,17 +174,28 @@ export default function ReservationSuccessPage() {
   const formatAmount = (amount: number) =>
     `₹${amount.toFixed(2)}`;
 
+  // -------------------------------------------------------
+  // PAGE
+  // -------------------------------------------------------
+
   return (
     <main className="reservation-success-page">
       <div className="reservation-success-container">
 
         {/* RESERVATION STATUS HEADER */}
-        <section className={`reservation-hero ${isPending ? "is-pending" : ""} ${isCancelled ? "is-cancelled" : ""}`}>
+
+        <section
+          className={`reservation-hero ${
+            isPending ? "is-pending" : ""
+          } ${isCancelled ? "is-cancelled" : ""}`}
+        >
           <div className="reservation-hero-icon">
             {isCancelled ? "×" : isPending ? "…" : "✓"}
           </div>
 
-          <span className="reservation-eyebrow">SMART CAFE</span>
+          <span className="reservation-eyebrow">
+            {settings.restaurantName.toUpperCase()}
+          </span>
 
           <h1>
             {isCancelled
@@ -159,19 +222,26 @@ export default function ReservationSuccessPage() {
             <strong>{reservation.id}</strong>
           </div>
 
-          <div className={`reservation-status-pill status-${reservation.status}`}>
+          <div
+            className={`reservation-status-pill status-${reservation.status}`}
+          >
             <span className="reservation-status-dot" />
             {getStatusLabel()}
           </div>
         </section>
 
         {/* BOOKING DETAILS */}
+
         <section className="reservation-info-card">
           <div className="reservation-section-heading">
             <div>
-              <span className="reservation-eyebrow">YOUR BOOKING</span>
+              <span className="reservation-eyebrow">
+                YOUR BOOKING
+              </span>
+
               <h2>Reservation Details</h2>
             </div>
+
             <span className="reservation-section-icon">▦</span>
           </div>
 
@@ -184,7 +254,9 @@ export default function ReservationSuccessPage() {
             <div className="reservation-detail-item">
               <span>Table Number</span>
               <strong>
-                {table ? `Table ${table.number}` : "Table unavailable"}
+                {table
+                  ? `Table ${table.number}`
+                  : "Table unavailable"}
               </strong>
             </div>
 
@@ -196,7 +268,8 @@ export default function ReservationSuccessPage() {
             <div className="reservation-detail-item">
               <span>Time Slot</span>
               <strong>
-                {reservation.slot.startTime} – {reservation.slot.endTime}
+                {reservation.slot.startTime} –{" "}
+                {reservation.slot.endTime}
               </strong>
             </div>
 
@@ -204,7 +277,9 @@ export default function ReservationSuccessPage() {
               <span>Number of Guests</span>
               <strong>
                 {reservation.partySize}{" "}
-                {reservation.partySize === 1 ? "Person" : "People"}
+                {reservation.partySize === 1
+                  ? "Person"
+                  : "People"}
               </strong>
             </div>
 
@@ -216,12 +291,17 @@ export default function ReservationSuccessPage() {
         </section>
 
         {/* PAYMENT DETAILS */}
+
         <section className="reservation-info-card">
           <div className="reservation-section-heading">
             <div>
-              <span className="reservation-eyebrow">PAYMENT SUMMARY</span>
+              <span className="reservation-eyebrow">
+                PAYMENT SUMMARY
+              </span>
+
               <h2>Payment Details</h2>
             </div>
+
             <span className="reservation-section-icon">₹</span>
           </div>
 
@@ -254,6 +334,7 @@ export default function ReservationSuccessPage() {
             {reservation.payment?.transactionId && (
               <div className="reservation-detail-item">
                 <span>Transaction Reference</span>
+
                 <strong className="reservation-transaction-id">
                   {reservation.payment.transactionId}
                 </strong>
@@ -263,29 +344,48 @@ export default function ReservationSuccessPage() {
         </section>
 
         {/* VISIT INFORMATION */}
+
         <section className="reservation-visit-card">
           <div className="reservation-visit-icon">i</div>
+
           <div>
             <h2>Before You Visit</h2>
+
             <ul>
-              <li>Please arrive around your reservation start time.</li>
-              <li>Keep your reservation ID available when you arrive.</li>
-              <li>Restaurant staff manage the physical table status.</li>
               <li>
-                If your table is not ready, staff may assist you through
-                the Waiting Lounge.
+                Please arrive around your reservation start time.
+              </li>
+
+              <li>
+                Keep your reservation ID available when you arrive.
+              </li>
+
+              <li>
+                Restaurant staff manage the physical table status.
+              </li>
+
+              <li>
+                If your table is not ready, staff may assist you
+                through the Waiting Lounge.
               </li>
             </ul>
           </div>
         </section>
 
         {/* ACTION BUTTONS */}
+
         <div className="reservation-success-actions">
-          <Link to="/reservations" className="reservation-primary-button">
+          <Link
+            to="/reservations"
+            className="reservation-primary-button"
+          >
             My Reservations
           </Link>
 
-          <Link to="/menu" className="reservation-secondary-button">
+          <Link
+            to="/menu"
+            className="reservation-secondary-button"
+          >
             Browse Menu
           </Link>
 
@@ -302,7 +402,7 @@ export default function ReservationSuccessPage() {
         </div>
 
         <p className="reservation-footer-note">
-          Thank you for choosing Smart Cafe.
+          Thank you for choosing {settings.restaurantName}.
         </p>
       </div>
     </main>

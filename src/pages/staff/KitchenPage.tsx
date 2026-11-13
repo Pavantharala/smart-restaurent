@@ -139,27 +139,32 @@ export default function KitchenPage() {
   };
 
   // =======================================================
-  // ACCEPT ORDER
+  // HANDLE KITCHEN ORDER STATUS CHANGES
   // =======================================================
 
-  function handleAcceptOrder(orderId: string) {
-    const success = updateOrderStatus(
-      orderId,
-      "accepted",
-    );
+  async function handleAcceptOrder(orderId: string) {
+    try {
+      const success = await updateOrderStatus(
+        orderId,
+        "accepted",
+      );
 
-    if (!success) {
+      if (!success) {
+        window.alert(
+          "This order cannot be accepted in its current status.",
+        );
+      }
+    } catch (error) {
+      console.error("Unable to accept order:", error);
       window.alert(
-        "This order cannot be accepted in its current status.",
+        error instanceof Error
+          ? error.message
+          : "Unable to accept this order.",
       );
     }
   }
 
-  // =======================================================
-  // CANCEL ORDER
-  // =======================================================
-
-  function handleCancelOrder(orderId: string) {
+  async function handleCancelOrder(orderId: string) {
     const shouldCancel = window.confirm(
       "Are you sure this order should be cancelled?",
     );
@@ -168,73 +173,95 @@ export default function KitchenPage() {
       return;
     }
 
-    const success = updateOrderStatus(
-      orderId,
-      "cancelled",
-    );
+    try {
+      const success = await updateOrderStatus(
+        orderId,
+        "cancelled",
+      );
 
-    if (!success) {
+      if (!success) {
+        window.alert(
+          "This order cannot be cancelled in its current status.",
+        );
+      }
+    } catch (error) {
+      console.error("Unable to cancel order:", error);
       window.alert(
-        "This order cannot be cancelled in its current status.",
+        error instanceof Error
+          ? error.message
+          : "Unable to cancel this order.",
       );
     }
   }
 
-  // =======================================================
-  // START PREPARING
-  // =======================================================
+  async function handleStartPreparing(orderId: string) {
+    try {
+      const success = await updateOrderStatus(
+        orderId,
+        "preparing",
+      );
 
-  function handleStartPreparing(orderId: string) {
-    const success = updateOrderStatus(
-      orderId,
-      "preparing",
-    );
-
-    if (!success) {
+      if (!success) {
+        window.alert(
+          "This order cannot start preparation yet.",
+        );
+      }
+    } catch (error) {
+      console.error("Unable to start preparation:", error);
       window.alert(
-        "This order cannot start preparation yet.",
+        error instanceof Error
+          ? error.message
+          : "Unable to start preparation.",
       );
     }
   }
 
-  // =======================================================
-  // MARK READY
-  // =======================================================
+  async function handleMarkReady(orderId: string) {
+    try {
+      const success = await updateOrderStatus(
+        orderId,
+        "ready",
+      );
 
-  function handleMarkReady(orderId: string) {
-    const success = updateOrderStatus(
-      orderId,
-      "ready",
-    );
-
-    if (!success) {
+      if (!success) {
+        window.alert(
+          "This order cannot be marked ready yet.",
+        );
+      }
+    } catch (error) {
+      console.error("Unable to mark order ready:", error);
       window.alert(
-        "This order cannot be marked ready yet.",
+        error instanceof Error
+          ? error.message
+          : "Unable to mark this order ready.",
       );
     }
   }
 
-  // =======================================================
-  // MARK SERVED
-  // =======================================================
+  async function handleMarkServed(orderId: string) {
+    try {
+      const success = await updateOrderStatus(
+        orderId,
+        "served",
+      );
 
-  function handleMarkServed(orderId: string) {
-    const success = updateOrderStatus(
-      orderId,
-      "served",
-    );
-
-    if (!success) {
+      if (!success) {
+        window.alert(
+          "This order cannot be marked served yet.",
+        );
+      }
+    } catch (error) {
+      console.error("Unable to mark order served:", error);
       window.alert(
-        "This order cannot be marked served yet.",
+        error instanceof Error
+          ? error.message
+          : "Unable to mark this order served.",
       );
     }
   }
-
   // =======================================================
   // RENDER
   // =======================================================
-
   return (
     <section className="page-placeholder">
       {/* HEADER */}

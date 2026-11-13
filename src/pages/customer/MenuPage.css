@@ -613,3 +613,141 @@
     transform: translateY(0);
   }
 }
+
+
+/* ============================================================
+   MENU QUANTITY CONTROLS
+   ============================================================ */
+
+.menu-v2 .menu-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 9px;
+  min-width: 0;
+}
+
+.menu-v2 .menu-quantity-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+  min-height: 40px;
+  padding: 3px 7px;
+  border: 1px solid #dfd4c8;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.menu-v2 .menu-quantity-control button {
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: #f5eee6;
+  color: var(--menu-primary);
+  cursor: pointer;
+}
+
+.menu-v2 .menu-quantity-control button:hover:not(:disabled) {
+  background: #e9ddcf;
+}
+
+.menu-v2 .menu-quantity-control button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.menu-v2 .menu-quantity-control span {
+  min-width: 18px;
+  color: var(--menu-primary);
+  font-size: 14px;
+  font-weight: 800;
+  text-align: center;
+}
+
+@media (max-width: 650px) {
+  .menu-v2 .menu-card-actions {
+    gap: 7px;
+  }
+
+  .menu-v2 .menu-quantity-control {
+    gap: 5px;
+  }
+
+  .menu-v2 .menu-card-bottom {
+    align-items: center;
+    flex-wrap: wrap;
+  }
+}
+
+/* =========================================================
+   PHASE 34.4 - STICKY CART BAR
+========================================================= */
+
+.menu-v2 .menu-sticky-cart {
+  position: fixed;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  width: min(520px, calc(100% - 32px));
+  padding: 15px 19px;
+  border: 1px solid #765234;
+  border-radius: 15px;
+  background: #30251e;
+  color: #fff;
+  box-shadow: 0 8px 28px rgba(25, 18, 12, 0.24);
+  text-decoration: none;
+  transform: translateX(-50%);
+  transition: background 0.2s ease, box-shadow 0.2s ease;
+}
+
+.menu-v2 .menu-sticky-cart:hover {
+  background: #493322;
+  box-shadow: 0 11px 32px rgba(25, 18, 12, 0.3);
+}
+
+.menu-v2 .menu-sticky-cart-info,
+.menu-v2 .menu-sticky-cart-total {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.menu-v2 .menu-sticky-cart-info strong,
+.menu-v2 .menu-sticky-cart-total strong {
+  color: #fff;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.menu-v2 .menu-sticky-cart-info span {
+  color: #e2d2c0;
+  font-size: 11px;
+}
+
+.menu-v2 .menu-sticky-cart-total {
+  align-items: flex-end;
+  flex-shrink: 0;
+}
+
+.menu-v2 .menu-sticky-cart-total span {
+  color: #e4bd78;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+@media (max-width: 480px) {
+  .menu-v2 .menu-sticky-cart {
+    bottom: max(12px, env(safe-area-inset-bottom));
+    padding: 13px 15px;
+  }
+}

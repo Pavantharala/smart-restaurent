@@ -1,15 +1,22 @@
 
+import { useEffect, useState } from "react";
+
 import {
   CheckCircle,
   Clock,
   Coffee,
   Wrench,
   Power,
+  Printer,
 } from "lucide-react";
+
+import { QRCodeSVG } from "qrcode.react";
 
 import { useTable } from "../../context/TableContext";
 import type { TableStatus } from "../../types/Table";
 import AddTableForm from "../../components/admin/AddTableForm";
+
+import "./AdminTablesPage.css";
 
 export default function AdminTablesPage() {
   const {
@@ -18,6 +25,35 @@ export default function AdminTablesPage() {
     setTableEnabled,
     releaseTable,
   } = useTable();
+
+  // Tracks whether one table or all table QR codes should print.
+  const [printTarget, setPrintTarget] = useState<
+    string | "all" | null
+  >(null);
+
+  // Create the customer URL associated with a table QR token.
+  const getTableQrUrl = (qrToken: string) =>
+    `${window.location.origin}/?table=${encodeURIComponent(qrToken)}`;
+
+  // Start printing after React applies the selected print layout.
+  useEffect(() => {
+    if (!printTarget) return;
+
+    const handleAfterPrint = () => {
+      setPrintTarget(null);
+    };
+
+    window.addEventListener("afterprint", handleAfterPrint);
+
+    const printTimer = window.setTimeout(() => {
+      window.print();
+    }, 150);
+
+    return () => {
+      window.clearTimeout(printTimer);
+      window.removeEventListener("afterprint", handleAfterPrint);
+    };
+  }, [printTarget]);
 
   const availableCount = tables.filter(
     (table) => table.status === "available",
@@ -52,12 +88,16 @@ export default function AdminTablesPage() {
     switch (status) {
       case "available":
         return <CheckCircle size={20} />;
+
       case "occupied":
         return <Coffee size={20} />;
+
       case "reserved":
         return <Clock size={20} />;
+
       case "cleaning":
         return <Wrench size={20} />;
+
       default:
         return null;
     }
@@ -153,7 +193,11 @@ export default function AdminTablesPage() {
   };
 
   return (
-    <div className="admin-page">
+    <div
+      className={`admin-page ${
+        printTarget ? "admin-page-print-mode" : ""
+      }`}
+    >
       <div className="admin-page-header">
         <div>
           <h1>Table Management</h1>
@@ -203,6 +247,7 @@ export default function AdminTablesPage() {
         </div>
       </div>
 
+      {/* Table management and QR codes */}
       <section className="admin-table-section">
         <div className="admin-section-header">
           <div>
@@ -212,6 +257,16 @@ export default function AdminTablesPage() {
               Disabling a table does not change its physical status.
             </p>
           </div>
+
+          <button
+            type="button"
+            className="admin-table-print-all"
+            onClick={() => setPrintTarget("all")}
+            disabled={tables.length === 0}
+          >
+            <Printer size={17} />
+            Print All QR Codes
+          </button>
         </div>
 
         <div className="admin-table-grid">
@@ -221,8 +276,15 @@ export default function AdminTablesPage() {
             return (
               <article
                 key={table.id}
-                className={`admin-table-card status-${table.status}`}
+                className={`admin-table-card status-${table.status} ${
+                  printTarget &&
+                  printTarget !== "all" &&
+                  printTarget !== table.id
+                    ? "print-hidden"
+                    : ""
+                }`}
               >
+                {/* Table heading */}
                 <div className="admin-table-card-header">
                   <div>
                     <span className="admin-table-number">
@@ -239,6 +301,7 @@ export default function AdminTablesPage() {
                   </div>
                 </div>
 
+                {/* Table information */}
                 <div className="admin-table-info">
                   <div>
                     <span>Capacity</span>
@@ -270,6 +333,41 @@ export default function AdminTablesPage() {
                   </div>
                 </div>
 
+                {/* Automatically generated table QR code */}
+                <div className="admin-table-qr">
+                  <div className="admin-table-qr-image">
+                    <QRCodeSVG
+                      value={getTableQrUrl(table.qrToken)}
+                      size={160}
+                      level="H"
+                      includeMargin
+                      title={`QR code for Table ${table.number}`}
+                    />
+                  </div>
+
+                  <div className="admin-table-qr-details">
+                    <strong>
+                      Table {table.number} QR Code
+                    </strong>
+
+                    <span>
+                      Scan to open this table's customer menu.
+                    </span>
+
+                    <small>Token: {table.qrToken}</small>
+
+                    <button
+                      type="button"
+                      className="admin-table-print-button"
+                      onClick={() => setPrintTarget(table.id)}
+                    >
+                      <Printer size={16} />
+                      Print QR
+                    </button>
+                  </div>
+                </div>
+
+                {/* Enable or disable table */}
                 <div className="admin-table-actions">
                   <button
                     type="button"
@@ -289,6 +387,7 @@ export default function AdminTablesPage() {
                   )}
                 </div>
 
+                {/* Physical table status */}
                 <div className="admin-table-actions">
                   <label htmlFor={`status-${table.id}`}>
                     Change Physical Status

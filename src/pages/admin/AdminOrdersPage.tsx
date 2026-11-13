@@ -336,83 +336,82 @@ export default function AdminOrdersPage() {
   // STATUS CHANGE
   // =======================================================
 
-  function handleStatusChange(
-    orderId: string,
-    nextStatus: OrderStatus,
-  ) {
-    if (nextStatus === "cancelled") {
-      const confirmed = window.confirm(
-        `Are you sure you want to cancel order ${orderId}?`,
-      );
-
-      if (!confirmed) {
-        return;
-      }
-    }
-
-    try {
-      const success =
-        nextStatus === "cancelled"
-          ? cancelOrder(orderId)
-          : updateOrderStatus(orderId, nextStatus);
-
-      if (!success) {
-        window.alert(
-          "Order status could not be updated. Please refresh and check the order.",
-        );
-      }
-    } catch (error) {
-      console.error(
-        "Smart Cafe: Order status update failed:",
-        error,
-      );
-
-      window.alert(
-        error instanceof Error
-          ? error.message
-          : "Failed to save the order status. Please try again.",
-      );
-    }
-  }
-
-  // =======================================================
-  // MANUAL PAYMENT VERIFICATION
-  // =======================================================
-
-  function handlePaymentConfirmation(orderId: string) {
+  async function handleStatusChange(
+  orderId: string,
+  nextStatus: OrderStatus,
+) {
+  if (nextStatus === "cancelled") {
     const confirmed = window.confirm(
-      `Have you independently verified the actual UPI/Counter transaction for order ${orderId}?\n\nOnly continue after checking the merchant payment record.`,
+      `Are you sure you want to cancel order ${orderId}?`,
     );
 
     if (!confirmed) {
       return;
     }
+  }
 
-    try {
-      const success = confirmPayment(orderId);
+  try {
+    const success =
+      nextStatus === "cancelled"
+        ? await cancelOrder(orderId)
+        : await updateOrderStatus(orderId, nextStatus);
 
-      if (success) {
-        window.alert(
-          `Payment successfully confirmed for order ${orderId}.`,
-        );
-      } else {
-        window.alert(
-          "Payment confirmation failed. Please refresh and check the order status.",
-        );
-      }
-    } catch (error) {
-      console.error(
-        "Smart Cafe: Payment confirmation failed:",
-        error,
-      );
-
+    if (!success) {
       window.alert(
-        error instanceof Error
-          ? error.message
-          : "Failed to save payment confirmation. Please try again.",
+        "Order status could not be updated. Please refresh and check the order.",
       );
     }
+  } catch (error) {
+    console.error(
+      "Smart Cafe: Order status update failed:",
+      error,
+    );
+
+    window.alert(
+      error instanceof Error
+        ? error.message
+        : "Failed to save the order status. Please try again.",
+    );
   }
+}
+  // =======================================================
+  // MANUAL PAYMENT VERIFICATION
+  // =======================================================
+
+  async function handlePaymentConfirmation(orderId: string) {
+  const confirmed = window.confirm(
+    `Have you independently verified the actual UPI/Counter transaction for order ${orderId}?\n\nOnly continue after checking the merchant payment record.`,
+  );
+
+  if (!confirmed) {
+    return;
+  }
+
+  try {
+    const success = await confirmPayment(orderId);
+
+    if (success) {
+      window.alert(
+        `Payment successfully confirmed for order ${orderId}.`,
+      );
+    } else {
+      window.alert(
+        "Payment confirmation failed. Please refresh and check the order status.",
+      );
+    }
+  } catch (error) {
+    console.error(
+      "Smart Cafe: Payment confirmation failed:",
+      error,
+    );
+
+    window.alert(
+      error instanceof Error
+        ? error.message
+        : "Payment confirmation failed. Please try again.",
+    );
+  }
+}
 
   // =======================================================
   // CLEAR ALL FILTERS

@@ -532,7 +532,7 @@ export default function TableReservationPage() {
         <header className="reservation-header">
           <div className="reservation-eyebrow">
             <span className="reservation-eyebrow-dot" />
-            SMART CAFE RESERVATIONS
+            {settings.restaurantName.toUpperCase()} RESERVATIONS
           </div>
 
           <h1>Reserve your table</h1>

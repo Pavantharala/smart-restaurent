@@ -1,39 +1,21 @@
-
 // SMART RESTAURANT - CUSTOMER MENU CARD
 // ============================================================
-// Displays one restaurant menu item.
-//
-// FEATURES:
-// - Product image
-// - Product details link
-// - Availability status
-// - Veg / Non-Veg classification
-// - Price and original price
-// - Grouped customer customizations
-// - Required, minimum and maximum selection validation
-// - Add-on price calculation
-// - Add to cart
-//
-// FOOD TYPE RULE:
-// - Food     -> Veg / Non-Veg
-// - Snacks   -> Veg / Non-Veg
-// - Drinks   -> No Veg / Non-Veg
-// - Desserts -> No Veg / Non-Veg
-// - Specials -> No Veg / Non-Veg
+// Displays a menu item, its customization options and quantity
+// controls. The selected quantity is added to the customer cart.
+// PHASE 36 - PRESERVE ORIGINAL ORDER ID WHEN ORDERING MORE
 // ============================================================
 
 import {
   Check,
+  Minus,
   Plus,
   X,
 } from "lucide-react";
 
-import {
-  useState,
-} from "react";
-
+import { useState } from "react";
 import {
   Link,
+  useSearchParams,
 } from "react-router-dom";
 
 import type {
@@ -41,48 +23,46 @@ import type {
   MenuItem,
 } from "../../types/Menu";
 
-import {
-  useCart,
-} from "../../context/CartContext";
-
-import {
-  formatCurrency,
-} from "../../utils/formatCurrency";
+import { useCart } from "../../context/CartContext";
+import { formatCurrency } from "../../utils/formatCurrency";
 
 interface MenuCardProps {
   item: MenuItem;
 }
 
-export default function MenuCard({
-  item,
-}: MenuCardProps) {
-  // ==========================================================
-  // CART
-  // ==========================================================
-
+export default function MenuCard({ item }: MenuCardProps) {
   const { addItem } = useCart();
 
-  // ==========================================================
-  // CUSTOMER CUSTOMIZATION STATE
-  //
-  // Each group stores the IDs of its selected options.
-  // Single-selection groups contain at most one option.
-  // Multiple-selection groups can contain several options.
-  // ==========================================================
+  // Read the existing order ID from the menu URL.
+  const [searchParams] = useSearchParams();
+  const addToOrderId = searchParams.get("addToOrder");
 
+  // Preserve the order ID when opening product details.
+  const productDetailsUrl = addToOrderId
+    ? `/menu/${item.id}?addToOrder=${encodeURIComponent(addToOrderId)}`
+    : `/menu/${item.id}`;
+
+  // Selected customization options for each group.
   const [selectedOptions, setSelectedOptions] =
     useState<Record<string, string[]>>({});
 
-  const [validationError, setValidationError] =
-    useState("");
+  const [validationError, setValidationError] = useState("");
 
-  const customizationGroups =
-    item.customizationGroups ?? [];
+  // Quantity selected before adding this item to the cart.
+  const [quantity, setQuantity] = useState(1);
 
-  // ==========================================================
-  // HANDLE OPTION SELECTION
-  // ==========================================================
+  const customizationGroups = item.customizationGroups ?? [];
 
+  // Increase or decrease the selected quantity.
+  function decreaseQuantity() {
+    setQuantity((current) => Math.max(1, current - 1));
+  }
+
+  function increaseQuantity() {
+    setQuantity((current) => current + 1);
+  }
+
+  // Handle customization option selection.
   function handleOptionChange(
     groupId: string,
     optionId: string,
@@ -93,10 +73,8 @@ export default function MenuCard({
     setValidationError("");
 
     setSelectedOptions((current) => {
-      const currentSelections =
-        current[groupId] ?? [];
+      const currentSelections = current[groupId] ?? [];
 
-      // Single-choice group: replace the previous option.
       if (selectionType === "single") {
         return {
           ...current,
@@ -104,7 +82,6 @@ export default function MenuCard({
         };
       }
 
-      // Remove an option when it is unchecked.
       if (!checked) {
         return {
           ...current,
@@ -114,12 +91,10 @@ export default function MenuCard({
         };
       }
 
-      // Do not select the same option twice.
       if (currentSelections.includes(optionId)) {
         return current;
       }
 
-      // Enforce the maximum number of selections.
       if (
         maxSelections !== undefined &&
         currentSelections.length >= maxSelections
@@ -129,67 +104,54 @@ export default function MenuCard({
 
       return {
         ...current,
-        [groupId]: [
-          ...currentSelections,
-          optionId,
-        ],
+        [groupId]: [...currentSelections, optionId],
       };
     });
   }
 
-  // ==========================================================
-  // CALCULATE SELECTED ADD-ON PRICE
-  // ==========================================================
+  // Calculate the price of selected customization options.
+  const selectedCustomizationTotal = customizationGroups.reduce(
+    (groupTotal, group) => {
+      const selectedIds = selectedOptions[group.id] ?? [];
 
-  const selectedCustomizationTotal =
-    customizationGroups.reduce(
-      (groupTotal, group) => {
-        const selectedIds =
-          selectedOptions[group.id] ?? [];
+      const optionsTotal = group.options.reduce(
+        (total, option) => {
+          if (
+            selectedIds.includes(option.id) &&
+            option.isAvailable !== false
+          ) {
+            return total + option.price;
+          }
 
-        const optionsTotal = group.options.reduce(
-          (total, option) => {
-            if (
-              selectedIds.includes(option.id) &&
-              option.isAvailable !== false
-            ) {
-              return total + option.price;
-            }
+          return total;
+        },
+        0,
+      );
 
-            return total;
-          },
-          0,
-        );
+      return groupTotal + optionsTotal;
+    },
+    0,
+  );
 
-        return groupTotal + optionsTotal;
-      },
-      0,
-    );
-
-  // ==========================================================
-  // ADD ITEM TO CART
-  // ==========================================================
-
+  // Validate customizations and add the selected quantity.
   function handleAddToCart() {
     setValidationError("");
 
-    // Preserve existing one-click behavior for ordinary items.
+    // Ordinary items do not need customization validation.
     if (customizationGroups.length === 0) {
-      addItem(item);
+      addItem(item, quantity);
+      setQuantity(1);
       return;
     }
 
-    // Validate every customization group.
+    // Check every customization group.
     for (const group of customizationGroups) {
-      const selectedIds =
-        selectedOptions[group.id] ?? [];
+      const selectedIds = selectedOptions[group.id] ?? [];
 
       const minSelections =
-        group.minSelections ??
-        (group.required ? 1 : 0);
+        group.minSelections ?? (group.required ? 1 : 0);
 
-      const maxSelections =
-        group.maxSelections;
+      const maxSelections = group.maxSelections;
 
       if (selectedIds.length < minSelections) {
         setValidationError(
@@ -208,13 +170,11 @@ export default function MenuCard({
         return;
       }
 
-      // Prevent unavailable options from being added.
-      const unavailableSelection =
-        group.options.some(
-          (option) =>
-            selectedIds.includes(option.id) &&
-            option.isAvailable === false,
-        );
+      const unavailableSelection = group.options.some(
+        (option) =>
+          selectedIds.includes(option.id) &&
+          option.isAvailable === false,
+      );
 
       if (unavailableSelection) {
         setValidationError(
@@ -224,14 +184,10 @@ export default function MenuCard({
       }
     }
 
-    // Convert grouped options to the existing cart format.
-    //
-    // Prefix IDs with group IDs so options from different
-    // groups cannot accidentally be treated as identical.
+    // Convert grouped options into the existing cart format.
     const cartCustomizations: MenuCustomization[] =
       customizationGroups.flatMap((group) => {
-        const selectedIds =
-          selectedOptions[group.id] ?? [];
+        const selectedIds = selectedOptions[group.id] ?? [];
 
         return group.options
           .filter(
@@ -246,46 +202,30 @@ export default function MenuCard({
           }));
       });
 
-    // CartContext calculates the final unit price and
-    // saves a snapshot of the selected customization prices.
-    addItem(item, 1, cartCustomizations);
+    // Add the selected quantity with its customization prices.
+    addItem(item, quantity, cartCustomizations);
 
-    // Reset selections after adding the configured item.
+    // Reset the card after a successful add action.
     setSelectedOptions({});
     setValidationError("");
+    setQuantity(1);
   }
 
-  // ==========================================================
-  // FOOD TYPE SUPPORT
-  //
-  // Only Food and Snacks can have Veg / Non-Veg.
-  // ==========================================================
-
+  // Only Food and Snacks display Veg / Non-Veg.
   const supportsFoodType =
     item.category === "food" ||
     item.category === "snacks";
 
-  // ==========================================================
-  // RENDER
-  // ==========================================================
-
   return (
     <article className="menu-card">
-
-      {/* ====================================================
-          PRODUCT IMAGE
-      ==================================================== */}
-
+      {/* PRODUCT IMAGE */}
       <Link
-        to={`/menu/${item.id}`}
+        to={productDetailsUrl}
         className="menu-card-image-link"
       >
         <div className="menu-card-image">
           {item.image ? (
-            <img
-              src={item.image}
-              alt={item.name}
-            />
+            <img src={item.image} alt={item.name} />
           ) : (
             <div className="menu-card-image-placeholder">
               🍽️
@@ -294,17 +234,11 @@ export default function MenuCard({
         </div>
       </Link>
 
-      {/* ====================================================
-          PRODUCT INFORMATION
-      ==================================================== */}
-
+      {/* PRODUCT INFORMATION */}
       <div className="menu-card-content">
-
-        {/* PRODUCT HEADER */}
-
         <div className="menu-card-top">
           <Link
-            to={`/menu/${item.id}`}
+            to={productDetailsUrl}
             className="menu-card-title-link"
           >
             <h3>{item.name}</h3>
@@ -323,15 +257,11 @@ export default function MenuCard({
           )}
         </div>
 
-        {/* DESCRIPTION */}
-
         {item.description && (
           <p className="menu-card-description">
             {item.description}
           </p>
         )}
-
-        {/* VEG / NON-VEG BADGE */}
 
         {supportsFoodType && item.foodType && (
           <div className="menu-card-food-type">
@@ -347,140 +277,120 @@ export default function MenuCard({
           </div>
         )}
 
-        {/* ==================================================
-            GROUPED CUSTOMIZATIONS
-        ================================================== */}
+        {/* GROUPED CUSTOMIZATIONS */}
+        {item.isAvailable && customizationGroups.length > 0 && (
+          <div className="menu-customization-section">
+            <h4>Customize your item</h4>
 
-        {item.isAvailable &&
-          customizationGroups.length > 0 && (
-            <div className="menu-customization-section">
-              <h4>Customize your item</h4>
+            {customizationGroups.map((group) => {
+              const selectedIds = selectedOptions[group.id] ?? [];
 
-              {customizationGroups.map((group) => {
-                const selectedIds =
-                  selectedOptions[group.id] ?? [];
+              const minSelections =
+                group.minSelections ?? (group.required ? 1 : 0);
 
-                const minSelections =
-                  group.minSelections ??
-                  (group.required ? 1 : 0);
+              const maxReached =
+                group.selectionType === "multiple" &&
+                group.maxSelections !== undefined &&
+                selectedIds.length >= group.maxSelections;
 
-                const maxReached =
-                  group.selectionType === "multiple" &&
-                  group.maxSelections !== undefined &&
-                  selectedIds.length >= group.maxSelections;
+              const inputType =
+                group.selectionType === "single"
+                  ? "radio"
+                  : "checkbox";
 
-                return (
-                  <fieldset
-                    key={group.id}
-                    className="menu-customization-group"
-                  >
-                    <legend>
-                      {group.name}
-
-                      {group.required && (
-                        <span> (Required)</span>
-                      )}
-
-                      {group.selectionType === "multiple" && (
-                        <span>
-                          {" "}
-                          — Select{" "}
-                          {minSelections > 0
-                            ? `at least ${minSelections}`
-                            : "any"}
-                          {group.maxSelections !== undefined
-                            ? `, up to ${group.maxSelections}`
-                            : ""}
-                        </span>
-                      )}
-                    </legend>
-
-                    {group.options.map((option) => {
-                      const isSelected =
-                        selectedIds.includes(option.id);
-
-                      const isUnavailable =
-                        option.isAvailable === false;
-
-                      const isBlockedByMaximum =
-                        maxReached && !isSelected;
-
-                      const inputType =
-                        group.selectionType === "single"
-                          ? "radio"
-                          : "checkbox";
-
-                      return (
-                        <label
-                          key={option.id}
-                          className="menu-customization-option"
-                        >
-                          <input
-                            type={inputType}
-                            name={`customization-${item.id}-${group.id}`}
-                            checked={isSelected}
-                            disabled={
-                              isUnavailable ||
-                              isBlockedByMaximum
-                            }
-                            onChange={(event) =>
-                              handleOptionChange(
-                                group.id,
-                                option.id,
-                                group.selectionType,
-                                event.target.checked,
-                                group.maxSelections,
-                              )
-                            }
-                          />
-
-                          <span>{option.name}</span>
-
-                          {option.price > 0 && (
-                            <span>
-                              {" "}
-                              +{formatCurrency(option.price)}
-                            </span>
-                          )}
-
-                          {isUnavailable && (
-                            <span> (Unavailable)</span>
-                          )}
-                        </label>
-                      );
-                    })}
-                  </fieldset>
-                );
-              })}
-
-              {selectedCustomizationTotal > 0 && (
-                <p className="menu-customization-total">
-                  Add-ons:{" "}
-                  {formatCurrency(
-                    selectedCustomizationTotal,
-                  )}
-                </p>
-              )}
-
-              {validationError && (
-                <p
-                  className="menu-customization-error"
-                  role="alert"
+              return (
+                <fieldset
+                  key={group.id}
+                  className="menu-customization-group"
                 >
-                  {validationError}
-                </p>
-              )}
-            </div>
-          )}
+                  <legend>
+                    {group.name}
 
-        {/* ==================================================
-            PRICE + ADD TO CART
-        ================================================== */}
+                    {group.required && <span> (Required)</span>}
 
+                    {group.selectionType === "multiple" && (
+                      <span>
+                        {" "}
+                        — Select{" "}
+                        {minSelections > 0
+                          ? `at least ${minSelections}`
+                          : "any"}
+                        {group.maxSelections !== undefined
+                          ? `, up to ${group.maxSelections}`
+                          : ""}
+                      </span>
+                    )}
+                  </legend>
+
+                  {group.options.map((option) => {
+                    const isSelected =
+                      selectedIds.includes(option.id);
+
+                    const isUnavailable =
+                      option.isAvailable === false;
+
+                    const isBlockedByMaximum =
+                      maxReached && !isSelected;
+
+                    return (
+                      <label
+                        key={option.id}
+                        className="menu-customization-option"
+                      >
+                        <input
+                          type={inputType}
+                          name={`customization-${item.id}-${group.id}`}
+                          checked={isSelected}
+                          disabled={
+                            isUnavailable || isBlockedByMaximum
+                          }
+                          onChange={(event) =>
+                            handleOptionChange(
+                              group.id,
+                              option.id,
+                              group.selectionType,
+                              event.target.checked,
+                              group.maxSelections,
+                            )
+                          }
+                        />
+
+                        <span>{option.name}</span>
+
+                        {option.price > 0 && (
+                          <span>
+                            {" "}
+                            +{formatCurrency(option.price)}
+                          </span>
+                        )}
+
+                        {isUnavailable && (
+                          <span> (Unavailable)</span>
+                        )}
+                      </label>
+                    );
+                  })}
+                </fieldset>
+              );
+            })}
+
+            {selectedCustomizationTotal > 0 && (
+              <p className="menu-customization-total">
+                Add-ons:{" "}
+                {formatCurrency(selectedCustomizationTotal)}
+              </p>
+            )}
+
+            {validationError && (
+              <p className="menu-customization-error" role="alert">
+                {validationError}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* PRICE AND QUANTITY CONTROLS */}
         <div className="menu-card-bottom">
-
-          {/* PRICE */}
-
           <div className="menu-card-price">
             {formatCurrency(item.price)}
 
@@ -502,20 +412,44 @@ export default function MenuCard({
             )}
           </div>
 
-          {/* ADD BUTTON */}
+          <div className="menu-card-actions">
+            {/* Quantity selector */}
+            <div
+              className="menu-quantity-control"
+              aria-label={`Quantity for ${item.name}`}
+            >
+              <button
+                type="button"
+                aria-label="Decrease quantity"
+                onClick={decreaseQuantity}
+                disabled={!item.isAvailable || quantity <= 1}
+              >
+                <Minus size={15} />
+              </button>
 
-          <button
-            type="button"
-            className="add-to-cart-button"
-            onClick={handleAddToCart}
-            disabled={!item.isAvailable}
-          >
-            <Plus size={18} />
+              <span aria-live="polite">{quantity}</span>
 
-            {item.isAvailable
-              ? "Add"
-              : "Unavailable"}
-          </button>
+              <button
+                type="button"
+                aria-label="Increase quantity"
+                onClick={increaseQuantity}
+                disabled={!item.isAvailable}
+              >
+                <Plus size={15} />
+              </button>
+            </div>
+
+            {/* Add selected quantity to cart */}
+            <button
+              type="button"
+              className="add-to-cart-button"
+              onClick={handleAddToCart}
+              disabled={!item.isAvailable}
+            >
+              <Plus size={18} />
+              {item.isAvailable ? "Add" : "Unavailable"}
+            </button>
+          </div>
         </div>
       </div>
     </article>

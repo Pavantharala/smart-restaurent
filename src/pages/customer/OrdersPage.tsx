@@ -2,7 +2,7 @@
 //
 // SMART CAFE - CUSTOMER ORDERS
 //
-// Phase 31.5.2 - Customer Orders Redesign
+// Phase 34.1 - Dynamic Restaurant Branding
 //
 // IMPORTANT:
 // OrderContext remains the single source of truth.
@@ -14,6 +14,7 @@ import { Link } from "react-router-dom";
 
 import { useOrder } from "../../context/OrderContext";
 import { useTable } from "../../context/TableContext";
+import { useSettings } from "../../context/SettingsContext";
 import { formatCurrency } from "../../utils/formatCurrency";
 
 import "./OrdersPage.css";
@@ -54,7 +55,11 @@ function getStatusLabel(status: string) {
 }
 
 // CUSTOMER STATUS MESSAGE
-function getStatusMessage(status: string) {
+// Restaurant name is passed from the OrdersPage component.
+function getStatusMessage(
+  status: string,
+  restaurantName: string,
+) {
   switch (status) {
     case "created":
       return "Your order has been created.";
@@ -78,7 +83,7 @@ function getStatusMessage(status: string) {
       return "Your order has been served.";
 
     case "completed":
-      return "Your order is complete. Thank you for visiting Smart Cafe.";
+      return `Your order is complete. Thank you for visiting ${restaurantName}.`;
 
     case "cancelled":
       return "This order has been cancelled.";
@@ -159,28 +164,35 @@ function formatOrderDate(dateValue: string | number | Date) {
 function OrderCard({
   order,
   getTableById,
+  restaurantName,
 }: {
   order: ReturnType<typeof useOrder>["orders"][number];
   getTableById: ReturnType<typeof useTable>["getTableById"];
+  restaurantName: string;
 }) {
+  // Find the table associated with this order.
   const table = order.tableId
     ? getTableById(order.tableId)
     : undefined;
 
   const orderStatus = getStatusLabel(order.status);
-  const statusMessage = getStatusMessage(order.status);
+
+  const statusMessage = getStatusMessage(
+    order.status,
+    restaurantName,
+  );
+
   const paymentText = getPaymentLabel(order.paymentStatus);
 
   const { date, time } = formatOrderDate(order.createdAt);
 
-  // GAMING ACCESS
-// Only dine-in and waiting-lounge orders can access games.
-// Cancelled and unpaid orders cannot access games.
+  // Only dine-in and waiting-lounge orders can access games.
+  // Cancelled and unpaid orders cannot access games.
   const canPlayGames =
-  (order.type === "dine-in" ||
-    order.type === "waiting-lounge") &&
-  order.status !== "cancelled" &&
-  order.paymentStatus === "paid";
+    (order.type === "dine-in" ||
+      order.type === "waiting-lounge") &&
+    order.status !== "cancelled" &&
+    order.paymentStatus === "paid";
 
   // Pass the existing order ID and session ID to the gaming system.
   const gamingUrl =
@@ -317,14 +329,18 @@ function OrderCard({
   );
 }
 
+// CUSTOMER ORDERS PAGE
 export default function OrdersPage() {
-  // ORDER CONTEXT IS THE SINGLE SOURCE OF TRUTH
+  // Read the existing orders.
   const { orders } = useOrder();
 
-  // LIVE TABLE INFORMATION
+  // Read the current restaurant branding.
+  const { settings } = useSettings();
+
+  // Read live table information.
   const { getTableById } = useTable();
 
-  // SORT NEWEST ORDERS FIRST WITHOUT MUTATING CONTEXT STATE
+  // Sort newest orders first without mutating context state.
   const sortedOrders = [...orders].sort((a, b) => {
     return (
       new Date(b.createdAt).getTime() -
@@ -332,7 +348,7 @@ export default function OrdersPage() {
     );
   });
 
-  // SEPARATE ACTIVE AND PAST ORDERS
+  // Separate active and past orders.
   const activeOrders = sortedOrders.filter(
     (order) =>
       order.status !== "completed" &&
@@ -355,7 +371,7 @@ export default function OrdersPage() {
           <h2>No Orders Yet</h2>
 
           <p>
-            Your Smart Cafe orders will appear here.
+            Your {settings.restaurantName} orders will appear here.
             Explore our menu and place your first order!
           </p>
 
@@ -376,7 +392,7 @@ export default function OrdersPage() {
 
         <p>
           Track your current orders and revisit your
-          previous Smart Cafe orders.
+          previous {settings.restaurantName} orders.
         </p>
       </header>
 
@@ -393,6 +409,7 @@ export default function OrdersPage() {
                 key={order.id}
                 order={order}
                 getTableById={getTableById}
+                restaurantName={settings.restaurantName}
               />
             ))}
           </div>
@@ -424,6 +441,7 @@ export default function OrdersPage() {
                 key={order.id}
                 order={order}
                 getTableById={getTableById}
+                restaurantName={settings.restaurantName}
               />
             ))}
           </div>

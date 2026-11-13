@@ -1,0 +1,175 @@
+/* =========================================================
+   ADMIN TABLE QR MANAGEMENT
+   ========================================================= */
+
+.admin-table-qr {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  margin: 18px 0;
+  padding: 16px;
+  border: 1px solid #e8e1d9;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.admin-table-qr-image {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  padding: 8px;
+  background: #fff;
+  border-radius: 8px;
+}
+
+.admin-table-qr-image svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.admin-table-qr-details {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.admin-table-qr-details strong {
+  color: #25211d;
+  font-size: 15px;
+}
+
+.admin-table-qr-details span {
+  color: #716a63;
+  font-size: 13px;
+}
+
+.admin-table-qr-details small {
+  color: #81766b;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.admin-table-print-button,
+.admin-table-print-all {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 8px;
+  background: #302b26;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-table-print-button:hover,
+.admin-table-print-all:hover {
+  background: #51463a;
+}
+
+.admin-table-print-all:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* =========================================================
+   RESPONSIVE QR LAYOUT
+   ========================================================= */
+
+@media (max-width: 600px) {
+  .admin-table-qr {
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px;
+  }
+
+  .admin-table-qr-image svg {
+    width: 120px;
+    height: 120px;
+  }
+
+  .admin-table-qr-details strong {
+    font-size: 13px;
+  }
+
+  .admin-table-qr-details span {
+    font-size: 12px;
+  }
+
+  .admin-table-print-button,
+  .admin-table-print-all {
+    font-size: 12px;
+    padding: 9px 11px;
+  }
+}
+
+/* =========================================================
+   PRINT LAYOUT
+   ========================================================= */
+
+@media print {
+  @page {
+    size: A4;
+    margin: 12mm;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .admin-page-print-mode .admin-table-section,
+  .admin-page-print-mode .admin-table-section * {
+    visibility: visible !important;
+  }
+
+  .admin-page-print-mode .admin-table-section {
+    position: absolute !important;
+    top: 0 !important;
+    left: 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .admin-page-print-mode .admin-table-grid {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 12px !important;
+  }
+
+  .admin-page-print-mode .admin-table-card.print-hidden {
+    display: none !important;
+  }
+
+  .admin-page-print-mode .admin-table-card {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    border: 1px solid #aaa !important;
+    box-shadow: none !important;
+    background: #fff !important;
+  }
+
+  .admin-page-print-mode .admin-table-qr {
+    display: flex !important;
+    background: #fff !important;
+    border: 1px solid #ddd !important;
+    break-inside: avoid;
+  }
+
+  .admin-page-print-mode .admin-table-qr-image {
+    background: #fff !important;
+  }
+
+  .admin-page-print-mode .admin-table-actions,
+  .admin-page-print-mode .admin-table-print-all,
+  .admin-page-print-mode .admin-table-print-button {
+    display: none !important;
+  }
+}

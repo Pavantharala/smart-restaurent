@@ -13,14 +13,20 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 
-import { Link } from "react-router-dom";
+import {
+  Link,
+  useSearchParams,
+} from "react-router-dom";
 
 import { useCart } from "../../context/CartContext";
 import { formatCurrency } from "../../utils/formatCurrency";
+import { useSettings } from "../../context/SettingsContext";
 
 import "./CartPage.css";
 
 export default function CartPage() {
+  const { settings } = useSettings();
+
   const {
     items,
     itemCount,
@@ -29,6 +35,21 @@ export default function CartPage() {
     removeItem,
     clearCart,
   } = useCart();
+
+  const [searchParams] = useSearchParams();
+
+  // If present, this means the customer is adding items
+  // to an existing order instead of creating a new order.
+  const addToOrderId = searchParams.get("addToOrder");
+
+  // Preserve the existing order ID while navigating.
+  const menuUrl = addToOrderId
+    ? `/menu?addToOrder=${encodeURIComponent(addToOrderId)}`
+    : "/menu";
+
+  const checkoutUrl = addToOrderId
+    ? `/checkout?addToOrder=${encodeURIComponent(addToOrderId)}`
+    : "/checkout";
 
   // ----------------------------------------------------------
   // EMPTY CART
@@ -54,7 +75,7 @@ export default function CartPage() {
           </p>
 
           <Link
-            to="/menu"
+            to={menuUrl}
             className="cart-primary-button"
           >
             Explore Menu
@@ -77,7 +98,7 @@ export default function CartPage() {
       <header className="cart-header">
         <div className="cart-header-content">
           <span className="cart-eyebrow">
-            SMART CAFE / YOUR ORDER
+            {settings.restaurantName.toUpperCase()} / YOUR ORDER
           </span>
 
           <h1>Your Shopping Cart</h1>
@@ -85,6 +106,13 @@ export default function CartPage() {
           <p>
             Review your selections before proceeding to checkout.
           </p>
+
+          {addToOrderId && (
+            <p>
+              Adding items to existing order:{" "}
+              <strong>{addToOrderId}</strong>
+            </p>
+          )}
         </div>
 
         <div className="cart-header-count">
@@ -99,7 +127,7 @@ export default function CartPage() {
       {/* BACK TO MENU */}
 
       <Link
-        to="/menu"
+        to={menuUrl}
         className="cart-back-link"
       >
         <ArrowLeft size={16} />
@@ -286,7 +314,7 @@ export default function CartPage() {
           {/* CONTINUE SHOPPING */}
 
           <Link
-            to="/menu"
+            to={menuUrl}
             className="cart-continue-button"
           >
             <ArrowLeft size={16} />
@@ -343,7 +371,7 @@ export default function CartPage() {
           </p>
 
           <Link
-            to="/checkout"
+            to={checkoutUrl}
             className="cart-checkout-button"
           >
             Proceed to Checkout

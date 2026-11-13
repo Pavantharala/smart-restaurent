@@ -1,37 +1,15 @@
+
 //
 // SMART CAFE - CUSTOMER LAYOUT
 // Shared header, navigation, page content and footer.
 //
 
-import { useState } from "react";
-import {
-  Link,
-  Outlet,
-  useNavigate,
-} from "react-router-dom";
+import { Link, Outlet } from "react-router-dom";
 
 import { useSettings } from "../context/SettingsContext";
-import { useAuth } from "../context/AuthContext";
 
 export default function CustomerLayout() {
   const { settings } = useSettings();
-  const { user, logout } = useAuth();
-  const navigate = useNavigate();
-
-  const [logoutError, setLogoutError] = useState("");
-
-  // Sign out the current user and return to the login page.
-  async function handleLogout() {
-    setLogoutError("");
-
-    try {
-      await logout();
-      navigate("/login", { replace: true });
-    } catch (error) {
-      console.error("Logout failed:", error);
-      setLogoutError("Logout failed. Please try again.");
-    }
-  }
 
   return (
     <div className="customer-layout">
@@ -40,7 +18,7 @@ export default function CustomerLayout() {
           <span className="customer-brand-icon">SC</span>
 
           <div>
-            <strong>Smart Cafe</strong>
+            <strong>{settings.restaurantName}</strong>
             <small>Food | Games | Experience</small>
           </div>
         </Link>
@@ -55,33 +33,15 @@ export default function CustomerLayout() {
           {settings.luckyDrawEnabled && (
             <Link to="/lucky-draw">Lucky Draw</Link>
           )}
-
-          {user ? (
-            <button
-              type="button"
-              className="customer-logout"
-              onClick={handleLogout}
-            >
-              Logout
-            </button>
-          ) : (
-            <Link to="/login">Login</Link>
-          )}
         </nav>
       </header>
-
-      {logoutError && (
-        <p className="login-error" role="alert">
-          {logoutError}
-        </p>
-      )}
 
       <main className="customer-content">
         <Outlet />
       </main>
 
       <footer className="customer-footer">
-        <p>Copyright 2026 Smart Cafe</p>
+        <p>Copyright 2026 {settings.restaurantName}</p>
         <p>Eat | Play | Enjoy</p>
       </footer>
     </div>

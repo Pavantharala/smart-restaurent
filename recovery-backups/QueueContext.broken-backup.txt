@@ -1,0 +1,170 @@
+
+const markAsSeated = (queueEntryId: string): boolean => {
+  const entry = queue.find((item) => item.id === queueEntryId);
+
+  if (!entry) {
+    console.warn(`Queue entry ${queueEntryId} was not found.`);
+    return false;
+  }
+
+  if (entry.status !== "table-ready") {
+    console.warn("Only table-ready customers can be marked as seated.");
+    return false;
+  }
+
+  const tableId = entry.assignedTableId;
+
+  if (!tableId) {
+    console.warn("Cannot seat customer without an assigned table.");
+    return false;
+  }
+
+  const table = getTableById(tableId);
+
+  if (!table || table.status !== "reserved" || table.orderId) {
+    console.warn(
+      "Seating blocked: assigned table is missing, no longer reserved, or already order-owned.",
+      { queueEntryId, tableId },
+    );
+    return false;
+  }
+
+  let reservationId: string | undefined;
+
+  let previousReservationStatus:
+    | "confirmed"
+    | "waiting"
+    | undefined;
+
+  if (entry.reservationId) {
+    const reservation = reservations.find(
+      (item) => item.id === entry.reservationId,
+    );
+
+    if (
+      !reservation ||
+      reservation.tableId !== tableId ||
+      !["confirmed", "waiting"].includes(reservation.status)
+    ) {
+      console.warn(
+        "Seating blocked: linked reservation is missing, belongs to another table, or cannot be checked in.",
+        {
+          queueEntryId,
+          reservationId: entry.reservationId,
+        },
+      );
+      return false;
+    }
+
+    reservationId = reservation.id;
+
+    previousReservationStatus = reservation.status as
+      | "confirmed"
+      | "waiting";
+  }
+
+  let tableTransitioned = false;
+
+  if (entry.orderId) {
+    tableTransitioned = setTableOrder(
+      tableId,
+      entry.orderId,
+      undefined,
+      true,
+    );
+  } else {
+    updateTableStatus(tableId, "occupied");
+
+    const occupiedTable = getTableById(tableId);
+
+    tableTransitioned =
+      occupiedTable?.status === "occupied" &&
+      !occupiedTable.orderId;
+  }
+
+  if (!tableTransitioned) {
+    console.warn(
+      "Seating stopped because the table transition failed.",
+      { queueEntryId, tableId },
+    );
+    return false;
+  }
+
+  // Check in the reservation only after the table transition.
+  // The reservation context verifies exact order ownership.
+  if (
+    reservationId &&
+    !checkInReservation(reservationId, {
+      seatedTable: {
+        orderId: entry.orderId ?? null,
+      },
+    })
+  ) {
+    const tableRestored = restoreReservedTable(
+      tableId,
+      entry.orderId,
+    );
+
+    if (!tableRestored) {
+      console.error(
+        "Seating rollback failed after reservation check-in failure.",
+        { queueEntryId, reservationId, tableId },
+      );
+    }
+
+    console.warn(
+      "Seating stopped because reservation check-in failed.",
+      { queueEntryId, reservationId },
+    );
+
+    return false;
+  }
+
+  const updatedQueue = recalculateQueue(
+    queue.map((item) =>
+      item.id === queueEntryId
+        ? { ...item, status: "seated" as QueueStatus }
+        : item,
+    ),
+  );
+
+  if (!commitQueue(updatedQueue)) {
+    let reservationRestored = true;
+
+    if (reservationId && previousReservationStatus) {
+      reservationRestored = rollbackReservationCheckIn(
+        reservationId,
+        previousReservationStatus,
+      );
+    }
+
+    const tableRestored = restoreReservedTable(
+      tableId,
+      entry.orderId,
+    );
+
+    if (!reservationRestored || !tableRestored) {
+      console.error("Seating rollback was incomplete.", {
+        queueEntryId,
+        reservationId,
+        tableId,
+        reservationRestored,
+        tableRestored,
+      });
+    }
+
+    return false;
+  }
+
+  recordQueueStatusChange(entry, "seated");
+
+  recordStaffHistoryEvent({
+    dedupeKey: `queue-seated-${queueEntryId}`,
+    category: "queue",
+    title: "Customer Seated",
+    description: `Queue token ${entry.queueToken} was marked as seated.`,
+    entityId: entry.id,
+  });
+
+  return true;
+};

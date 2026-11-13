@@ -16,6 +16,7 @@
 
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { useSettings } from "../../context/SettingsContext";
 
 import {
   useGaming,
@@ -35,6 +36,7 @@ import {
 // =========================================================
 
 export default function GamingPage() {
+  const { settings } = useSettings();
   const navigate = useNavigate();
 
   const [searchParams] =
@@ -270,7 +272,7 @@ export default function GamingPage() {
                 margin: 0,
               }}
             >
-              Smart Cafe Gaming
+              {settings.restaurantName} Gaming
             </h1>
 
             <p

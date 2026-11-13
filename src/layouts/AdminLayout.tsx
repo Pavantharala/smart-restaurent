@@ -3,8 +3,11 @@
 // ============================================================
 
 import { Link, Outlet } from "react-router-dom";
+// Read the restaurant name saved in Admin Settings.
+import { useSettings } from "../context/SettingsContext";
 
 export default function AdminLayout() {
+  const { settings } = useSettings();
   return (
     <div className="admin-layout">
       <aside className="admin-sidebar">
@@ -12,7 +15,7 @@ export default function AdminLayout() {
           <span className="admin-brand-icon">☕</span>
 
           <div>
-            <strong>Smart Cafe</strong>
+            <strong>{settings.restaurantName}</strong>
             <small>Admin Panel</small>
           </div>
         </div>

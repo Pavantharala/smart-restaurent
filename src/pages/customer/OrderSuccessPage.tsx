@@ -212,11 +212,10 @@ export default function OrderSuccessPage() {
           >
             View My Orders
           </Link>
-
           <Link
-            to="/menu"
-            className="secondary-button"
-          >
+              to={`/menu?addToOrder=${encodeURIComponent(order.id)}`}
+              className="secondary-button"
+            >
             Order More
           </Link>
         </div>

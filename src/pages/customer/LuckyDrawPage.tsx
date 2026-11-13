@@ -112,13 +112,13 @@ export default function LuckyDrawPage() {
         <div className="lucky-draw-icon">🎉</div>
 
         <p className="lucky-draw-eyebrow">
-          SMART CAFE SPECIAL
+          {settings.restaurantName.toUpperCase()} SPECIAL
         </p>
 
         <h1>Lucky Draw</h1>
 
         <p className="lucky-draw-description">
-          Complete an eligible Smart Cafe order and enter
+          Complete an eligible {settings.restaurantName} order and enter
           for a chance to participate in our Lucky Draw.
         </p>
 
@@ -296,7 +296,7 @@ export default function LuckyDrawPage() {
 
         <p className="lucky-draw-footnote">
           Eligibility is checked against the order stored in
-          Smart Cafe. Keep your order ID for reference.
+          {settings.restaurantName}. Keep your order ID for reference.
         </p>
 
         <Link className="lucky-draw-link" to="/orders">

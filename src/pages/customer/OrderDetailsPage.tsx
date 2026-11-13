@@ -5,8 +5,11 @@ import { useOrder } from "../../context/OrderContext";
 import { useTable } from "../../context/TableContext";
 import OrderStatusTracker from "../../components/orders/OrderStatusTracker";
 import { formatCurrency } from "../../utils/formatCurrency";
+import { useSettings } from "../../context/SettingsContext";
 
 export default function OrderDetailsPage() {
+  const { settings } = useSettings();
+
   // Get the order ID from the URL.
   const { orderId } = useParams<{ orderId: string }>();
 
@@ -36,7 +39,7 @@ export default function OrderDetailsPage() {
     );
   }
 
-  // Find the table using the live TableContext.
+  // Find the original table using the existing table ID.
   const table = order.tableId
     ? getTableById(order.tableId)
     : undefined;
@@ -77,12 +80,24 @@ export default function OrderDetailsPage() {
     minute: "2-digit",
   });
 
+  // Only active dine-in and waiting-lounge orders can receive more items.
+  const canOrderMore =
+    (order.type === "dine-in" ||
+      order.type === "waiting-lounge") &&
+    order.status !== "completed" &&
+    order.status !== "cancelled";
+
+  // Preserve the original order ID when opening the menu.
+  const orderMoreUrl = `/menu?addToOrder=${encodeURIComponent(order.id)}`;
+
   return (
     <main className="page-container">
       <section className="order-details-page">
         {/* PAGE HEADER */}
         <div className="page-header">
-          <p className="page-eyebrow">SMART CAFE</p>
+          <p className="page-eyebrow">
+            {settings.restaurantName.toUpperCase()}
+          </p>
 
           <h1>Order Details</h1>
 
@@ -211,9 +226,11 @@ export default function OrderDetailsPage() {
             Back to My Orders
           </Link>
 
-          <Link to="/menu" className="primary-button">
-            Order More
-          </Link>
+          {canOrderMore && (
+            <Link to={orderMoreUrl} className="primary-button">
+              Order More
+            </Link>
+          )}
         </div>
       </section>
     </main>

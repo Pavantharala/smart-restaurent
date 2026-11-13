@@ -14,10 +14,11 @@ import {
 import { useQueue } from "../../context/QueueContext";
 import { useTable } from "../../context/TableContext";
 import { useOrder } from "../../context/OrderContext";
+import { useSettings } from "../../context/SettingsContext";
 import QueueReadyNotification from "../../components/QueueReadyNotification";
 
 // =========================================================
-// SMART CAFE - CUSTOMER WAITING LOUNGE
+// CUSTOMER WAITING LOUNGE
 // =========================================================
 
 const CURRENT_QUEUE_ENTRY_KEY =
@@ -61,6 +62,7 @@ export default function WaitingLoungePage() {
   // CONTEXT DATA
   // -------------------------------------------------------
 
+  const { settings } = useSettings();
   const { queue } = useQueue();
   const { tables } = useTable();
   const { getOrderById } = useOrder();
@@ -78,13 +80,24 @@ export default function WaitingLoungePage() {
   );
 
   // -------------------------------------------------------
+  // PRESERVE EXISTING ORDER ID
+  // -------------------------------------------------------
+
+  // Keep the original waiting-lounge order ID when
+  // the customer opens the menu to add more items.
+  // This allows CheckoutPage to add a payment batch
+  // to the existing order instead of creating a new order.
+  const orderMoreUrl = queueEntry?.orderId
+    ? `/menu?addToOrder=${encodeURIComponent(queueEntry.orderId)}`
+    : "/menu";
+
+  // -------------------------------------------------------
   // FIND ASSIGNED TABLE
   // -------------------------------------------------------
 
   const assignedTable = queueEntry?.assignedTableId
     ? tables.find(
-        (table) =>
-          table.id === queueEntry.assignedTableId,
+        (table) => table.id === queueEntry.assignedTableId,
       )
     : undefined;
 
@@ -204,7 +217,7 @@ export default function WaitingLoungePage() {
       <section className="waiting-lounge-header">
         <div>
           <p className="waiting-lounge-eyebrow">
-            SMART CAFE
+            {settings.restaurantName.toUpperCase()}
           </p>
 
           <h1>Waiting Lounge</h1>
@@ -459,7 +472,7 @@ export default function WaitingLoungePage() {
             </Link>
 
             <Link
-              to="/menu"
+              to={orderMoreUrl}
               className="waiting-lounge-secondary-button"
             >
               Order More
@@ -517,7 +530,7 @@ export default function WaitingLoungePage() {
             </p>
 
             <Link
-              to="/menu"
+              to={orderMoreUrl}
               className="waiting-lounge-secondary-button"
             >
               Browse Menu

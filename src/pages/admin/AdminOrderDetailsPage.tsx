@@ -1,7 +1,19 @@
 
+//
 // SMART CAFE - ADMIN ORDER DETAILS
-// PHASE 12.7
-// Displays one order and safely manages its status.
+// PHASE 36 - ADDITIONAL ORDER BATCH MANAGEMENT
+//
+// Displays one original order and safely manages:
+// 1. Original order status.
+// 2. Original order payment.
+// 3. Additional item batches.
+// 4. Separate payment verification for each batch.
+// 5. Separate kitchen status for each batch.
+//
+// IMPORTANT:
+// Additional batches always remain attached to the original
+// order ID and original table. They never create another order.
+//
 
 import {
   Link,
@@ -13,11 +25,16 @@ import { useOrder } from "../../context/OrderContext";
 
 import type {
   OrderStatus,
+  OrderAdditionBatch,
 } from "../../types/Order";
 
 import {
   getNextOrderStatuses,
 } from "../../utils/orderStatus";
+
+// ==========================================================
+// FORMAT HELPERS
+// ==========================================================
 
 function formatStatus(status: OrderStatus) {
   switch (status) {
@@ -35,6 +52,29 @@ function formatStatus(status: OrderStatus) {
       return "Served";
     case "completed":
       return "Completed";
+    case "cancelled":
+      return "Cancelled";
+    default:
+      return status;
+  }
+}
+
+function formatBatchStatus(
+  status: OrderAdditionBatch["status"],
+) {
+  switch (status) {
+    case "payment-pending":
+      return "Payment Pending";
+    case "confirmed":
+      return "Confirmed";
+    case "accepted":
+      return "Accepted";
+    case "preparing":
+      return "Preparing";
+    case "ready":
+      return "Ready";
+    case "served":
+      return "Served";
     case "cancelled":
       return "Cancelled";
     default:
@@ -97,6 +137,52 @@ function formatDate(value: string) {
   return date.toLocaleString();
 }
 
+// ==========================================================
+// ADDITIONAL BATCH STATUS TRANSITIONS
+// ==========================================================
+
+function getNextBatchStatuses(
+  status: OrderAdditionBatch["status"],
+): OrderAdditionBatch["status"][] {
+  const allowedTransitions: Record<
+    OrderAdditionBatch["status"],
+    OrderAdditionBatch["status"][]
+  > = {
+    "payment-pending": ["cancelled"],
+    confirmed: ["accepted", "cancelled"],
+    accepted: ["preparing", "cancelled"],
+    preparing: ["ready", "cancelled"],
+    ready: ["served", "cancelled"],
+    served: [],
+    cancelled: [],
+  };
+
+  return allowedTransitions[status] ?? [];
+}
+
+// ==========================================================
+// SHARED BUTTON STYLE
+// ==========================================================
+
+const buttonStyle = {
+  padding: "10px 14px",
+  borderRadius: "8px",
+  border: "1px solid #ccc",
+  cursor: "pointer",
+  background: "#fff",
+  fontWeight: 500,
+} as const;
+
+const dangerButtonStyle = {
+  ...buttonStyle,
+  border: "1px solid #dc2626",
+  color: "#dc2626",
+} as const;
+
+// ==========================================================
+// ADMIN ORDER DETAILS PAGE
+// ==========================================================
+
 export default function AdminOrderDetailsPage() {
   const { orderId } = useParams<{ orderId: string }>();
   const navigate = useNavigate();
@@ -105,11 +191,17 @@ export default function AdminOrderDetailsPage() {
     getOrderById,
     updateOrderStatus,
     cancelOrder,
+    confirmAdditionalPayment,
+    updateAdditionalBatchStatus,
   } = useOrder();
 
   const order = orderId
     ? getOrderById(orderId)
     : undefined;
+
+  // ========================================================
+  // ORDER NOT FOUND
+  // ========================================================
 
   if (!order) {
     return (
@@ -139,11 +231,8 @@ export default function AdminOrderDetailsPage() {
             type="button"
             onClick={() => navigate("/admin/orders")}
             style={{
+              ...buttonStyle,
               marginTop: "16px",
-              padding: "10px 16px",
-              borderRadius: "8px",
-              border: "none",
-              cursor: "pointer",
             }}
           >
             Back to Orders
@@ -159,23 +248,34 @@ export default function AdminOrderDetailsPage() {
     currentOrder.status,
   );
 
-  // Safely update or cancel an order and handle storage errors.
-function handleStatusChange(nextStatus: OrderStatus) {
+  const additionalBatches =
+    currentOrder.additionalBatches ?? [];
+
+  const isOrderTerminal =
+    currentOrder.status === "completed" ||
+    currentOrder.status === "cancelled";
+
+  // ========================================================
+  // ORIGINAL ORDER STATUS
+  // ========================================================
+
+  async function handleStatusChange(nextStatus: OrderStatus) {
   if (nextStatus === "cancelled") {
     const confirmed = window.confirm(
       `Are you sure you want to cancel order ${currentOrder.id}?`,
     );
 
-    if (!confirmed) {
-      return;
-    }
+    if (!confirmed) return;
   }
 
   try {
     const success =
       nextStatus === "cancelled"
-        ? cancelOrder(currentOrder.id)
-        : updateOrderStatus(currentOrder.id, nextStatus);
+        ? await cancelOrder(currentOrder.id)
+        : await updateOrderStatus(
+            currentOrder.id,
+            nextStatus,
+          );
 
     if (!success) {
       window.alert(
@@ -184,17 +284,129 @@ function handleStatusChange(nextStatus: OrderStatus) {
     }
   } catch (error) {
     console.error(
-      "Smart Cafe: Order details status update failed:",
+      "Smart Cafe: Order status update failed:",
       error,
     );
 
     window.alert(
       error instanceof Error
         ? error.message
-        : "Failed to save the order status. Please try again.",
+        : "Failed to save the order status.",
     );
   }
 }
+
+  // ========================================================
+  // CONFIRM ADDITIONAL BATCH PAYMENT
+  // ========================================================
+
+  async function handleAdditionalPaymentConfirmation(
+  batch: OrderAdditionBatch,
+) {
+  if (batch.paymentMethod === "card") {
+    window.alert(
+      "Card payment cannot be manually confirmed. A live card payment verification integration is required.",
+    );
+
+    return;
+  }
+
+  if (
+    batch.status !== "payment-pending" ||
+    batch.paymentStatus !== "pending"
+  ) {
+    window.alert(
+      "This additional batch is not awaiting payment confirmation.",
+    );
+
+    return;
+  }
+
+  const confirmed = window.confirm(
+    [
+      `Verify payment for additional items in order ${currentOrder.id}?`,
+      "",
+      `Batch: ${batch.id}`,
+      `Method: ${formatPaymentMethod(batch.paymentMethod)}`,
+      `Amount: ${formatCurrency(batch.totalAmount)}`,
+      "",
+      "Only confirm after independently verifying that the payment was received.",
+    ].join("\n"),
+  );
+
+  if (!confirmed) return;
+
+  try {
+    const success = await confirmAdditionalPayment(
+      currentOrder.id,
+      batch.id,
+    );
+
+    if (!success) {
+      window.alert(
+        "Additional payment could not be confirmed. Check the payment status and your staff permissions.",
+      );
+    }
+  } catch (error) {
+    console.error(
+      "Smart Cafe: Additional payment confirmation failed:",
+      error,
+    );
+
+    window.alert(
+      error instanceof Error
+        ? error.message
+        : "Failed to confirm additional payment.",
+    );
+  }
+}
+
+  // ========================================================
+  // UPDATE ADDITIONAL BATCH KITCHEN STATUS
+  // ========================================================
+
+  async function handleAdditionalBatchStatusChange(
+  batch: OrderAdditionBatch,
+  nextStatus: OrderAdditionBatch["status"],
+) {
+  if (
+    nextStatus === "cancelled" &&
+    !window.confirm(
+      `Cancel additional batch ${batch.id} from order ${currentOrder.id}?`,
+    )
+  ) {
+    return;
+  }
+
+  try {
+    const success = await updateAdditionalBatchStatus(
+      currentOrder.id,
+      batch.id,
+      nextStatus,
+    );
+
+    if (!success) {
+      window.alert(
+        "Additional batch status could not be updated. Check its payment and current status.",
+      );
+    }
+  } catch (error) {
+    console.error(
+      "Smart Cafe: Additional batch status update failed:",
+      error,
+    );
+
+    window.alert(
+      error instanceof Error
+        ? error.message
+        : "Failed to update additional batch status.",
+    );
+  }
+}
+
+  // ========================================================
+  // PAGE
+  // ========================================================
 
   return (
     <section
@@ -210,7 +422,10 @@ function handleStatusChange(nextStatus: OrderStatus) {
         </Link>
       </div>
 
-      {/* Header */}
+      {/* ================================================== */}
+      {/* HEADER */}
+      {/* ================================================== */}
+
       <div
         style={{
           display: "flex",
@@ -256,7 +471,10 @@ function handleStatusChange(nextStatus: OrderStatus) {
         </div>
       </div>
 
-      {/* Status management */}
+      {/* ================================================== */}
+      {/* ORIGINAL ORDER STATUS */}
+      {/* ================================================== */}
+
       <div
         style={{
           padding: "20px",
@@ -291,31 +509,38 @@ function handleStatusChange(nextStatus: OrderStatus) {
                 key={status}
                 type="button"
                 onClick={() => handleStatusChange(status)}
-                style={{
-                  padding: "10px 14px",
-                  borderRadius: "8px",
-                  border:
-                    status === "cancelled"
-                      ? "1px solid #dc2626"
-                      : "1px solid #ccc",
-                  cursor: "pointer",
-                  background: "#fff",
-                  color:
-                    status === "cancelled"
-                      ? "#dc2626"
-                      : "inherit",
-                  fontWeight:
-                    status === "cancelled" ? 600 : 400,
-                }}
+                style={
+                  status === "cancelled"
+                    ? dangerButtonStyle
+                    : buttonStyle
+                }
               >
                 {formatStatus(status)}
               </button>
             ))}
           </div>
         )}
+
+        {currentOrder.paymentStatus !== "paid" &&
+          currentOrder.status !== "cancelled" &&
+          currentOrder.status !== "completed" && (
+            <p
+              style={{
+                marginTop: "14px",
+                color: "#b45309",
+                fontSize: "14px",
+              }}
+            >
+              Original order payment must be verified
+              before its kitchen workflow can progress.
+            </p>
+          )}
       </div>
 
-      {/* Customer information */}
+      {/* ================================================== */}
+      {/* CUSTOMER INFORMATION */}
+      {/* ================================================== */}
+
       <div
         style={{
           padding: "20px",
@@ -346,7 +571,10 @@ function handleStatusChange(nextStatus: OrderStatus) {
         )}
       </div>
 
-      {/* Order information */}
+      {/* ================================================== */}
+      {/* ORDER INFORMATION */}
+      {/* ================================================== */}
+
       <div
         style={{
           padding: "20px",
@@ -385,9 +613,23 @@ function handleStatusChange(nextStatus: OrderStatus) {
             {currentOrder.queueEntryId}
           </p>
         )}
+
+        <p
+          style={{
+            color: "#666",
+            fontSize: "13px",
+            marginBottom: 0,
+          }}
+        >
+          Additional items remain attached to this
+          original order and its existing table.
+        </p>
       </div>
 
-      {/* Payment is displayed separately from kitchen workflow. */}
+      {/* ================================================== */}
+      {/* ORIGINAL ORDER PAYMENT */}
+      {/* ================================================== */}
+
       <div
         style={{
           padding: "20px",
@@ -396,20 +638,44 @@ function handleStatusChange(nextStatus: OrderStatus) {
           marginBottom: "20px",
         }}
       >
-        <h2>Payment</h2>
+        <h2>Original Order Payment</h2>
 
         <p>
           <strong>Method:</strong>{" "}
-          {formatPaymentMethod(currentOrder.paymentMethod)}
+          {formatPaymentMethod(
+            currentOrder.paymentMethod,
+          )}
         </p>
 
         <p>
           <strong>Status:</strong>{" "}
-          {formatPaymentStatus(currentOrder.paymentStatus)}
+          {formatPaymentStatus(
+            currentOrder.paymentStatus,
+          )}
+        </p>
+
+        <p>
+          <strong>Original Order Total:</strong>{" "}
+          {formatCurrency(currentOrder.totalAmount)}
+        </p>
+
+        <p
+          style={{
+            color: "#666",
+            fontSize: "13px",
+            marginBottom: 0,
+          }}
+        >
+          Additional batch payments are managed
+          separately below. They do not modify this
+          original payment record.
         </p>
       </div>
 
-      {/* Order items */}
+      {/* ================================================== */}
+      {/* ORIGINAL ORDER ITEMS */}
+      {/* ================================================== */}
+
       <div
         style={{
           padding: "20px",
@@ -418,10 +684,10 @@ function handleStatusChange(nextStatus: OrderStatus) {
           marginBottom: "20px",
         }}
       >
-        <h2>Order Items</h2>
+        <h2>Original Order Items</h2>
 
         {currentOrder.items.length === 0 ? (
-          <p>No order items found.</p>
+          <p>No original order items found.</p>
         ) : (
           <div style={{ display: "grid", gap: "10px" }}>
             {currentOrder.items.map((item, index) => (
@@ -459,46 +725,10 @@ function handleStatusChange(nextStatus: OrderStatus) {
         )}
       </div>
 
-      {/* Additional items */}
-      {currentOrder.additionalItems.length > 0 && (
-        <div
-          style={{
-            padding: "20px",
-            border: "1px solid #ddd",
-            borderRadius: "14px",
-            marginBottom: "20px",
-          }}
-        >
-          <h2>Additional Items</h2>
+      {/* ================================================== */}
+      {/* ADDITIONAL ITEM BATCHES */}
+      {/* ================================================== */}
 
-          {currentOrder.additionalItems.map(
-            (item, index) => (
-              <div
-                key={`${item.name}-${index}`}
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  gap: "16px",
-                  padding: "8px 0",
-                  borderBottom: "1px solid #eee",
-                }}
-              >
-                <span>
-                  {item.name} × {item.quantity}
-                </span>
-
-                <strong>
-                  {formatCurrency(
-                    item.unitPrice * item.quantity,
-                  )}
-                </strong>
-              </div>
-            ),
-          )}
-        </div>
-      )}
-
-      {/* Bill summary */}
       <div
         style={{
           padding: "20px",
@@ -507,7 +737,356 @@ function handleStatusChange(nextStatus: OrderStatus) {
           marginBottom: "20px",
         }}
       >
-        <h2>Bill Summary</h2>
+        <h2>Additional Items & Payments</h2>
+
+        <p style={{ color: "#666" }}>
+          Every Order More checkout creates a separate
+          payment batch under the same original order.
+        </p>
+
+        {additionalBatches.length === 0 ? (
+          <>
+            {currentOrder.additionalItems.length === 0 ? (
+              <p>No additional items have been ordered.</p>
+            ) : (
+              <>
+                <p>
+                  Legacy additional items are available,
+                  but no separate payment batch records
+                  exist for them.
+                </p>
+
+                {currentOrder.additionalItems.map(
+                  (item, index) => (
+                    <div
+                      key={`${item.name}-${index}`}
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        gap: "16px",
+                        padding: "8px 0",
+                        borderBottom: "1px solid #eee",
+                      }}
+                    >
+                      <span>
+                        {item.name} × {item.quantity}
+                      </span>
+
+                      <strong>
+                        {formatCurrency(
+                          item.unitPrice * item.quantity,
+                        )}
+                      </strong>
+                    </div>
+                  ),
+                )}
+              </>
+            )}
+          </>
+        ) : (
+          <div
+            style={{
+              display: "grid",
+              gap: "18px",
+              marginTop: "18px",
+            }}
+          >
+            {additionalBatches.map((batch, index) => {
+              const nextBatchStatuses =
+                getNextBatchStatuses(batch.status);
+
+              const canConfirmPayment =
+                !isOrderTerminal &&
+                batch.status === "payment-pending" &&
+                batch.paymentStatus === "pending" &&
+                (
+                  batch.paymentMethod === "upi" ||
+                  batch.paymentMethod === "counter"
+                );
+
+              return (
+                <div
+                  key={batch.id}
+                  style={{
+                    padding: "18px",
+                    border: "1px solid #ddd",
+                    borderRadius: "12px",
+                    background: "#fafafa",
+                  }}
+                >
+                  {/* Batch heading */}
+
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      gap: "12px",
+                      flexWrap: "wrap",
+                    }}
+                  >
+                    <div>
+                      <h3 style={{ margin: "0 0 6px" }}>
+                        Additional Batch {index + 1}
+                      </h3>
+
+                      <p
+                        style={{
+                          margin: 0,
+                          color: "#666",
+                          fontSize: "12px",
+                          wordBreak: "break-all",
+                        }}
+                      >
+                        Batch ID: {batch.id}
+                      </p>
+                    </div>
+
+                    <strong>
+                      {formatBatchStatus(batch.status)}
+                    </strong>
+                  </div>
+
+                  {/* Batch items */}
+
+                  <h4>Items</h4>
+
+                  <div style={{ display: "grid", gap: "8px" }}>
+                    {batch.items.map((item, itemIndex) => (
+                      <div
+                        key={`${item.name}-${itemIndex}`}
+                        style={{
+                          display: "flex",
+                          justifyContent: "space-between",
+                          gap: "12px",
+                          padding: "8px 0",
+                          borderBottom: "1px solid #e5e5e5",
+                        }}
+                      >
+                        <div>
+                          <strong>{item.name}</strong>
+
+                          <p
+                            style={{
+                              margin: "4px 0 0",
+                              color: "#666",
+                              fontSize: "13px",
+                            }}
+                          >
+                            Quantity: {item.quantity}
+                          </p>
+                        </div>
+
+                        <strong>
+                          {formatCurrency(
+                            item.unitPrice * item.quantity,
+                          )}
+                        </strong>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Batch payment */}
+
+                  <div
+                    style={{
+                      marginTop: "16px",
+                      padding: "14px",
+                      background: "#fff",
+                      borderRadius: "8px",
+                    }}
+                  >
+                    <h4 style={{ marginTop: 0 }}>
+                      Batch Payment
+                    </h4>
+
+                    <p>
+                      <strong>Method:</strong>{" "}
+                      {formatPaymentMethod(
+                        batch.paymentMethod,
+                      )}
+                    </p>
+
+                    <p>
+                      <strong>Payment Status:</strong>{" "}
+                      {formatPaymentStatus(
+                        batch.paymentStatus,
+                      )}
+                    </p>
+
+                    <p>
+                      <strong>Subtotal:</strong>{" "}
+                      {formatCurrency(batch.subtotal)}
+                    </p>
+
+                    <p>
+                      <strong>GST:</strong>{" "}
+                      {formatCurrency(batch.taxAmount)}
+                    </p>
+
+                    <p>
+                      <strong>Batch Total:</strong>{" "}
+                      {formatCurrency(batch.totalAmount)}
+                    </p>
+
+                    <p>
+                      <strong>Created:</strong>{" "}
+                      {formatDate(batch.createdAt)}
+                    </p>
+
+                    <p>
+                      <strong>Last Updated:</strong>{" "}
+                      {formatDate(batch.updatedAt)}
+                    </p>
+
+                    {/* Confirm payment */}
+
+                    {canConfirmPayment && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleAdditionalPaymentConfirmation(
+                            batch,
+                          )
+                        }
+                        style={{
+                          ...buttonStyle,
+                          background: "#166534",
+                          color: "#fff",
+                          border: "1px solid #166534",
+                          marginTop: "8px",
+                        }}
+                      >
+                        Confirm Additional Payment
+                      </button>
+                    )}
+
+                    {/* Card payment warning */}
+
+                    {batch.status === "payment-pending" &&
+                      batch.paymentStatus === "pending" &&
+                      batch.paymentMethod === "card" && (
+                        <p
+                          style={{
+                            color: "#b45309",
+                            fontSize: "13px",
+                          }}
+                        >
+                          Card payment is awaiting real
+                          gateway verification. Manual
+                          confirmation is disabled.
+                        </p>
+                      )}
+                  </div>
+
+                  {/* Batch kitchen workflow */}
+
+                  <div style={{ marginTop: "16px" }}>
+                    <h4>Additional Items Kitchen Status</h4>
+
+                    <p>
+                      Current status:{" "}
+                      <strong>
+                        {formatBatchStatus(batch.status)}
+                      </strong>
+                    </p>
+
+                    {batch.paymentStatus !== "paid" &&
+                      batch.status !== "cancelled" && (
+                        <p
+                          style={{
+                            color: "#b45309",
+                            fontSize: "13px",
+                          }}
+                        >
+                          Payment must be verified before
+                          these additional items can enter
+                          kitchen processing.
+                        </p>
+                      )}
+
+                    {nextBatchStatuses.length === 0 ? (
+                      <p style={{ color: "#666" }}>
+                        No further batch status changes
+                        are available.
+                      </p>
+                    ) : (
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: "10px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        {nextBatchStatuses.map(
+                          (nextStatus) => {
+                            const isKitchenProgress =
+                              [
+                                "accepted",
+                                "preparing",
+                                "ready",
+                                "served",
+                              ].includes(nextStatus);
+
+                            const disabled =
+                              isOrderTerminal ||
+                              (
+                                isKitchenProgress &&
+                                batch.paymentStatus !== "paid"
+                              );
+
+                            return (
+                              <button
+                                key={nextStatus}
+                                type="button"
+                                disabled={disabled}
+                                onClick={() =>
+                                  handleAdditionalBatchStatusChange(
+                                    batch,
+                                    nextStatus,
+                                  )
+                                }
+                                style={{
+                                  ...(nextStatus === "cancelled"
+                                    ? dangerButtonStyle
+                                    : buttonStyle),
+                                  opacity: disabled ? 0.5 : 1,
+                                  cursor: disabled
+                                    ? "not-allowed"
+                                    : "pointer",
+                                }}
+                              >
+                                {nextStatus === "cancelled"
+                                  ? "Cancel Batch"
+                                  : formatBatchStatus(
+                                      nextStatus,
+                                    )}
+                              </button>
+                            );
+                          },
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* ================================================== */}
+      {/* ORIGINAL BILL SUMMARY */}
+      {/* ================================================== */}
+
+      <div
+        style={{
+          padding: "20px",
+          border: "1px solid #ddd",
+          borderRadius: "14px",
+          marginBottom: "20px",
+        }}
+      >
+        <h2>Original Order Bill Summary</h2>
 
         <p>
           <strong>Subtotal:</strong>{" "}
@@ -520,11 +1099,26 @@ function handleStatusChange(nextStatus: OrderStatus) {
         </p>
 
         <h2>
-          Total: {formatCurrency(currentOrder.totalAmount)}
+          Original Total:{" "}
+          {formatCurrency(currentOrder.totalAmount)}
         </h2>
+
+        <p
+          style={{
+            color: "#666",
+            fontSize: "13px",
+          }}
+        >
+          Additional batch totals are displayed
+          separately above and are not added to or
+          substituted for the original order total.
+        </p>
       </div>
 
-      {/* Gaming */}
+      {/* ================================================== */}
+      {/* GAMING */}
+      {/* ================================================== */}
+
       {currentOrder.gamingSessionId && (
         <div
           style={{
@@ -549,7 +1143,10 @@ function handleStatusChange(nextStatus: OrderStatus) {
         </div>
       )}
 
-      {/* Order notes */}
+      {/* ================================================== */}
+      {/* ORDER NOTES */}
+      {/* ================================================== */}
+
       {currentOrder.orderNotes && (
         <div
           style={{
@@ -566,4 +1163,3 @@ function handleStatusChange(nextStatus: OrderStatus) {
     </section>
   );
 }
-

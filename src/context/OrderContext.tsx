@@ -1,10 +1,19 @@
-
 import {
   createContext,
   useContext,
+  useEffect,
+  useMemo,
   useState,
   type ReactNode,
 } from "react";
+
+import {
+  createFirestoreOrder,
+  updateFirestoreOrder,
+  subscribeToCustomerOrders,
+  subscribeToStaffOrders,
+  type FirestoreOrder,
+} from "../services/orderFirestore";
 
 import { useTable } from "./TableContext";
 import { useGaming } from "./GamingContext";
@@ -19,6 +28,7 @@ import type {
   OrderStatus,
   OrderType,
   PaymentMethod,
+  OrderAdditionBatch,
 } from "../types/Order";
 
 import type { MenuItem } from "../types/Menu";
@@ -27,17 +37,26 @@ import { canChangeOrderStatus } from "../utils/orderStatus";
 import { recordStaffHistoryEvent } from "../utils/staffHistory";
 
 const ORDERS_STORAGE_KEY = "smart-cafe-orders";
-const NEXT_ORDER_NUMBER_STORAGE_KEY = "smart-cafe-next-order-number";
 
 export const ORDER_LIFECYCLE_EVENT = "smart-cafe-order-lifecycle";
 
+// ============================================================
+// INPUT TYPES
+// ============================================================
+
 export interface CreateOrderInput {
   customerId?: string;
+
+  // Firebase UID owning this new order.
+  // This is separate from the cafe customer profile ID.
+  ownerUid?: string;
+
   customer: {
     name: string;
     phone?: string;
     email?: string;
   };
+
   items: {
     cartItemId?: string;
     menuItemId: string;
@@ -53,6 +72,7 @@ export interface CreateOrderInput {
     specialInstructions?: string;
     image?: string;
   }[];
+
   type: OrderType;
   paymentMethod: PaymentMethod;
   orderNotes?: string;
@@ -61,32 +81,73 @@ export interface CreateOrderInput {
   queueEntryId?: string;
 }
 
+export interface AddOrderItemsInput {
+  items: CreateOrderInput["items"];
+  paymentMethod: PaymentMethod;
+}
+
+// ============================================================
+// CONTEXT TYPE
+// ============================================================
+
 interface OrderContextType {
   orders: Order[];
-  createOrder: (input: CreateOrderInput) => Order | null;
+
+  createOrder: (
+    input: CreateOrderInput,
+  ) => Promise<Order | null>;
+
+  addItemsToOrder: (
+    orderId: string,
+    input: AddOrderItemsInput,
+  ) => Promise<OrderAdditionBatch | null>;
+
   getOrderById: (orderId: string) => Order | undefined;
+
   getCustomerOrders: (customerId?: string) => Order[];
-  updateOrderStatus: (orderId: string, status: OrderStatus) => boolean;
-  cancelOrder: (orderId: string) => boolean;
-  confirmPayment: (orderId: string) => boolean;
+
+  updateOrderStatus: (
+    orderId: string,
+    status: OrderStatus,
+  ) => Promise<boolean>;
+
+  updateAdditionalBatchStatus: (
+    orderId: string,
+    batchId: string,
+    status: OrderAdditionBatch["status"],
+  ) => Promise<boolean>;
+
+  cancelOrder: (orderId: string) => Promise<boolean>;
+
+  confirmPayment: (orderId: string) => Promise<boolean>;
+
+  confirmAdditionalPayment: (
+    orderId: string,
+    batchId: string,
+  ) => Promise<boolean>;
 }
 
 const OrderContext =
   createContext<OrderContextType | undefined>(undefined);
 
 // ============================================================
-// LOAD AND SAVE ORDERS
+// LOAD HISTORICAL ORDERS
 // ============================================================
 
+// Existing localStorage orders are kept as legacy records.
+// They are not modified or migrated by this provider.
 function loadOrders(): Order[] {
   try {
     const stored = localStorage.getItem(ORDERS_STORAGE_KEY);
+
     if (!stored) return [];
 
     const parsed: unknown = JSON.parse(stored);
 
     if (!Array.isArray(parsed)) {
-      console.warn("Smart Cafe: Stored orders data is not an array.");
+      console.warn(
+        "Smart Cafe: Stored orders data is not an array.",
+      );
       return [];
     }
 
@@ -110,61 +171,22 @@ function loadOrders(): Order[] {
           savedGstRate <= 100
             ? savedGstRate
             : 5,
+
+        additionalItems: Array.isArray(order.additionalItems)
+          ? order.additionalItems
+          : [],
+
+        additionalBatches: Array.isArray(order.additionalBatches)
+          ? order.additionalBatches
+          : [],
       };
     }) as Order[];
   } catch (error) {
-    console.error("Smart Cafe: Failed to load orders:", error);
-    return [];
-  }
-}
-
-function saveOrders(orders: Order[]): void {
-  try {
-    localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(orders));
-  } catch (error) {
-    console.error("Smart Cafe: Failed to save orders:", error);
-    throw new Error("The order could not be saved. Please try again.");
-  }
-}
-
-// Generate and persist the next customer-facing order ID number.
-// Stop order creation if the counter cannot be saved.
-
-function getNextOrderNumber(): number {
-  try {
-    const stored = localStorage.getItem(
-      NEXT_ORDER_NUMBER_STORAGE_KEY,
-    );
-
-    const currentNumber = stored
-      ? Number(stored)
-      : 1000;
-
-    const nextNumber =
-      Number.isSafeInteger(currentNumber) &&
-      currentNumber >= 1000
-        ? currentNumber + 1
-        : 1001;
-
-    if (!Number.isSafeInteger(nextNumber)) {
-      throw new Error("Order number limit reached.");
-    }
-
-    localStorage.setItem(
-      NEXT_ORDER_NUMBER_STORAGE_KEY,
-      String(nextNumber),
-    );
-
-    return nextNumber;
-  } catch (error) {
     console.error(
-      "Smart Cafe: Failed to generate order number:",
+      "Smart Cafe: Failed to load historical orders:",
       error,
     );
-
-    throw new Error(
-      "Unable to generate an order number. Please try again.",
-    );
+    return [];
   }
 }
 
@@ -301,17 +323,7 @@ function validateOrderInput(
 }
 
 // ============================================================
-// VALIDATE CART ITEMS AGAINST THE CURRENT MENU
-//
-// The cart contains snapshots of menu items.
-// The current menu is the source of truth.
-//
-// This prevents orders with:
-// - Deleted menu items
-// - Unavailable menu items
-// - Outdated product prices
-// - Removed customizations
-// - Outdated customization prices
+// VALIDATE CART ITEMS AGAINST CURRENT MENU
 // ============================================================
 
 function validateCurrentMenuItems(
@@ -321,15 +333,12 @@ function validateCurrentMenuItems(
   const PRICE_TOLERANCE = 0.000001;
 
   for (const cartItem of input.items) {
-    // Find the latest version of this menu item.
     const menuItem = getItemById(cartItem.menuItemId);
 
-    // Check whether the menu item still exists.
     if (!menuItem) {
       return `"${cartItem.name}" is no longer available in the menu. Please remove it from your cart.`;
     }
 
-    // Check whether the menu item is available.
     if (menuItem.isAvailable !== true) {
       return `"${menuItem.name}" is currently unavailable. Please remove it from your cart.`;
     }
@@ -343,12 +352,10 @@ function validateCurrentMenuItems(
       return `The current price for "${menuItem.name}" is invalid. Please contact staff.`;
     }
 
-    // Check whether the product name has changed.
     if (cartItem.name !== menuItem.name) {
       return `"${menuItem.name}" has been updated. Please remove the old cart item and add it again.`;
     }
 
-    // Check whether the base price has changed.
     if (
       Math.abs(cartItem.basePrice - currentPrice) >
       PRICE_TOLERANCE
@@ -356,7 +363,6 @@ function validateCurrentMenuItems(
       return `The price of "${menuItem.name}" has changed. Please remove it from your cart and add it again.`;
     }
 
-    // Get current and selected customizations.
     const currentCustomizations =
       menuItem.customizations ?? [];
 
@@ -368,20 +374,17 @@ function validateCurrentMenuItems(
     let customizationTotal = 0;
 
     for (const selected of selectedCustomizations) {
-      // Prevent duplicate customization selections.
       if (selectedIds.has(selected.id)) {
         return `Duplicate customization detected for "${menuItem.name}". Please update your cart.`;
       }
 
       selectedIds.add(selected.id);
 
-      // Find the current customization by ID.
       const currentCustomization =
         currentCustomizations.find(
           (option) => option.id === selected.id,
         );
 
-      // Reject customizations that were removed.
       if (!currentCustomization) {
         return `A customization for "${menuItem.name}" is no longer available. Please remove the item and add it again.`;
       }
@@ -401,7 +404,6 @@ function validateCurrentMenuItems(
         return `A customization price for "${menuItem.name}" is invalid. Please contact staff.`;
       }
 
-      // Check customization name and price.
       if (
         selected.name !== currentCustomization.name ||
         Math.abs(
@@ -415,11 +417,9 @@ function validateCurrentMenuItems(
       customizationTotal += currentCustomizationPrice;
     }
 
-    // Calculate the expected unit price from current menu data.
     const expectedUnitPrice =
       currentPrice + customizationTotal;
 
-    // Reject outdated or manipulated cart totals.
     if (
       Math.abs(
         cartItem.unitPrice - expectedUnitPrice,
@@ -441,7 +441,6 @@ export function OrderProvider({
 }: {
   children: ReactNode;
 }) {
-  // Access the current menu so checkout can validate cart snapshots.
   const { getItemById } = useMenu();
 
   const {
@@ -462,7 +461,12 @@ export function OrderProvider({
   } = useReservation();
 
   const { settings } = useSettings();
-  const { role } = useAuth();
+
+  const {
+    user,
+    role,
+    loading: authLoading,
+  } = useAuth();
 
   const {
     startGamingSession,
@@ -472,40 +476,152 @@ export function OrderProvider({
     updateGamingSessionStatus,
   } = useGaming();
 
-  const [orders, setOrders] = useState<Order[]>(loadOrders);
+  // Historical localStorage orders are read-only.
+  const [legacyOrders] = useState<Order[]>(loadOrders);
+
+  // New orders are stored in Firestore.
+  const [firestoreOrders, setFirestoreOrders] =
+    useState<FirestoreOrder[]>([]);
+
+  // Never use local development identities as Firebase UIDs.
+  const firebaseUid =
+    user?.uid && !user.uid.startsWith("local-")
+      ? user.uid
+      : null;
 
   // ==========================================================
-  // CREATE ORDER
+  // PERSIST FIRESTORE ORDER
   // ==========================================================
 
-  function createOrder(input: CreateOrderInput): Order | null {
+  async function persistFirestoreOrder(
+    order: Order,
+  ): Promise<void> {
+    const ownerUid = (
+      order as Order & { ownerUid?: string }
+    ).ownerUid;
+
+    if (!ownerUid) {
+      throw new Error(
+        "Historical orders are read-only and cannot be modified.",
+      );
+    }
+
+    const isOwner = user?.uid === ownerUid;
+    const isStaffOrAdmin =
+      role === "staff" || role === "admin";
+
+    if (!user?.uid || (!isOwner && !isStaffOrAdmin)) {
+      throw new Error(
+        "You are not authorized to modify this order.",
+      );
+    }
+
+    await updateFirestoreOrder({
+      ...order,
+      ownerUid,
+    });
+
+    setFirestoreOrders((previousOrders) =>
+      previousOrders.map((existingOrder) =>
+        existingOrder.id === order.id
+          ? { ...order, ownerUid }
+          : existingOrder,
+      ),
+    );
+  }
+
+  // ==========================================================
+  // VISIBLE ORDERS
+  // ==========================================================
+
+  const orders = useMemo(() => {
+    if (role === "admin" || role === "staff") {
+      return [...legacyOrders, ...firestoreOrders];
+    }
+
+    if (!firebaseUid) {
+      return [];
+    }
+
+    return firestoreOrders.filter(
+      (order) => order.ownerUid === firebaseUid,
+    );
+  }, [legacyOrders, firestoreOrders, role, firebaseUid]);
+
+  // ==========================================================
+  // FIRESTORE SUBSCRIPTION
+  // ==========================================================
+
+  useEffect(() => {
+    if (authLoading || !firebaseUid) {
+      setFirestoreOrders([]);
+      return;
+    }
+
+    const handleOrders = (
+      loadedOrders: FirestoreOrder[],
+    ) => {
+      setFirestoreOrders(loadedOrders);
+    };
+
+    const handleError = (error: Error) => {
+      console.error(
+        "Smart Cafe: Firestore order subscription failed:",
+        error,
+      );
+    };
+
+    if (role === "admin" || role === "staff") {
+      return subscribeToStaffOrders(
+        handleOrders,
+        handleError,
+      );
+    }
+
+    return subscribeToCustomerOrders(
+      firebaseUid,
+      handleOrders,
+      handleError,
+    );
+  }, [authLoading, firebaseUid, role]);
+
+  // ==========================================================
+  // CREATE NEW ORDER
+  // ==========================================================
+
+  async function createOrder(
+    input: CreateOrderInput,
+  ): Promise<Order | null> {
+    if (!firebaseUid) {
+      throw new Error(
+        "Please sign in as a customer before placing an order.",
+      );
+    }
+
+    if (input.ownerUid !== firebaseUid) {
+      throw new Error(
+        "The order owner does not match the signed-in account.",
+      );
+    }
+
     if (!settings.restaurantOpen) {
       throw new Error(
         "Smart Cafe is currently closed and cannot accept new orders.",
       );
     }
 
-    // Validate the basic order input.
     const validationError = validateOrderInput(input);
 
     if (validationError) {
       throw new Error(validationError);
     }
 
-    // Validate every cart item against the current menu.
     const menuValidationError =
-      validateCurrentMenuItems(
-        input,
-        getItemById,
-      );
+      validateCurrentMenuItems(input, getItemById);
 
     if (menuValidationError) {
       throw new Error(menuValidationError);
     }
-
-    // ========================================================
-    // PAYMENT METHOD AVAILABILITY
-    // ========================================================
 
     const paymentMethodEnabled =
       input.paymentMethod === "upi"
@@ -520,9 +636,9 @@ export function OrderProvider({
       );
     }
 
-    // ========================================================
+    // --------------------------------------------------------
     // RESERVATION VALIDATION
-    // ========================================================
+    // --------------------------------------------------------
 
     let checkedInReservation = false;
 
@@ -533,7 +649,9 @@ export function OrderProvider({
         );
       }
 
-      const reservation = getReservationById(input.reservationId);
+      const reservation = getReservationById(
+        input.reservationId,
+      );
 
       if (!reservation) {
         throw new Error(
@@ -560,7 +678,8 @@ export function OrderProvider({
       }
 
       const existingReservationOrder = orders.find(
-        (order) => order.reservationId === input.reservationId,
+        (order) =>
+          order.reservationId === input.reservationId,
       );
 
       if (existingReservationOrder) {
@@ -572,9 +691,9 @@ export function OrderProvider({
       checkedInReservation = true;
     }
 
-    // ========================================================
+    // --------------------------------------------------------
     // DINE-IN TABLE VALIDATION
-    // ========================================================
+    // --------------------------------------------------------
 
     if (input.type === "dine-in") {
       const selectedTable = tables.find(
@@ -611,7 +730,10 @@ export function OrderProvider({
           );
         }
 
-        const cleared = clearTableOrder(selectedTable.id, staleId);
+        const cleared = clearTableOrder(
+          selectedTable.id,
+          staleId,
+        );
 
         if (!cleared) {
           throw new Error(
@@ -620,7 +742,10 @@ export function OrderProvider({
         }
 
         if (selectedTable.status !== "reserved") {
-          updateTableStatus(selectedTable.id, "cleaning");
+          updateTableStatus(
+            selectedTable.id,
+            "cleaning",
+          );
         }
 
         throw new Error(
@@ -630,7 +755,10 @@ export function OrderProvider({
 
       if (
         selectedTable.status !== "available" &&
-        !(checkedInReservation && selectedTable.status === "reserved")
+        !(
+          checkedInReservation &&
+          selectedTable.status === "reserved"
+        )
       ) {
         throw new Error(
           `Table ${selectedTable.number} is no longer available. Please select another table.`,
@@ -638,12 +766,13 @@ export function OrderProvider({
       }
     }
 
-    // ========================================================
+    // --------------------------------------------------------
     // CREATE ORDER AND CALCULATE TOTALS
-    // ========================================================
+    // --------------------------------------------------------
 
-    const orderNumber = getNextOrderNumber();
-    const orderId = `SC${orderNumber}`;
+    const orderId =
+      `SC${crypto.randomUUID().replace(/-/g, "")}`;
+
     const now = new Date().toISOString();
 
     const orderItems: OrderItem[] = input.items.map(
@@ -651,7 +780,8 @@ export function OrderProvider({
     );
 
     const subtotal = orderItems.reduce(
-      (total, item) => total + item.unitPrice * item.quantity,
+      (total, item) =>
+        total + item.unitPrice * item.quantity,
       0,
     );
 
@@ -663,7 +793,7 @@ export function OrderProvider({
     const taxAmount = subtotal * (gstRate / 100);
     const totalAmount = subtotal + taxAmount;
 
-    // All payment methods remain pending until verified.
+    // Payment remains pending until manually verified.
     const paymentStatus = "pending" as const;
 
     const orderStatus: OrderStatus =
@@ -674,6 +804,7 @@ export function OrderProvider({
     const newOrder: Order = {
       id: orderId,
       customerId: input.customerId,
+      ownerUid: firebaseUid,
       customer: {
         name: input.customer.name.trim(),
         phone: input.customer.phone,
@@ -681,6 +812,7 @@ export function OrderProvider({
       },
       items: orderItems,
       additionalItems: [],
+      additionalBatches: [],
       type: input.type,
       status: orderStatus,
       paymentStatus,
@@ -698,28 +830,34 @@ export function OrderProvider({
       updatedAt: now,
     };
 
-    // ========================================================
+    // --------------------------------------------------------
     // ASSIGN TABLE TO ORDER
-    // ========================================================
+    // --------------------------------------------------------
 
     let tableAssigned = false;
 
-    // Preserve the original state so rollback can restore it.
     let originalTableStatus:
       | "available"
       | "reserved"
       | undefined;
 
     if (input.type === "dine-in" && input.tableId) {
-      const tableBeforeAssignment = getTableById(input.tableId);
+      const tableBeforeAssignment = getTableById(
+        input.tableId,
+      );
 
       if (
         tableBeforeAssignment &&
-        (tableBeforeAssignment.status === "available" ||
-          (checkedInReservation &&
-            tableBeforeAssignment.status === "reserved"))
+        (
+          tableBeforeAssignment.status === "available" ||
+          (
+            checkedInReservation &&
+            tableBeforeAssignment.status === "reserved"
+          )
+        )
       ) {
-        originalTableStatus = tableBeforeAssignment.status;
+        originalTableStatus =
+          tableBeforeAssignment.status;
       }
 
       tableAssigned = setTableOrder(
@@ -736,9 +874,9 @@ export function OrderProvider({
       }
     }
 
-    // ========================================================
+    // --------------------------------------------------------
     // START GAMING SESSION
-    // ========================================================
+    // --------------------------------------------------------
 
     const gamingEligible =
       input.type === "dine-in" ||
@@ -762,9 +900,9 @@ export function OrderProvider({
       }
     }
 
-    // ========================================================
-    // SAVE ORDER AND ROLL BACK ON FAILURE
-    // ========================================================
+    // --------------------------------------------------------
+    // SAVE TO FIRESTORE AND ROLL BACK ON FAILURE
+    // --------------------------------------------------------
 
     let reservationLinked = false;
 
@@ -782,10 +920,17 @@ export function OrderProvider({
         }
       }
 
-      const updatedOrders = [...orders, newOrder];
+      const firestoreOrder: FirestoreOrder = {
+        ...newOrder,
+        ownerUid: firebaseUid,
+      };
 
-      saveOrders(updatedOrders);
-      setOrders(updatedOrders);
+      await createFirestoreOrder(firestoreOrder);
+
+      setFirestoreOrders((previousOrders) => [
+        ...previousOrders,
+        firestoreOrder,
+      ]);
     } catch (error) {
       if (reservationLinked && input.reservationId) {
         try {
@@ -811,7 +956,6 @@ export function OrderProvider({
         }
       }
 
-      // Restore the table's original state after failed order saving.
       if (tableAssigned && input.tableId) {
         try {
           const cleared = clearTableOrder(
@@ -833,7 +977,9 @@ export function OrderProvider({
               originalTableStatus,
             );
 
-            const restoredTable = getTableById(input.tableId);
+            const restoredTable = getTableById(
+              input.tableId,
+            );
 
             if (
               restoredTable?.status !== originalTableStatus ||
@@ -885,32 +1031,195 @@ export function OrderProvider({
       throw error;
     }
 
-    // ========================================================
-    // RECORD ORDER HISTORY
-    // ========================================================
-
     recordStaffHistoryEvent({
       dedupeKey: `order-created-${newOrder.id}`,
       category: "order",
       title: "Order Created",
-      description: `Order ${newOrder.id} was created (${newOrder.type}).`,
+      description:
+        `Order ${newOrder.id} was created (${newOrder.type}).`,
       entityId: newOrder.id,
     });
 
-    console.log("SMART CAFE - ORDER CREATED:", newOrder);
+    console.log(
+      "SMART CAFE - ORDER CREATED:",
+      newOrder,
+    );
 
     return newOrder;
+  }
+
+  // ==========================================================
+  // ADD ITEMS TO AN EXISTING ORDER
+  // ==========================================================
+
+  async function addItemsToOrder(
+    orderId: string,
+    input: AddOrderItemsInput,
+  ): Promise<OrderAdditionBatch | null> {
+    if (!settings.restaurantOpen) {
+      throw new Error(
+        "Smart Cafe is currently closed and cannot accept additional items.",
+      );
+    }
+
+    const currentOrder = orders.find(
+      (order) => order.id === orderId,
+    );
+
+    if (!currentOrder) {
+      throw new Error(
+        "The original order could not be found.",
+      );
+    }
+
+    if (
+      currentOrder.type !== "dine-in" &&
+      currentOrder.type !== "waiting-lounge"
+    ) {
+      throw new Error(
+        "Additional items can only be added to dine-in or waiting-lounge orders.",
+      );
+    }
+
+    if (
+      currentOrder.status === "completed" ||
+      currentOrder.status === "cancelled"
+    ) {
+      throw new Error(
+        "Additional items cannot be added to a completed or cancelled order.",
+      );
+    }
+
+    const paymentMethodEnabled =
+      input.paymentMethod === "upi"
+        ? settings.upiPaymentsEnabled
+        : input.paymentMethod === "card"
+          ? settings.cardPaymentsEnabled
+          : settings.counterPaymentsEnabled;
+
+    if (!paymentMethodEnabled) {
+      throw new Error(
+        "This payment method is currently disabled. Please select another payment method.",
+      );
+    }
+
+    const validationInput: CreateOrderInput = {
+      customer: currentOrder.customer,
+      customerId: currentOrder.customerId,
+      ownerUid: (
+        currentOrder as Order & { ownerUid?: string }
+      ).ownerUid,
+      items: input.items,
+      type: currentOrder.type,
+      paymentMethod: input.paymentMethod,
+      tableId: currentOrder.tableId,
+    };
+
+    const validationError =
+      validateOrderInput(validationInput);
+
+    if (validationError) {
+      throw new Error(validationError);
+    }
+
+    const menuValidationError =
+      validateCurrentMenuItems(
+        validationInput,
+        getItemById,
+      );
+
+    if (menuValidationError) {
+      throw new Error(menuValidationError);
+    }
+
+    const batchItems: OrderItem[] =
+      input.items.map(convertCartItemToOrderItem);
+
+    const subtotal = batchItems.reduce(
+      (total, item) =>
+        total + item.unitPrice * item.quantity,
+      0,
+    );
+
+    const gstRate = Math.max(
+      0,
+      Math.min(100, Number(settings.gstRate) || 0),
+    );
+
+    const taxAmount = subtotal * (gstRate / 100);
+    const totalAmount = subtotal + taxAmount;
+
+    const now = new Date().toISOString();
+
+    const batchId =
+      `${orderId}-A${Date.now()}-` +
+      Math.random().toString(36).slice(2, 8);
+
+    const newBatch: OrderAdditionBatch = {
+      id: batchId,
+      items: batchItems,
+      status: "payment-pending",
+      paymentStatus: "pending",
+      paymentMethod: input.paymentMethod,
+      subtotal,
+      gstRate,
+      taxAmount,
+      totalAmount,
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    const updatedOrder: Order = {
+      ...currentOrder,
+      additionalItems: [
+        ...(currentOrder.additionalItems ?? []),
+        ...batchItems,
+      ],
+      additionalBatches: [
+        ...(currentOrder.additionalBatches ?? []),
+        newBatch,
+      ],
+      updatedAt: now,
+    };
+
+    await persistFirestoreOrder(updatedOrder);
+
+    recordStaffHistoryEvent({
+      dedupeKey: `order-addition-created-${batchId}`,
+      category: "order",
+      title: "Additional Items Added",
+      description:
+        `An additional item batch was added to order ${orderId}. ` +
+        `Additional amount: ${totalAmount.toFixed(2)}.`,
+      entityId: orderId,
+    });
+
+    console.log(
+      "SMART CAFE - ADDITIONAL ITEMS ADDED:",
+      {
+        orderId,
+        batch: newBatch,
+      },
+    );
+
+    return newBatch;
   }
 
   // ==========================================================
   // ORDER LOOKUPS
   // ==========================================================
 
-  function getOrderById(orderId: string): Order | undefined {
-    return orders.find((order) => order.id === orderId);
+  function getOrderById(
+    orderId: string,
+  ): Order | undefined {
+    return orders.find(
+      (order) => order.id === orderId,
+    );
   }
 
-  function getCustomerOrders(customerId?: string): Order[] {
+  function getCustomerOrders(
+    customerId?: string,
+  ): Order[] {
     if (!customerId) return orders;
 
     return orders.filter(
@@ -922,7 +1231,9 @@ export function OrderProvider({
   // CLEAN UP GAMING FOR TERMINAL ORDERS
   // ==========================================================
 
-  function cleanupGamingForOrder(order: Order): void {
+  function cleanupGamingForOrder(
+    order: Order,
+  ): void {
     if (
       order.type !== "dine-in" &&
       order.type !== "waiting-lounge"
@@ -935,7 +1246,9 @@ export function OrderProvider({
       : undefined;
 
     if (!gamingSession) {
-      gamingSession = getGamingSessionByOrderId(order.id);
+      gamingSession = getGamingSessionByOrderId(
+        order.id,
+      );
     }
 
     if (!gamingSession) return;
@@ -949,11 +1262,14 @@ export function OrderProvider({
 
     endGamingSession(gamingSession.id);
 
-    console.log("SMART CAFE - GAMING SESSION CLEANED UP:", {
-      orderId: order.id,
-      gamingSessionId: gamingSession.id,
-      orderStatus: order.status,
-    });
+    console.log(
+      "SMART CAFE - GAMING SESSION CLEANED UP:",
+      {
+        orderId: order.id,
+        gamingSessionId: gamingSession.id,
+        orderStatus: order.status,
+      },
+    );
   }
 
   // ==========================================================
@@ -979,20 +1295,28 @@ export function OrderProvider({
   // UPDATE ORDER STATUS
   // ==========================================================
 
-  function updateOrderStatus(
+  async function updateOrderStatus(
     orderId: string,
     nextStatus: OrderStatus,
-  ): boolean {
+  ): Promise<boolean> {
     const currentOrder = orders.find(
       (order) => order.id === orderId,
     );
 
     if (!currentOrder) {
-      console.error("Smart Cafe: Order not found:", orderId);
+      console.error(
+        "Smart Cafe: Order not found:",
+        orderId,
+      );
       return false;
     }
 
-    if (!canChangeOrderStatus(currentOrder.status, nextStatus)) {
+    if (
+      !canChangeOrderStatus(
+        currentOrder.status,
+        nextStatus,
+      )
+    ) {
       console.error(
         `Smart Cafe: Invalid order status transition: ${currentOrder.status} → ${nextStatus}`,
       );
@@ -1023,38 +1347,85 @@ export function OrderProvider({
       return false;
     }
 
+    if (nextStatus === "completed") {
+      const unfinishedBatches = (
+        currentOrder.additionalBatches ?? []
+      ).filter(
+        (batch) =>
+          batch.status !== "served" &&
+          batch.status !== "cancelled",
+      );
+
+      if (unfinishedBatches.length > 0) {
+        console.warn(
+          "Smart Cafe: The order cannot be completed while additional batches are unfinished.",
+          {
+            orderId,
+            unfinishedBatchIds: unfinishedBatches.map(
+              (batch) => batch.id,
+            ),
+          },
+        );
+
+        return false;
+      }
+    }
+
     const previousStatus = currentOrder.status;
+    const now = new Date().toISOString();
 
     const updatedOrder: Order = {
       ...currentOrder,
       status: nextStatus,
-      updatedAt: new Date().toISOString(),
+      additionalBatches:
+        nextStatus === "cancelled"
+          ? (currentOrder.additionalBatches ?? []).map(
+              (batch) =>
+                batch.status === "served" ||
+                batch.status === "cancelled"
+                  ? batch
+                  : {
+                      ...batch,
+                      status: "cancelled" as const,
+                      updatedAt: now,
+                    },
+            )
+          : currentOrder.additionalBatches,
+      updatedAt: now,
     };
 
-    const updatedOrders = orders.map((order) =>
-      order.id === orderId ? updatedOrder : order,
-    );
-
-    saveOrders(updatedOrders);
-    setOrders(updatedOrders);
+    // Save first. Do not run lifecycle side effects if Firestore
+    // rejects the update.
+    await persistFirestoreOrder(updatedOrder);
 
     recordStaffHistoryEvent({
-      dedupeKey: `order-status-${orderId}-${previousStatus}-${nextStatus}`,
+      dedupeKey:
+        `order-status-${orderId}-${previousStatus}-${nextStatus}`,
       category: "order",
       title: "Order Status Updated",
-      description: `Order ${orderId} changed from ${previousStatus} to ${nextStatus}.`,
+      description:
+        `Order ${orderId} changed from ${previousStatus} to ${nextStatus}.`,
       entityId: orderId,
     });
 
-    if (nextStatus === "completed" || nextStatus === "cancelled") {
+    if (
+      nextStatus === "completed" ||
+      nextStatus === "cancelled"
+    ) {
       try {
         cleanupGamingForOrder(updatedOrder);
       } catch (error) {
-        console.error("Smart Cafe: Gaming cleanup failed:", error);
+        console.error(
+          "Smart Cafe: Gaming cleanup failed:",
+          error,
+        );
       }
 
       try {
-        notifyOrderLifecycle(updatedOrder, nextStatus);
+        notifyOrderLifecycle(
+          updatedOrder,
+          nextStatus,
+        );
       } catch (error) {
         console.error(
           "Smart Cafe: Queue lifecycle notification failed:",
@@ -1132,11 +1503,139 @@ export function OrderProvider({
   }
 
   // ==========================================================
+  // UPDATE ADDITIONAL BATCH KITCHEN STATUS
+  // ==========================================================
+
+  async function updateAdditionalBatchStatus(
+    orderId: string,
+    batchId: string,
+    nextStatus: OrderAdditionBatch["status"],
+  ): Promise<boolean> {
+    if (role !== "staff" && role !== "admin") {
+      console.warn(
+        "Smart Cafe: Unauthorized additional batch status update.",
+        { orderId, batchId, role },
+      );
+
+      return false;
+    }
+
+    const currentOrder = orders.find(
+      (order) => order.id === orderId,
+    );
+
+    if (
+      !currentOrder ||
+      currentOrder.status === "cancelled" ||
+      currentOrder.status === "completed"
+    ) {
+      return false;
+    }
+
+    const batches =
+      currentOrder.additionalBatches ?? [];
+
+    const currentBatch = batches.find(
+      (batch) => batch.id === batchId,
+    );
+
+    if (!currentBatch) return false;
+
+    if (
+      currentBatch.status === "served" ||
+      currentBatch.status === "cancelled"
+    ) {
+      return false;
+    }
+
+    const allowedTransitions: Record<
+      OrderAdditionBatch["status"],
+      OrderAdditionBatch["status"][]
+    > = {
+      "payment-pending": ["cancelled"],
+      confirmed: ["accepted", "cancelled"],
+      accepted: ["preparing", "cancelled"],
+      preparing: ["ready", "cancelled"],
+      ready: ["served", "cancelled"],
+      served: [],
+      cancelled: [],
+    };
+
+    if (
+      !allowedTransitions[currentBatch.status].includes(
+        nextStatus,
+      )
+    ) {
+      console.warn(
+        "Smart Cafe: Invalid additional batch status transition.",
+        {
+          orderId,
+          batchId,
+          currentStatus: currentBatch.status,
+          nextStatus,
+        },
+      );
+
+      return false;
+    }
+
+    if (
+      ["accepted", "preparing", "ready", "served"].includes(
+        nextStatus,
+      ) &&
+      currentBatch.paymentStatus !== "paid"
+    ) {
+      console.warn(
+        "Smart Cafe: Unpaid additional items cannot enter kitchen processing.",
+        { orderId, batchId },
+      );
+
+      return false;
+    }
+
+    const now = new Date().toISOString();
+
+    const updatedBatch: OrderAdditionBatch = {
+      ...currentBatch,
+      status: nextStatus,
+      updatedAt: now,
+    };
+
+    const updatedBatches = batches.map((batch) =>
+      batch.id === batchId ? updatedBatch : batch,
+    );
+
+    const updatedOrder: Order = {
+      ...currentOrder,
+      additionalBatches: updatedBatches,
+      updatedAt: now,
+    };
+
+    await persistFirestoreOrder(updatedOrder);
+
+    recordStaffHistoryEvent({
+      dedupeKey:
+        `addition-status-${orderId}-${batchId}-${nextStatus}-${now}`,
+      category: "order",
+      title: "Additional Items Status Updated",
+      description:
+        `Additional items for order ${orderId} changed to ${nextStatus}.`,
+      entityId: orderId,
+    });
+
+    return true;
+  }
+
+  // ==========================================================
   // CANCEL ORDER
   // ==========================================================
 
-  function cancelOrder(orderId: string): boolean {
-    const order = orders.find((item) => item.id === orderId);
+  async function cancelOrder(
+    orderId: string,
+  ): Promise<boolean> {
+    const order = orders.find(
+      (item) => item.id === orderId,
+    );
 
     if (!order) return false;
 
@@ -1147,20 +1646,28 @@ export function OrderProvider({
       return false;
     }
 
-    return updateOrderStatus(orderId, "cancelled");
+    return updateOrderStatus(
+      orderId,
+      "cancelled",
+    );
   }
 
   // ==========================================================
-  // CONFIRM PAYMENT
+  // CONFIRM ORIGINAL ORDER PAYMENT
   // ==========================================================
 
-  function confirmPayment(orderId: string): boolean {
+  async function confirmPayment(
+    orderId: string,
+  ): Promise<boolean> {
     const currentOrder = orders.find(
       (order) => order.id === orderId,
     );
 
     if (!currentOrder) {
-      console.error("Smart Cafe: Order not found:", orderId);
+      console.error(
+        "Smart Cafe: Order not found:",
+        orderId,
+      );
       return false;
     }
 
@@ -1175,8 +1682,10 @@ export function OrderProvider({
 
     if (
       currentOrder.paymentStatus !== "pending" ||
-      (currentOrder.paymentMethod !== "upi" &&
-        currentOrder.paymentMethod !== "counter")
+      (
+        currentOrder.paymentMethod !== "upi" &&
+        currentOrder.paymentMethod !== "counter"
+      )
     ) {
       console.warn(
         "Smart Cafe: Payment confirmation rejected.",
@@ -1211,12 +1720,7 @@ export function OrderProvider({
       updatedAt: new Date().toISOString(),
     };
 
-    const updatedOrders = orders.map((order) =>
-      order.id === orderId ? updatedOrder : order,
-    );
-
-    saveOrders(updatedOrders);
-    setOrders(updatedOrders);
+    await persistFirestoreOrder(updatedOrder);
 
     const paymentLabel =
       currentOrder.paymentMethod === "upi"
@@ -1224,7 +1728,8 @@ export function OrderProvider({
         : "Counter";
 
     recordStaffHistoryEvent({
-      dedupeKey: `order-payment-confirmed-${orderId}`,
+      dedupeKey:
+        `order-payment-confirmed-${orderId}`,
       category: "order",
       title: "Payment Confirmed",
       description:
@@ -1236,20 +1741,122 @@ export function OrderProvider({
   }
 
   // ==========================================================
+  // CONFIRM ADDITIONAL BATCH PAYMENT
+  // ==========================================================
+
+  async function confirmAdditionalPayment(
+    orderId: string,
+    batchId: string,
+  ): Promise<boolean> {
+    if (role !== "staff" && role !== "admin") {
+      console.warn(
+        "Smart Cafe: Unauthorized additional payment confirmation.",
+        { orderId, batchId, role },
+      );
+
+      return false;
+    }
+
+    const currentOrder = orders.find(
+      (order) => order.id === orderId,
+    );
+
+    if (
+      !currentOrder ||
+      currentOrder.status === "cancelled" ||
+      currentOrder.status === "completed"
+    ) {
+      return false;
+    }
+
+    const batches =
+      currentOrder.additionalBatches ?? [];
+
+    const currentBatch = batches.find(
+      (batch) => batch.id === batchId,
+    );
+
+    if (!currentBatch) return false;
+
+    if (
+      currentBatch.status !== "payment-pending" ||
+      currentBatch.paymentStatus !== "pending"
+    ) {
+      return false;
+    }
+
+    // Card payments cannot be manually verified because
+    // a live card gateway is not integrated yet.
+    if (
+      currentBatch.paymentMethod !== "upi" &&
+      currentBatch.paymentMethod !== "counter"
+    ) {
+      console.warn(
+        "Smart Cafe: This additional payment method cannot be manually confirmed.",
+        {
+          orderId,
+          batchId,
+          paymentMethod: currentBatch.paymentMethod,
+        },
+      );
+
+      return false;
+    }
+
+    const now = new Date().toISOString();
+
+    const updatedBatch: OrderAdditionBatch = {
+      ...currentBatch,
+      paymentStatus: "paid",
+      status: "confirmed",
+      updatedAt: now,
+    };
+
+    const updatedBatches = batches.map((batch) =>
+      batch.id === batchId ? updatedBatch : batch,
+    );
+
+    const updatedOrder: Order = {
+      ...currentOrder,
+      additionalBatches: updatedBatches,
+      updatedAt: now,
+    };
+
+    await persistFirestoreOrder(updatedOrder);
+
+    const paymentLabel =
+      currentBatch.paymentMethod === "upi"
+        ? "UPI"
+        : "Counter";
+
+    recordStaffHistoryEvent({
+      dedupeKey:
+        `addition-payment-confirmed-${batchId}`,
+      category: "order",
+      title: "Additional Payment Confirmed",
+      description:
+        `${paymentLabel} payment was manually verified for additional items in order ${orderId}.`,
+      entityId: orderId,
+    });
+
+    return true;
+  }
+
+  // ==========================================================
   // CONTEXT VALUE
   // ==========================================================
 
-  // The context value exposes only the order state and public actions.
-  // A plain object avoids stale references from an incomplete useMemo
-  // dependency list. The provider recreates it whenever it renders.
   const value: OrderContextType = {
     orders,
     createOrder,
+    addItemsToOrder,
     getOrderById,
     getCustomerOrders,
     updateOrderStatus,
+    updateAdditionalBatchStatus,
     cancelOrder,
     confirmPayment,
+    confirmAdditionalPayment,
   };
 
   return (
@@ -1267,7 +1874,9 @@ export function useOrder(): OrderContextType {
   const context = useContext(OrderContext);
 
   if (!context) {
-    throw new Error("useOrder must be used inside OrderProvider");
+    throw new Error(
+      "useOrder must be used inside OrderProvider",
+    );
   }
 
   return context;

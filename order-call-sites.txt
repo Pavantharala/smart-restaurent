@@ -1,0 +1,48 @@
+﻿src\context\LuckyDrawContext.tsx : Line 381 : const { getOrderById } = useOrder();
+src\context\LuckyDrawContext.tsx : Line 664 : const order = getOrderById(normalizedId);
+src\context\LuckyDrawContext.tsx : Line 794 : getOrderById,
+src\pages\admin\AdminOrderDetailsPage.tsx : Line 191 : getOrderById,
+src\pages\admin\AdminOrderDetailsPage.tsx : Line 192 : updateOrderStatus,
+src\pages\admin\AdminOrderDetailsPage.tsx : Line 193 : cancelOrder,
+src\pages\admin\AdminOrderDetailsPage.tsx : Line 194 : confirmAdditionalPayment,
+src\pages\admin\AdminOrderDetailsPage.tsx : Line 195 : updateAdditionalBatchStatus,
+src\pages\admin\AdminOrderDetailsPage.tsx : Line 199 : ? getOrderById(orderId)
+src\pages\admin\AdminOrderDetailsPage.tsx : Line 274 : ? cancelOrder(currentOrder.id)
+src\pages\admin\AdminOrderDetailsPage.tsx : Line 275 : : updateOrderStatus(
+src\pages\admin\AdminOrderDetailsPage.tsx : Line 340 : const success = confirmAdditionalPayment(
+src\pages\admin\AdminOrderDetailsPage.tsx : Line 382 : const success = updateAdditionalBatchStatus(
+src\pages\admin\AdminOrderDetailsPage.tsx : Line 798 : const canConfirmPayment =
+src\pages\admin\AdminOrderDetailsPage.tsx : Line 943 : {canConfirmPayment && (
+src\pages\admin\AdminOrdersPage.tsx : Line 174 : updateOrderStatus,
+src\pages\admin\AdminOrdersPage.tsx : Line 175 : cancelOrder,
+src\pages\admin\AdminOrdersPage.tsx : Line 176 : confirmPayment,
+src\pages\admin\AdminOrdersPage.tsx : Line 356 : ? cancelOrder(orderId)
+src\pages\admin\AdminOrdersPage.tsx : Line 357 : : updateOrderStatus(orderId, nextStatus);
+src\pages\admin\AdminOrdersPage.tsx : Line 392 : const success = confirmPayment(orderId);
+src\pages\customer\CheckoutPage.tsx : Line 190 : createOrder,
+src\pages\customer\CheckoutPage.tsx : Line 191 : addItemsToOrder,
+src\pages\customer\CheckoutPage.tsx : Line 410 : useState<ReturnType<typeof createOrder> | null>(
+src\pages\customer\CheckoutPage.tsx : Line 680 : const batch = addItemsToOrder(existingOrder.id, {
+src\pages\customer\CheckoutPage.tsx : Line 913 : order = createOrder({
+src\pages\customer\GamingPage.tsx : Line 52 : getOrderById,
+src\pages\customer\GamingPage.tsx : Line 82 : ? getOrderById(gamingSession.orderId)
+src\pages\customer\MultiplayerGamePage.tsx : Line 19 : const { getOrderById } = useOrder();
+src\pages\customer\MultiplayerGamePage.tsx : Line 34 : ? getOrderById(gamingSession.orderId)
+src\pages\customer\MultiplayerGamePage.tsx : Line 36 : ? getOrderById(orderId)
+src\pages\customer\OrderDetailsPage.tsx : Line 17 : const { getOrderById } = useOrder();
+src\pages\customer\OrderDetailsPage.tsx : Line 21 : const order = orderId ? getOrderById(orderId) : undefined;
+src\pages\customer\OrderSuccessPage.tsx : Line 36 : const { getOrderById } = useOrder();
+src\pages\customer\OrderSuccessPage.tsx : Line 43 : ? getOrderById(orderId)
+src\pages\customer\SinglePlayerGamePage.tsx : Line 41 : const { getOrderById } = useOrder();
+src\pages\customer\SinglePlayerGamePage.tsx : Line 66 : ? getOrderById(gamingSession.orderId)
+src\pages\customer\SinglePlayerGamePage.tsx : Line 68 : ? getOrderById(orderId)
+src\pages\customer\WaitingLoungePage.tsx : Line 68 : const { getOrderById } = useOrder();
+src\pages\customer\WaitingLoungePage.tsx : Line 109 : ? getOrderById(queueEntry.orderId)
+src\pages\staff\KitchenPage.tsx : Line 60 : updateOrderStatus,
+src\pages\staff\KitchenPage.tsx : Line 146 : const success = updateOrderStatus(
+src\pages\staff\KitchenPage.tsx : Line 162 : function handleCancelOrder(orderId: string) {
+src\pages\staff\KitchenPage.tsx : Line 171 : const success = updateOrderStatus(
+src\pages\staff\KitchenPage.tsx : Line 188 : const success = updateOrderStatus(
+src\pages\staff\KitchenPage.tsx : Line 205 : const success = updateOrderStatus(
+src\pages\staff\KitchenPage.tsx : Line 222 : const success = updateOrderStatus(
+src\pages\staff\KitchenPage.tsx : Line 521 : onCancel={handleCancelOrder}

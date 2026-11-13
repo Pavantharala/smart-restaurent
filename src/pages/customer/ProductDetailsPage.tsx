@@ -1,5 +1,5 @@
-
 // SMART CAFE - CUSTOMER PRODUCT DETAILS
+// PHASE 36 - PRESERVE ORIGINAL ORDER ID WHEN ORDERING MORE
 
 import {
   ArrowLeft,
@@ -15,18 +15,32 @@ import { useState } from "react";
 import {
   Link,
   useParams,
+  useSearchParams,
 } from "react-router-dom";
 
 import { useMenu } from "../../context/MenuContext";
 import { useCart } from "../../context/CartContext";
 import { formatCurrency } from "../../utils/formatCurrency";
+import { useSettings } from "../../context/SettingsContext";
 
 import type {
   MenuCustomization,
 } from "../../types/Menu";
 
 export default function ProductDetailsPage() {
+  const { settings } = useSettings();
   const { itemId } = useParams<{ itemId: string }>();
+
+  const [searchParams] = useSearchParams();
+  const addToOrderId = searchParams.get("addToOrder");
+
+  const menuUrl = addToOrderId
+    ? `/menu?addToOrder=${encodeURIComponent(addToOrderId)}`
+    : "/menu";
+
+  const cartUrl = addToOrderId
+    ? `/cart?addToOrder=${encodeURIComponent(addToOrderId)}`
+    : "/cart";
 
   const { menuItems } = useMenu();
   const { addItem } = useCart();
@@ -68,7 +82,7 @@ export default function ProductDetailsPage() {
           </p>
 
           <Link
-            to="/menu"
+            to={menuUrl}
             className="primary-button"
           >
             <ArrowLeft size={18} />
@@ -162,13 +176,20 @@ export default function ProductDetailsPage() {
     <main className="page-container product-details-page">
       <div className="product-details-topbar">
         <Link
-          to="/menu"
+          to={menuUrl}
           className="back-link"
         >
           <ArrowLeft size={18} />
           Back to Menu
         </Link>
       </div>
+
+      {addToOrderId && (
+        <p>
+          Adding to existing order:{" "}
+          <strong>{addToOrderId}</strong>
+        </p>
+      )}
 
       <section className="product-details-container">
         <div className="product-details-image-section">
@@ -208,7 +229,7 @@ export default function ProductDetailsPage() {
 
           <p className="product-details-description">
             {product.description ||
-              "A delicious item prepared fresh for you at Smart Cafe."}
+              `A delicious item prepared fresh for you at ${settings.restaurantName}.`}
           </p>
 
           {product.isAvailable ? (
@@ -400,7 +421,7 @@ export default function ProductDetailsPage() {
           </button>
 
           <Link
-            to="/cart"
+            to={cartUrl}
             className="product-details-cart-link"
           >
             View Cart
@@ -410,4 +431,3 @@ export default function ProductDetailsPage() {
     </main>
   );
 }
-

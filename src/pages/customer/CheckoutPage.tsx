@@ -22,6 +22,7 @@ import {
 import {
   Link,
   useNavigate,
+  useSearchParams,
 } from "react-router-dom";
 
 import { useCart } from "../../context/CartContext";
@@ -30,10 +31,12 @@ import { useTable } from "../../context/TableContext";
 import { useQueue } from "../../context/QueueContext";
 import { useCustomer } from "../../context/CustomerContext";
 import { useSettings } from "../../context/SettingsContext";
+import { useAuth } from "../../context/AuthContext";
 
 import { QRCodeSVG } from "qrcode.react";
 
 import type {
+  Order,
   OrderType,
   PaymentMethod,
 } from "../../types/Order";
@@ -43,8 +46,8 @@ import { formatCurrency } from "../../utils/formatCurrency";
 import "./CheckoutPage.css";
 
 // ============================================================
-// SMART CAFE - PREMIUM CUSTOMER CHECKOUT
-// Phase 32.17 - Checkout State Synchronization Cleanup
+// SMART CAFE - CUSTOMER CHECKOUT
+// Phase 36 - Same-Order Additional Items
 // ============================================================
 
 const PENDING_QUEUE_RETRY_KEY =
@@ -64,9 +67,6 @@ interface PendingQueueRetry {
 // ============================================================
 // WAITING LOUNGE RETRY STORAGE
 // ============================================================
-
-// This function only reads storage.
-// It does not modify localStorage during rendering.
 
 function loadPendingQueueRetry(): PendingQueueRetry | null {
   try {
@@ -165,7 +165,21 @@ function saveCurrentQueueEntry(
 export default function CheckoutPage() {
   const navigate = useNavigate();
 
+  // Firebase anonymous authentication for customer checkout.
+  const { continueAsGuest } = useAuth();
+
+  // Read the original order ID from the URL.
+  // Example: /checkout?addToOrder=SC1001
+
+  const [searchParams] = useSearchParams();
+
+  const addToOrderId = searchParams.get("addToOrder");
+
+  const isAddToOrderMode = Boolean(addToOrderId);
+
+  // ==========================================================
   // CART
+  // ==========================================================
 
   const {
     items,
@@ -173,29 +187,55 @@ export default function CheckoutPage() {
     clearCart,
   } = useCart();
 
+  // ==========================================================
   // ORDER
+  // ==========================================================
 
   const {
     createOrder,
+    addItemsToOrder,
     orders,
   } = useOrder();
 
+  // Find the original order.
+
+  const existingOrder = isAddToOrderMode
+    ? orders.find((order) => order.id === addToOrderId)
+    : undefined;
+
+  // ==========================================================
   // CUSTOMER
+  // ==========================================================
 
   const { profile } = useCustomer();
 
+  // ==========================================================
   // QUEUE
+  // ==========================================================
 
   const { addToQueue } = useQueue();
 
+  // ==========================================================
   // TABLE
+  // ==========================================================
 
   const {
     selectedTable,
     tables,
   } = useTable();
 
+  // In Order More mode, use the original order's table.
+  // Do not select or assign another table.
+
+  const existingOrderTable = existingOrder?.tableId
+    ? tables.find(
+        (table) => table.id === existingOrder.tableId,
+      )
+    : undefined;
+
+  // ==========================================================
   // SETTINGS
+  // ==========================================================
 
   const { settings } = useSettings();
 
@@ -226,11 +266,31 @@ export default function CheckoutPage() {
   ]);
 
   // ==========================================================
-  // RESTORE SAVED WAITING LOUNGE RETRY
+  // PAYMENT METHODS AVAILABLE FOR THIS CHECKOUT
   // ==========================================================
 
-  // OrderContext loads orders synchronously from localStorage.
-  // Therefore, the saved retry can be matched during initialization.
+  // Additional batches currently support manual verification
+  // for UPI and counter payments only.
+  //
+  // Card remains available for normal checkout, but is hidden
+  // when adding items to an existing order.
+
+  const selectablePaymentMethods = useMemo(() => {
+    if (!isAddToOrderMode) {
+      return enabledPaymentMethods;
+    }
+
+    return enabledPaymentMethods.filter(
+      (method) => method !== "card",
+    );
+  }, [
+    enabledPaymentMethods,
+    isAddToOrderMode,
+  ]);
+
+  // ==========================================================
+  // RESTORE SAVED WAITING LOUNGE RETRY
+  // ==========================================================
 
   const [restoredQueueRetry] = useState(() => {
     const savedRetry = loadPendingQueueRetry();
@@ -239,49 +299,43 @@ export default function CheckoutPage() {
       return null;
     }
 
-    const existingOrder = orders.find(
+    const savedOrder = orders.find(
       (order) => order.id === savedRetry.orderId,
     );
 
     if (
-      !existingOrder ||
-      existingOrder.type !== "waiting-lounge"
+      !savedOrder ||
+      savedOrder.type !== "waiting-lounge"
     ) {
       return null;
     }
 
     return {
-      order: existingOrder,
+      order: savedOrder,
       partySize: savedRetry.partySize,
     };
   });
 
-  // Remove an invalid or stale retry record.
-  // This effect only cleans storage and does not update React state.
-
-  // Remove an invalid or stale retry record safely.
-// Storage failures must not interrupt the checkout page.
-
-useEffect(() => {
-  if (restoredQueueRetry) {
-    return;
-  }
-
-  try {
-    const stored = localStorage.getItem(
-      PENDING_QUEUE_RETRY_KEY,
-    );
-
-    if (stored) {
-      clearPendingQueueRetry();
+  useEffect(() => {
+    if (restoredQueueRetry) {
+      return;
     }
-  } catch (error) {
-    console.error(
-      "Smart Cafe: Unable to check pending queue retry storage.",
-      error,
-    );
-  }
-}, [restoredQueueRetry]);
+
+    try {
+      const stored = localStorage.getItem(
+        PENDING_QUEUE_RETRY_KEY,
+      );
+
+      if (stored) {
+        clearPendingQueueRetry();
+      }
+    } catch (error) {
+      console.error(
+        "Smart Cafe: Unable to check pending queue retry storage.",
+        error,
+      );
+    }
+  }, [restoredQueueRetry]);
 
   // ==========================================================
   // CUSTOMER DETAILS
@@ -319,9 +373,6 @@ useEffect(() => {
   // TABLE SELECTION
   // ==========================================================
 
-  // Keep the customer's manual selection as state.
-  // The actual valid selection is derived below.
-
   const [selectedTableIdState, setSelectedTableId] =
     useState<string | undefined>(
       () => selectedTable?.id,
@@ -334,12 +385,12 @@ useEffect(() => {
   const [paymentMethod, setPaymentMethod] =
     useState<PaymentMethod>("counter");
 
-  // Select a valid payment method without a state-update effect.
+  // Use only payment methods supported by the current mode.
 
   const effectivePaymentMethod: PaymentMethod =
-    enabledPaymentMethods.includes(paymentMethod)
+    selectablePaymentMethods.includes(paymentMethod)
       ? paymentMethod
-      : enabledPaymentMethods[0] ?? "counter";
+      : selectablePaymentMethods[0] ?? "counter";
 
   // ==========================================================
   // NOTES
@@ -361,8 +412,24 @@ useEffect(() => {
   // ==========================================================
 
   const [pendingQueueOrder, setPendingQueueOrder] =
-    useState<ReturnType<typeof createOrder> | null>(
-      () => restoredQueueRetry?.order ?? null,
+  useState<Order | null>(
+    () => restoredQueueRetry?.order ?? null,
+  );
+
+  // ==========================================================
+  // EXISTING ORDER VALIDATION
+  // ==========================================================
+
+  const isExistingOrderValid =
+    !isAddToOrderMode ||
+    Boolean(
+      existingOrder &&
+      (
+        existingOrder.type === "dine-in" ||
+        existingOrder.type === "waiting-lounge"
+      ) &&
+      existingOrder.status !== "completed" &&
+      existingOrder.status !== "cancelled",
     );
 
   // ==========================================================
@@ -383,12 +450,6 @@ useEffect(() => {
   // ==========================================================
   // DERIVED SELECTED TABLE
   // ==========================================================
-
-  // Priority:
-  // 1. Keep the customer's current selection if still suitable.
-  // 2. Otherwise use the QR-selected table if suitable.
-  // 3. Otherwise use the first suitable table.
-  // 4. If none exist, return undefined.
 
   const selectedTableId =
     suitableTables.some(
@@ -422,9 +483,6 @@ useEffect(() => {
   // UPI PAYMENT URI
   // ==========================================================
 
-  // This QR generates a payment request.
-  // It does not verify whether payment was completed.
-
   const upiPaymentUri = useMemo(() => {
     const validUpiId =
       /^[A-Za-z0-9._-]{2,100}@[A-Za-z0-9.-]{2,64}$/.test(
@@ -444,7 +502,9 @@ useEffect(() => {
       pn: settings.upiPayeeName.trim(),
       am: totalAmount.toFixed(2),
       cu: "INR",
-      tn: "Smart Cafe order",
+      tn: isAddToOrderMode
+        ? `Additional items ${addToOrderId}`
+        : "Smart Cafe order",
     });
 
     return `upi://pay?${parameters.toString()}`;
@@ -452,6 +512,8 @@ useEffect(() => {
     settings.upiId,
     settings.upiPayeeName,
     totalAmount,
+    isAddToOrderMode,
+    addToOrderId,
   ]);
 
   // ==========================================================
@@ -521,7 +583,7 @@ useEffect(() => {
           </div>
 
           <span className="checkout-eyebrow">
-            SMART CAFE
+            {settings.restaurantName.toUpperCase()}
           </span>
 
           <h1>Your cart is empty</h1>
@@ -532,7 +594,11 @@ useEffect(() => {
           </p>
 
           <Link
-            to="/menu"
+            to={
+              isAddToOrderMode
+                ? `/menu?addToOrder=${encodeURIComponent(addToOrderId ?? "")}`
+                : "/menu"
+            }
             className="checkout-primary-link"
           >
             Browse Menu
@@ -544,336 +610,415 @@ useEffect(() => {
   }
 
   // ==========================================================
+  // INVALID EXISTING ORDER
+  // ==========================================================
+
+  if (!isExistingOrderValid) {
+    return (
+      <main className="checkout-page checkout-page-v2">
+        <section className="checkout-empty-state">
+          <div className="checkout-empty-icon">
+            <ShoppingBag size={36} />
+          </div>
+
+          <h1>Unable to add items</h1>
+
+          <p>
+            This order could not be found or is no longer
+            accepting additional items.
+          </p>
+
+          <Link
+            to="/orders"
+            className="checkout-primary-link"
+          >
+            View My Orders
+            <ArrowRight size={17} />
+          </Link>
+        </section>
+      </main>
+    );
+  }
+
+  // ==========================================================
   // SUBMIT ORDER
   // ==========================================================
 
-  function handleSubmit(
-    event: FormEvent<HTMLFormElement>,
-  ) {
-    event.preventDefault();
 
-    if (isSubmitting) {
-      return;
-    }
+async function handleSubmit(
+  event: FormEvent<HTMLFormElement>
+) {
+  event.preventDefault();
 
-    setSubmitError("");
+  if (isSubmitting) {
+    return;
+  }
 
-    // WAITING LOUNGE PARTY SIZE VALIDATION
+  setSubmitError("");
 
-    let submittedPartySize = partySize;
+  // ========================================================
+  // PAYMENT METHOD VALIDATION
+  // ========================================================
 
-    if (orderType === "waiting-lounge") {
-      const parsedPartySize = Number(partySizeInput);
+  if (selectablePaymentMethods.length === 0) {
+    setSubmitError(
+      isAddToOrderMode
+        ? "UPI and counter payments are currently unavailable for additional items. Please contact cafe staff."
+        : "Online and counter payments are currently unavailable. Please contact the cafe staff.",
+    );
+    return;
+  }
 
-      if (
-        partySizeInput === "" ||
-        !Number.isInteger(parsedPartySize) ||
-        parsedPartySize < MIN_PARTY_SIZE ||
-        parsedPartySize > MAX_PARTY_SIZE
-      ) {
-        setSubmitError(
-          "Please enter a valid waiting party size between 1 and 20.",
-        );
+  // ========================================================
+  // ADD ITEMS TO EXISTING ORDER
+  // ========================================================
 
-        return;
-      }
+  // This does not create another order or queue entry.
+  // Firebase guest authentication is not needed here.
 
-      submittedPartySize = parsedPartySize;
-
-      setPartySize(parsedPartySize);
-
-      setPartySizeInput(
-        String(parsedPartySize),
-      );
-    }
-
+  if (isAddToOrderMode && existingOrder) {
     setIsSubmitting(true);
 
-    // ========================================================
-    // RETRY EXISTING WAITING LOUNGE ORDER
-    // ========================================================
-
-    // Retry creates only a queue entry.
-    // It must never create another order or payment.
-
-    if (
-      orderType === "waiting-lounge" &&
-      pendingQueueOrder
-    ) {
-      try {
-        const savedRetry = loadPendingQueueRetry();
-
-        const retryPartySize =
-          savedRetry?.orderId === pendingQueueOrder.id
-            ? savedRetry.partySize
-            : submittedPartySize;
-
-        try {
-          savePendingQueueRetry(
-            pendingQueueOrder.id,
-            retryPartySize,
-          );
-        } catch (storageError) {
-          console.error(
-            "Smart Cafe: Unable to persist retry information.",
-            storageError,
-          );
-        }
-
-        const queueEntry = addToQueue({
-          customerId:
-            pendingQueueOrder.customerId ??
-            `guest-${pendingQueueOrder.id}`,
-
-          orderId: pendingQueueOrder.id,
-
-          partySize: retryPartySize,
-
-          notifyWhenReady: true,
-        });
-
-        saveCurrentQueueEntry(queueEntry.id);
-
-        clearPendingQueueRetry();
-
-        setPendingQueueOrder(null);
-
-        clearCart();
-
-        navigate("/waiting-lounge");
-        return;
-      } catch (error) {
-        console.error(
-          "Smart Cafe: Waiting Lounge retry failed:",
-          error,
-        );
-
-        setSubmitError(
-          "Your original order is saved, but queue creation is still pending. Please retry. Do not create another order.",
-        );
-
-        setIsSubmitting(false);
-        return;
-      }
-    }
-
-    // ========================================================
-    // PAYMENT METHOD VALIDATION
-    // ========================================================
-
-    if (enabledPaymentMethods.length === 0) {
-      setSubmitError(
-        "Online and counter payments are currently unavailable. Please contact the cafe staff.",
-      );
-
-      setIsSubmitting(false);
-      return;
-    }
-
-    // TAKEAWAY VALIDATION
-
-    if (
-      orderType === "takeaway" &&
-      name.trim().length < 2
-    ) {
-      setSubmitError(
-        "Please enter your name for takeaway.",
-      );
-
-      setIsSubmitting(false);
-      return;
-    }
-
-    // ========================================================
-    // DINE-IN VALIDATION
-    // ========================================================
-
-    if (orderType === "dine-in") {
-      if (!selectedTableId) {
-        setSubmitError(
-          "Please select an available table.",
-        );
-
-        setIsSubmitting(false);
-        return;
-      }
-
-      const liveSelectedTable = tables.find(
-        (table) => table.id === selectedTableId,
-      );
-
-      if (!liveSelectedTable) {
-        setSubmitError(
-          "The selected table no longer exists. Please select another table.",
-        );
-
-        setIsSubmitting(false);
-        return;
-      }
-
-      if (
-        liveSelectedTable.isEnabled === false ||
-        liveSelectedTable.status !== "available" ||
-        liveSelectedTable.orderId
-      ) {
-        setSubmitError(
-          `Table ${liveSelectedTable.number} is no longer available. Please select another table.`,
-        );
-
-        setIsSubmitting(false);
-        return;
-      }
-
-      if (liveSelectedTable.capacity < partySize) {
-        setSubmitError(
-          "The selected table is too small for your group.",
-        );
-
-        setIsSubmitting(false);
-        return;
-      }
-    }
-
-    // ========================================================
-    // CUSTOMER NAME
-    // ========================================================
-
-    const customerName =
-      orderType === "takeaway"
-        ? name.trim()
-        : orderType === "dine-in"
-          ? "Dine-In Guest"
-          : "Waiting Lounge Guest";
-
-    // ========================================================
-    // CREATE ORDER
-    // ========================================================
-
-    let order;
-
     try {
-      order = createOrder({
-        customerId: profile?.id,
-
-        customer: {
-          name: customerName,
-
-          phone:
-            orderType === "takeaway"
-              ? phone.trim() || undefined
-              : undefined,
-
-          email:
-            orderType === "takeaway"
-              ? email.trim() || undefined
-              : undefined,
-        },
-
-        items,
-        type: orderType,
-
-        // Always submit the currently enabled method.
+      const batch = addItemsToOrder(existingOrder.id, {
+        items: items.map((item) => ({
+          cartItemId: item.cartItemId,
+          menuItemId: item.menuItemId,
+          name: item.name,
+          basePrice: item.basePrice,
+          customizations: item.customizations.map(
+            (customization) => ({
+              id: customization.id,
+              name: customization.name,
+              price: customization.price,
+            }),
+          ),
+          unitPrice: item.unitPrice,
+          quantity: item.quantity,
+          specialInstructions: item.specialInstructions,
+          image: item.image,
+        })),
         paymentMethod: effectivePaymentMethod,
-
-        orderNotes:
-          orderNotes.trim() || undefined,
-
-        tableId:
-          orderType === "dine-in"
-            ? selectedTableId
-            : undefined,
       });
+
+      if (!batch) {
+        setSubmitError(
+          "Unable to add these items. Please check the order and try again.",
+        );
+        setIsSubmitting(false);
+        return;
+      }
+
+      clearCart();
+      navigate(`/orders/${existingOrder.id}`);
+      return;
     } catch (error) {
       console.error(
-        "Smart Cafe: Order creation failed:",
+        "Smart Cafe: Unable to add items to existing order:",
         error,
       );
 
-      const message =
+      setSubmitError(
         error instanceof Error
           ? error.message
-          : "Unable to place your order. Please try again.";
-
-      setSubmitError(message);
-      setIsSubmitting(false);
-      return;
-    }
-
-    // ORDER CREATION SAFETY
-
-    if (!order) {
-      setSubmitError(
-        "The order could not be created. Please try again.",
+          : "Unable to add items to your existing order.",
       );
 
       setIsSubmitting(false);
       return;
     }
+  }
 
-    // ========================================================
-    // WAITING LOUNGE QUEUE
-    // ========================================================
+  // ========================================================
+  // WAITING LOUNGE PARTY SIZE VALIDATION
+  // ========================================================
 
-    if (orderType === "waiting-lounge") {
-      setPendingQueueOrder(order);
+  let submittedPartySize = partySize;
+
+  if (orderType === "waiting-lounge") {
+    const parsedPartySize = Number(partySizeInput);
+
+    if (
+      partySizeInput === "" ||
+      !Number.isInteger(parsedPartySize) ||
+      parsedPartySize < MIN_PARTY_SIZE ||
+      parsedPartySize > MAX_PARTY_SIZE
+    ) {
+      setSubmitError(
+        "Please enter a valid waiting party size between 1 and 20.",
+      );
+      return;
+    }
+
+    submittedPartySize = parsedPartySize;
+
+    setPartySize(parsedPartySize);
+    setPartySizeInput(String(parsedPartySize));
+  }
+
+  setIsSubmitting(true);
+
+  // ========================================================
+  // RETRY EXISTING WAITING LOUNGE ORDER
+  // ========================================================
+
+  // Reuse the existing order.
+  // Never create another order during a queue retry.
+
+  if (
+    orderType === "waiting-lounge" &&
+    pendingQueueOrder
+  ) {
+    try {
+      const savedRetry = loadPendingQueueRetry();
+
+      const retryPartySize =
+        savedRetry?.orderId === pendingQueueOrder.id
+          ? savedRetry.partySize
+          : submittedPartySize;
 
       try {
         savePendingQueueRetry(
-          order.id,
-          submittedPartySize,
+          pendingQueueOrder.id,
+          retryPartySize,
         );
       } catch (storageError) {
         console.error(
-          "Smart Cafe: Unable to persist pending queue retry.",
+          "Smart Cafe: Unable to persist retry information.",
           storageError,
         );
       }
 
-      try {
-        const queueEntry = addToQueue({
-          customerId:
-            order.customerId ?? `guest-${order.id}`,
+      const queueEntry = addToQueue({
+        customerId:
+          pendingQueueOrder.customerId ??
+          `guest-${pendingQueueOrder.id}`,
+        orderId: pendingQueueOrder.id,
+        partySize: retryPartySize,
+        notifyWhenReady: true,
+      });
 
-          orderId: order.id,
+      saveCurrentQueueEntry(queueEntry.id);
+      clearPendingQueueRetry();
+      setPendingQueueOrder(null);
+      clearCart();
 
-          partySize: submittedPartySize,
-
-          notifyWhenReady: true,
-        });
-
-        saveCurrentQueueEntry(queueEntry.id);
-
-        clearPendingQueueRetry();
-
-        setPendingQueueOrder(null);
-      } catch (error) {
-        console.error(
-          "Smart Cafe: Unable to create Waiting Lounge queue entry.",
-          error,
-        );
-
-        setSubmitError(
-          "Your order was created, but queue creation failed. Please click Retry Queue Creation to reuse your original order.",
-        );
-
-        setIsSubmitting(false);
-        return;
-      }
-    }
-
-    // ========================================================
-    // SUCCESS
-    // ========================================================
-
-    clearCart();
-
-    if (orderType === "waiting-lounge") {
       navigate("/waiting-lounge");
+      return;
+    } catch (error) {
+      console.error(
+        "Smart Cafe: Waiting Lounge retry failed:",
+        error,
+      );
+
+      setSubmitError(
+        "Your original order is saved, but queue creation is still pending. Please retry. Do not create another order.",
+      );
+
+      setIsSubmitting(false);
+      return;
+    }
+  }
+
+  // ========================================================
+  // TAKEAWAY VALIDATION
+  // ========================================================
+
+  if (
+    orderType === "takeaway" &&
+    name.trim().length < 2
+  ) {
+    setSubmitError(
+      "Please enter your name for takeaway.",
+    );
+    setIsSubmitting(false);
+    return;
+  }
+
+  // ========================================================
+  // DINE-IN VALIDATION
+  // ========================================================
+
+  if (orderType === "dine-in") {
+    if (!selectedTableId) {
+      setSubmitError(
+        "Please select an available table.",
+      );
+      setIsSubmitting(false);
       return;
     }
 
-    navigate(`/order-success/${order.id}`);
+    const liveSelectedTable = tables.find(
+      (table) => table.id === selectedTableId,
+    );
+
+    if (!liveSelectedTable) {
+      setSubmitError(
+        "The selected table no longer exists. Please select another table.",
+      );
+      setIsSubmitting(false);
+      return;
+    }
+
+    if (
+      liveSelectedTable.isEnabled === false ||
+      liveSelectedTable.status !== "available" ||
+      liveSelectedTable.orderId
+    ) {
+      setSubmitError(
+        `Table ${liveSelectedTable.number} is no longer available. Please select another table.`,
+      );
+      setIsSubmitting(false);
+      return;
+    }
+
+    if (liveSelectedTable.capacity < partySize) {
+      setSubmitError(
+        "The selected table is too small for your group.",
+      );
+      setIsSubmitting(false);
+      return;
+    }
   }
+
+  // ========================================================
+  // CUSTOMER NAME
+  // ========================================================
+
+  const customerName =
+    orderType === "takeaway"
+      ? name.trim()
+      : orderType === "dine-in"
+        ? "Dine-In Guest"
+        : "Waiting Lounge Guest";
+
+  // ========================================================
+  // CREATE NEW ORDER
+  // ========================================================
+
+  let order: Order | null;
+
+  try {
+    // Create or reuse the Firebase anonymous guest session.
+    // This runs only for a brand-new order.
+    const ownerUid = await continueAsGuest();
+
+    order = await createOrder({
+      customerId: profile?.id,
+
+      // Firebase UID is separate from the cafe customer ID.
+      ownerUid,
+
+      customer: {
+        name: customerName,
+
+        phone:
+          orderType === "takeaway"
+            ? phone.trim() || undefined
+            : undefined,
+
+        email:
+          orderType === "takeaway"
+            ? email.trim() || undefined
+            : undefined,
+      },
+
+      items,
+      type: orderType,
+      paymentMethod: effectivePaymentMethod,
+
+      orderNotes:
+        orderNotes.trim() || undefined,
+
+      tableId:
+        orderType === "dine-in"
+          ? selectedTableId
+          : undefined,
+    });
+  } catch (error) {
+    console.error(
+      "Smart Cafe: Order creation failed:",
+      error,
+    );
+
+    setSubmitError(
+      error instanceof Error
+        ? error.message
+        : "Unable to place your order. Please try again.",
+    );
+
+    setIsSubmitting(false);
+    return;
+  }
+
+  if (!order) {
+    setSubmitError(
+      "The order could not be created. Please try again.",
+    );
+
+    setIsSubmitting(false);
+    return;
+  }
+
+  // ========================================================
+  // WAITING LOUNGE QUEUE
+  // ========================================================
+
+  if (orderType === "waiting-lounge") {
+    setPendingQueueOrder(order);
+
+    try {
+      savePendingQueueRetry(
+        order.id,
+        submittedPartySize,
+      );
+    } catch (storageError) {
+      console.error(
+        "Smart Cafe: Unable to persist pending queue retry.",
+        storageError,
+      );
+    }
+
+    try {
+      const queueEntry = addToQueue({
+        customerId:
+          order.customerId ?? `guest-${order.id}`,
+        orderId: order.id,
+        partySize: submittedPartySize,
+        notifyWhenReady: true,
+      });
+
+      saveCurrentQueueEntry(queueEntry.id);
+      clearPendingQueueRetry();
+      setPendingQueueOrder(null);
+    } catch (error) {
+      console.error(
+        "Smart Cafe: Unable to create Waiting Lounge queue entry.",
+        error,
+      );
+
+      setSubmitError(
+        "Your order was created, but queue creation failed. Please click Retry Queue Creation to reuse your original order.",
+      );
+
+      setIsSubmitting(false);
+      return;
+    }
+  }
+
+  // ========================================================
+  // SUCCESS
+  // ========================================================
+
+  clearCart();
+
+  if (orderType === "waiting-lounge") {
+    navigate("/waiting-lounge");
+    return;
+  }
+
+  navigate(`/order-success/${order.id}`);
+}
 
   // ==========================================================
   // UI
@@ -886,23 +1031,35 @@ useEffect(() => {
 
       <header className="checkout-page-header">
         <Link
-          to="/cart"
+          to={
+            isAddToOrderMode && addToOrderId
+              ? `/orders/${addToOrderId}`
+              : "/cart"
+          }
           className="checkout-back-link"
         >
           <ArrowLeft size={16} />
-          Back to Cart
+          {isAddToOrderMode
+            ? "Back to Order"
+            : "Back to Cart"}
         </Link>
 
         <div className="checkout-title-row">
           <div>
             <span className="checkout-eyebrow">
-              SMART CAFE / FINAL STEP
+              {settings.restaurantName.toUpperCase()} / FINAL STEP
             </span>
 
-            <h1>Complete Your Order</h1>
+            <h1>
+              {isAddToOrderMode
+                ? "Add Items to Your Order"
+                : "Complete Your Order"}
+            </h1>
 
             <p>
-              Choose how you would like to enjoy your food.
+              {isAddToOrderMode
+                ? `Additional items for order ${existingOrder?.id}.`
+                : "Choose how you would like to enjoy your food."}
             </p>
           </div>
 
@@ -935,6 +1092,32 @@ useEffect(() => {
         </div>
       </header>
 
+      {/* EXISTING ORDER INFORMATION */}
+
+      {isAddToOrderMode && existingOrder && (
+        <div className="checkout-error" role="status">
+          <div>
+            <strong>
+              Adding items to order {existingOrder.id}
+            </strong>
+
+            <p>
+              {existingOrder.type === "dine-in"
+                ? `Original table: ${
+                    existingOrderTable?.number ??
+                    existingOrder.tableId ??
+                    "Not assigned"
+                  }. `
+                : "Original order: Waiting Lounge. "}
+
+              These items will be added to the same order.
+              Your original order ID, table assignment and
+              original payment status will remain unchanged.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* ERROR */}
 
       {submitError && (
@@ -946,13 +1129,16 @@ useEffect(() => {
             <strong>
               {pendingQueueOrder
                 ? "Queue creation needs retry"
-                : "Unable to place order"}
+                : isAddToOrderMode
+                  ? "Unable to add items"
+                  : "Unable to place order"}
             </strong>
 
             <p>{submitError}</p>
           </div>
 
-          {!pendingQueueOrder &&
+          {!isAddToOrderMode &&
+            !pendingQueueOrder &&
             orderType === "dine-in" && (
               <button
                 type="button"
@@ -977,367 +1163,372 @@ useEffect(() => {
 
           {/* ORDER TYPE */}
 
-          <section className="checkout-card">
-            <div className="checkout-card-heading">
-              <span className="checkout-step-number">
-                01
-              </span>
+          {!isAddToOrderMode && (
+            <section className="checkout-card">
+              <div className="checkout-card-heading">
+                <span className="checkout-step-number">
+                  01
+                </span>
 
-              <div>
-                <h2>
-                  How would you like your order?
-                </h2>
+                <div>
+                  <h2>
+                    How would you like your order?
+                  </h2>
 
-                <p>
-                  Select your preferred dining experience.
-                </p>
+                  <p>
+                    Select your preferred dining experience.
+                  </p>
+                </div>
               </div>
-            </div>
 
-            <div className="checkout-order-types">
+              <div className="checkout-order-types">
 
-              <label
-                className={
-                  "checkout-choice-card " +
-                  (orderType === "dine-in" ? "selected" : "")
-                }
-              >
-                <input
-                  type="radio"
-                  name="orderType"
-                  value="dine-in"
-                  checked={orderType === "dine-in"}
-                  disabled={Boolean(pendingQueueOrder)}
-                  onChange={() => {
-                    setSubmitError("");
-                    setOrderType("dine-in");
-                  }}
-                />
+                <label
+                  className={
+                    "checkout-choice-card " +
+                    (orderType === "dine-in" ? "selected" : "")
+                  }
+                >
+                  <input
+                    type="radio"
+                    name="orderType"
+                    value="dine-in"
+                    checked={orderType === "dine-in"}
+                    disabled={Boolean(pendingQueueOrder)}
+                    onChange={() => {
+                      setSubmitError("");
+                      setOrderType("dine-in");
+                    }}
+                  />
 
-                <span className="checkout-choice-icon">
-                  <Utensils size={23} />
-                </span>
+                  <span className="checkout-choice-icon">
+                    <Utensils size={23} />
+                  </span>
 
-                <span className="checkout-choice-copy">
-                  <strong>Dine In</strong>
-                  <small>
-                    Enjoy your meal at the cafe
-                  </small>
-                </span>
+                  <span className="checkout-choice-copy">
+                    <strong>Dine In</strong>
+                    <small>
+                      Enjoy your meal at the cafe
+                    </small>
+                  </span>
 
-                <span className="checkout-choice-check">
-                  <CheckCircle2 size={18} />
-                </span>
-              </label>
+                  <span className="checkout-choice-check">
+                    <CheckCircle2 size={18} />
+                  </span>
+                </label>
 
-              <label
-                className={
-                  "checkout-choice-card " +
-                  (orderType === "waiting-lounge" ? "selected" : "")
-                }
-              >
-                <input
-                  type="radio"
-                  name="orderType"
-                  value="waiting-lounge"
-                  checked={orderType === "waiting-lounge"}
-                  disabled={Boolean(pendingQueueOrder)}
-                  onChange={() => {
-                    setSubmitError("");
-                    setOrderType("waiting-lounge");
-                  }}
-                />
+                <label
+                  className={
+                    "checkout-choice-card " +
+                    (orderType === "waiting-lounge" ? "selected" : "")
+                  }
+                >
+                  <input
+                    type="radio"
+                    name="orderType"
+                    value="waiting-lounge"
+                    checked={orderType === "waiting-lounge"}
+                    disabled={Boolean(pendingQueueOrder)}
+                    onChange={() => {
+                      setSubmitError("");
+                      setOrderType("waiting-lounge");
+                    }}
+                  />
 
-                <span className="checkout-choice-icon">
-                  <Clock3 size={23} />
-                </span>
+                  <span className="checkout-choice-icon">
+                    <Clock3 size={23} />
+                  </span>
 
-                <span className="checkout-choice-copy">
-                  <strong>Waiting Lounge</strong>
-                  <small>
-                    Join the queue while you wait
-                  </small>
-                </span>
+                  <span className="checkout-choice-copy">
+                    <strong>Waiting Lounge</strong>
+                    <small>
+                      Join the queue while you wait
+                    </small>
+                  </span>
 
-                <span className="checkout-choice-check">
-                  <CheckCircle2 size={18} />
-                </span>
-              </label>
+                  <span className="checkout-choice-check">
+                    <CheckCircle2 size={18} />
+                  </span>
+                </label>
 
-              <label
-                className={
-                  "checkout-choice-card " +
-                  (orderType === "takeaway" ? "selected" : "")
-                }
-              >
-                <input
-                  type="radio"
-                  name="orderType"
-                  value="takeaway"
-                  checked={orderType === "takeaway"}
-                  disabled={Boolean(pendingQueueOrder)}
-                  onChange={() => {
-                    setSubmitError("");
-                    setOrderType("takeaway");
-                  }}
-                />
+                <label
+                  className={
+                    "checkout-choice-card " +
+                    (orderType === "takeaway" ? "selected" : "")
+                  }
+                >
+                  <input
+                    type="radio"
+                    name="orderType"
+                    value="takeaway"
+                    checked={orderType === "takeaway"}
+                    disabled={Boolean(pendingQueueOrder)}
+                    onChange={() => {
+                      setSubmitError("");
+                      setOrderType("takeaway");
+                    }}
+                  />
 
-                <span className="checkout-choice-icon">
-                  <ShoppingBag size={23} />
-                </span>
+                  <span className="checkout-choice-icon">
+                    <ShoppingBag size={23} />
+                  </span>
 
-                <span className="checkout-choice-copy">
-                  <strong>Takeaway</strong>
-                  <small>
-                    Collect your order from us
-                  </small>
-                </span>
+                  <span className="checkout-choice-copy">
+                    <strong>Takeaway</strong>
+                    <small>
+                      Collect your order from us
+                    </small>
+                  </span>
 
-                <span className="checkout-choice-check">
-                  <CheckCircle2 size={18} />
-                </span>
-              </label>
+                  <span className="checkout-choice-check">
+                    <CheckCircle2 size={18} />
+                  </span>
+                </label>
 
-            </div>
-          </section>
+              </div>
+            </section>
+          )}
 
           {/* DINE-IN TABLE SELECTION */}
 
-          {orderType === "dine-in" && (
-            <section className="checkout-card">
-              <div className="checkout-card-heading">
-                <span className="checkout-step-number">
-                  02
-                </span>
-
-                <div>
-                  <h2>Choose your table</h2>
-
-                  <p>
-                    Select an available table for your group.
-                  </p>
-                </div>
-              </div>
-
-              {suitableTables.length === 0 ? (
-                <div className="checkout-no-tables">
-                  <div className="checkout-notice-icon">
-                    <Clock3 size={22} />
-                  </div>
+          {!isAddToOrderMode &&
+            orderType === "dine-in" && (
+              <section className="checkout-card">
+                <div className="checkout-card-heading">
+                  <span className="checkout-step-number">
+                    02
+                  </span>
 
                   <div>
-                    <strong>
-                      No suitable table available
-                    </strong>
+                    <h2>Choose your table</h2>
 
                     <p>
-                      There are currently no available tables
-                      with enough capacity for your group.
-                      You can join the Waiting Lounge instead.
+                      Select an available table for your group.
                     </p>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSubmitError("");
-                        setOrderType("waiting-lounge");
-                      }}
-                    >
-                      Join Waiting Lounge
-                      <ArrowRight size={16} />
-                    </button>
                   </div>
                 </div>
-              ) : (
-                <div className="checkout-table-grid">
-                  {suitableTables.map((table) => (
-                    <label
-                      key={table.id}
-                      className={
-                        "checkout-table-card " +
-                        (selectedTableId === table.id
-                          ? "selected"
-                          : "")
-                      }
-                    >
-                      <input
-                        type="radio"
-                        name="selectedTable"
-                        value={table.id}
-                        checked={selectedTableId === table.id}
-                        onChange={() => {
-                          setSelectedTableId(table.id);
+
+                {suitableTables.length === 0 ? (
+                  <div className="checkout-no-tables">
+                    <div className="checkout-notice-icon">
+                      <Clock3 size={22} />
+                    </div>
+
+                    <div>
+                      <strong>
+                        No suitable table available
+                      </strong>
+
+                      <p>
+                        There are currently no available tables
+                        with enough capacity for your group.
+                        You can join the Waiting Lounge instead.
+                      </p>
+
+                      <button
+                        type="button"
+                        onClick={() => {
                           setSubmitError("");
+                          setOrderType("waiting-lounge");
                         }}
-                      />
+                      >
+                        Join Waiting Lounge
+                        <ArrowRight size={16} />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="checkout-table-grid">
+                    {suitableTables.map((table) => (
+                      <label
+                        key={table.id}
+                        className={
+                          "checkout-table-card " +
+                          (selectedTableId === table.id
+                            ? "selected"
+                            : "")
+                        }
+                      >
+                        <input
+                          type="radio"
+                          name="selectedTable"
+                          value={table.id}
+                          checked={selectedTableId === table.id}
+                          onChange={() => {
+                            setSelectedTableId(table.id);
+                            setSubmitError("");
+                          }}
+                        />
 
-                      <span className="checkout-table-icon">
-                        <MapPin size={20} />
-                      </span>
+                        <span className="checkout-table-icon">
+                          <MapPin size={20} />
+                        </span>
 
-                      <span className="checkout-table-details">
-                        <strong>
-                          Table {table.number}
-                        </strong>
+                        <span className="checkout-table-details">
+                          <strong>
+                            Table {table.number}
+                          </strong>
 
-                        <small>
-                          Seats {table.capacity} people
-                        </small>
-
-                        {selectedTable?.id === table.id && (
-                          <small className="checkout-qr-label">
-                            QR-selected table
+                          <small>
+                            Seats {table.capacity} people
                           </small>
-                        )}
-                      </span>
 
-                      <span className="checkout-table-radio" />
-                    </label>
-                  ))}
-                </div>
-              )}
-            </section>
-          )}
+                          {selectedTable?.id === table.id && (
+                            <small className="checkout-qr-label">
+                              QR-selected table
+                            </small>
+                          )}
+                        </span>
+
+                        <span className="checkout-table-radio" />
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
 
           {/* TAKEAWAY CUSTOMER DETAILS */}
 
-          {orderType === "takeaway" && (
-            <section className="checkout-card">
-              <div className="checkout-card-heading">
-                <span className="checkout-step-number">
-                  02
-                </span>
+          {!isAddToOrderMode &&
+            orderType === "takeaway" && (
+              <section className="checkout-card">
+                <div className="checkout-card-heading">
+                  <span className="checkout-step-number">
+                    02
+                  </span>
 
-                <div>
-                  <h2>Customer details</h2>
+                  <div>
+                    <h2>Customer details</h2>
 
-                  <p>
-                    Tell us who will collect this order.
-                  </p>
-                </div>
-              </div>
-
-              <div className="checkout-fields-grid">
-
-                <div className="checkout-field full-width">
-                  <label htmlFor="customer-name">
-                    Full name <span>Required</span>
-                  </label>
-
-                  <div className="checkout-input-wrap">
-                    <UserRound size={17} />
-
-                    <input
-                      id="customer-name"
-                      type="text"
-                      value={name}
-                      onChange={(event) => {
-                        setName(event.target.value);
-                        setSubmitError("");
-                      }}
-                      placeholder="Enter your name"
-                      required
-                    />
+                    <p>
+                      Tell us who will collect this order.
+                    </p>
                   </div>
                 </div>
 
-                <div className="checkout-field">
-                  <label htmlFor="customer-phone">
-                    Phone number <span>Optional</span>
-                  </label>
+                <div className="checkout-fields-grid">
 
-                  <input
-                    id="customer-phone"
-                    type="tel"
-                    value={phone}
-                    onChange={(event) =>
-                      setPhone(event.target.value)
-                    }
-                    placeholder="Enter phone number"
-                  />
+                  <div className="checkout-field full-width">
+                    <label htmlFor="customer-name">
+                      Full name <span>Required</span>
+                    </label>
+
+                    <div className="checkout-input-wrap">
+                      <UserRound size={17} />
+
+                      <input
+                        id="customer-name"
+                        type="text"
+                        value={name}
+                        onChange={(event) => {
+                          setName(event.target.value);
+                          setSubmitError("");
+                        }}
+                        placeholder="Enter your name"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="checkout-field">
+                    <label htmlFor="customer-phone">
+                      Phone number <span>Optional</span>
+                    </label>
+
+                    <input
+                      id="customer-phone"
+                      type="tel"
+                      value={phone}
+                      onChange={(event) =>
+                        setPhone(event.target.value)
+                      }
+                      placeholder="Enter phone number"
+                    />
+                  </div>
+
+                  <div className="checkout-field">
+                    <label htmlFor="customer-email">
+                      Email address <span>Optional</span>
+                    </label>
+
+                    <input
+                      id="customer-email"
+                      type="email"
+                      value={email}
+                      onChange={(event) =>
+                        setEmail(event.target.value)
+                      }
+                      placeholder="Enter email address"
+                    />
+                  </div>
+
                 </div>
-
-                <div className="checkout-field">
-                  <label htmlFor="customer-email">
-                    Email address <span>Optional</span>
-                  </label>
-
-                  <input
-                    id="customer-email"
-                    type="email"
-                    value={email}
-                    onChange={(event) =>
-                      setEmail(event.target.value)
-                    }
-                    placeholder="Enter email address"
-                  />
-                </div>
-
-              </div>
-            </section>
-          )}
+              </section>
+            )}
 
           {/* WAITING LOUNGE PARTY SIZE */}
 
-          {orderType === "waiting-lounge" && (
-            <section className="checkout-card">
-              <div className="checkout-card-heading">
-                <span className="checkout-step-number">
-                  02
-                </span>
+          {!isAddToOrderMode &&
+            orderType === "waiting-lounge" && (
+              <section className="checkout-card">
+                <div className="checkout-card-heading">
+                  <span className="checkout-step-number">
+                    02
+                  </span>
 
-                <div>
-                  <h2>Waiting Lounge details</h2>
+                  <div>
+                    <h2>Waiting Lounge details</h2>
 
-                  <p>
-                    Tell us how many people are in your group.
-                  </p>
-                </div>
-              </div>
-
-              <div className="checkout-party-control">
-                <div>
-                  <strong>Number of people</strong>
-
-                  <small>
-                    Choose between 1 and 20 people.
-                  </small>
+                    <p>
+                      Tell us how many people are in your group.
+                    </p>
+                  </div>
                 </div>
 
-                <input
-                  id="party-size"
-                  type="text"
-                  inputMode="numeric"
-                  pattern="[0-9]*"
-                  autoComplete="off"
-                  value={partySizeInput}
-                  disabled={Boolean(pendingQueueOrder)}
-                  onChange={(event) =>
-                    handlePartySizeChange(event.target.value)
-                  }
-                  onBlur={handlePartySizeBlur}
-                  aria-label="Number of people"
-                  aria-describedby="party-size-help"
-                />
-              </div>
+                <div className="checkout-party-control">
+                  <div>
+                    <strong>Number of people</strong>
 
-              <small
-                id="party-size-help"
-                className="checkout-party-help"
-              >
-                {pendingQueueOrder
-                  ? "Your original order is saved. Retry queue creation using the same party size."
-                  : "Enter a whole number from 1 to 20."}
-              </small>
-            </section>
-          )}
+                    <small>
+                      Choose between 1 and 20 people.
+                    </small>
+                  </div>
+
+                  <input
+                    id="party-size"
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    autoComplete="off"
+                    value={partySizeInput}
+                    disabled={Boolean(pendingQueueOrder)}
+                    onChange={(event) =>
+                      handlePartySizeChange(event.target.value)
+                    }
+                    onBlur={handlePartySizeBlur}
+                    aria-label="Number of people"
+                    aria-describedby="party-size-help"
+                  />
+                </div>
+
+                <small
+                  id="party-size-help"
+                  className="checkout-party-help"
+                >
+                  {pendingQueueOrder
+                    ? "Your original order is saved. Retry queue creation using the same party size."
+                    : "Enter a whole number from 1 to 20."}
+                </small>
+              </section>
+            )}
 
           {/* PAYMENT METHOD */}
 
           <section className="checkout-card">
             <div className="checkout-card-heading">
               <span className="checkout-step-number">
-                03
+                {isAddToOrderMode ? "01" : "03"}
               </span>
 
               <div>
@@ -1349,7 +1540,7 @@ useEffect(() => {
               </div>
             </div>
 
-            {enabledPaymentMethods.length === 0 ? (
+            {selectablePaymentMethods.length === 0 ? (
               <div
                 className="checkout-error"
                 role="status"
@@ -1357,15 +1548,15 @@ useEffect(() => {
                 <strong>No payment methods available</strong>
 
                 <p>
-                  All payment methods are currently disabled.
-                  Please contact cafe staff or ask an
-                  administrator to enable a payment method.
+                  {isAddToOrderMode
+                    ? "UPI and counter payments are currently disabled. Please contact cafe staff or ask an administrator to enable one of these methods."
+                    : "All payment methods are currently disabled. Please contact cafe staff or ask an administrator to enable a payment method."}
                 </p>
               </div>
             ) : (
               <div className="checkout-payment-options">
 
-                {settings.upiPaymentsEnabled && (
+                {selectablePaymentMethods.includes("upi") && (
                   <label
                     className={
                       "checkout-payment-card " +
@@ -1402,44 +1593,49 @@ useEffect(() => {
                   </label>
                 )}
 
-                {settings.cardPaymentsEnabled && (
-                  <label
-                    className={
-                      "checkout-payment-card " +
-                      (effectivePaymentMethod === "card"
-                        ? "selected"
-                        : "")
-                    }
-                  >
-                    <input
-                      type="radio"
-                      name="paymentMethod"
-                      value="card"
-                      checked={effectivePaymentMethod === "card"}
-                      onChange={() => {
-                        setPaymentMethod("card");
-                        setSubmitError("");
-                      }}
-                    />
+                {/* Card is available only for normal checkout.
+                    Additional batches do not yet support card
+                    payment verification in OrderContext. */}
 
-                    <span className="checkout-payment-icon">
-                      <CreditCard size={21} />
-                    </span>
+                {!isAddToOrderMode &&
+                  selectablePaymentMethods.includes("card") && (
+                    <label
+                      className={
+                        "checkout-payment-card " +
+                        (effectivePaymentMethod === "card"
+                          ? "selected"
+                          : "")
+                      }
+                    >
+                      <input
+                        type="radio"
+                        name="paymentMethod"
+                        value="card"
+                        checked={effectivePaymentMethod === "card"}
+                        onChange={() => {
+                          setPaymentMethod("card");
+                          setSubmitError("");
+                        }}
+                      />
 
-                    <span>
-                      <strong>Card</strong>
-                      <small>
-                        Development simulation — not live payment
-                      </small>
-                    </span>
+                      <span className="checkout-payment-icon">
+                        <CreditCard size={21} />
+                      </span>
 
-                    <span className="checkout-payment-check">
-                      <CheckCircle2 size={18} />
-                    </span>
-                  </label>
-                )}
+                      <span>
+                        <strong>Card</strong>
+                        <small>
+                          Development simulation — not live payment
+                        </small>
+                      </span>
 
-                {settings.counterPaymentsEnabled && (
+                      <span className="checkout-payment-check">
+                        <CheckCircle2 size={18} />
+                      </span>
+                    </label>
+                  )}
+
+                {selectablePaymentMethods.includes("counter") && (
                   <label
                     className={
                       "checkout-payment-card " +
@@ -1479,8 +1675,9 @@ useEffect(() => {
               </div>
             )}
 
-            {effectivePaymentMethod === "card" &&
-              enabledPaymentMethods.includes("card") && (
+            {!isAddToOrderMode &&
+              effectivePaymentMethod === "card" &&
+              selectablePaymentMethods.includes("card") && (
                 <p className="checkout-party-help">
                   Card payments are not yet connected to a live
                   payment gateway. No card payment is collected.
@@ -1490,7 +1687,7 @@ useEffect(() => {
             {/* UPI PAYMENT QR */}
 
             {effectivePaymentMethod === "upi" &&
-              enabledPaymentMethods.includes("upi") && (
+              selectablePaymentMethods.includes("upi") && (
                 <div className="checkout-upi-panel">
                   <h3>{settings.paymentDisplayName}</h3>
 
@@ -1526,8 +1723,6 @@ useEffect(() => {
                       </p>
                     )}
                   </div>
-
-                  {/* Uploaded QR may not contain the checkout amount. */}
 
                   {settings.upiQrImage && (
                     <p className="checkout-upi-warning">
@@ -1567,37 +1762,39 @@ useEffect(() => {
 
           {/* ORDER NOTES */}
 
-          <section className="checkout-card">
-            <div className="checkout-card-heading">
-              <span className="checkout-step-number">
-                04
-              </span>
+          {!isAddToOrderMode && (
+            <section className="checkout-card">
+              <div className="checkout-card-heading">
+                <span className="checkout-step-number">
+                  04
+                </span>
 
-              <div>
-                <h2>Additional instructions</h2>
+                <div>
+                  <h2>Additional instructions</h2>
 
-                <p>
-                  Anything else our team should know?
-                </p>
+                  <p>
+                    Anything else our team should know?
+                  </p>
+                </div>
               </div>
-            </div>
 
-            <div className="checkout-field">
-              <label htmlFor="checkout-order-notes">
-                Order notes <span>Optional</span>
-              </label>
+              <div className="checkout-field">
+                <label htmlFor="checkout-order-notes">
+                  Order notes <span>Optional</span>
+                </label>
 
-              <textarea
-                id="checkout-order-notes"
-                value={orderNotes}
-                onChange={(event) =>
-                  setOrderNotes(event.target.value)
-                }
-                placeholder="Add any special instructions for your order..."
-                rows={4}
-              />
-            </div>
-          </section>
+                <textarea
+                  id="checkout-order-notes"
+                  value={orderNotes}
+                  onChange={(event) =>
+                    setOrderNotes(event.target.value)
+                  }
+                  placeholder="Add any special instructions for your order..."
+                  rows={4}
+                />
+              </div>
+            </section>
+          )}
 
         </div>
 
@@ -1608,13 +1805,24 @@ useEffect(() => {
           <div className="checkout-summary-heading">
             <span>FINAL REVIEW</span>
 
-            <h2>Your order</h2>
+            <h2>
+              {isAddToOrderMode
+                ? "Additional items"
+                : "Your order"}
+            </h2>
 
             <p>
               {items.length} different{" "}
               {items.length === 1 ? "item" : "items"} selected
             </p>
           </div>
+
+          {isAddToOrderMode && existingOrder && (
+            <div className="checkout-summary-detail">
+              <span>Existing order</span>
+              <strong>{existingOrder.id}</strong>
+            </div>
+          )}
 
           <div className="checkout-summary-items">
             {items.map((item) => (
@@ -1657,7 +1865,24 @@ useEffect(() => {
 
           <div className="checkout-summary-details">
 
-            {orderType === "dine-in" &&
+            {/* SHOW THE ORIGINAL TABLE IN ORDER MORE MODE */}
+
+            {isAddToOrderMode &&
+              existingOrder?.type === "dine-in" && (
+                <div className="checkout-summary-detail">
+                  <span>Original table</span>
+
+                  <strong>
+                    Table{" "}
+                    {existingOrderTable?.number ??
+                      existingOrder.tableId ??
+                      "Not assigned"}
+                  </strong>
+                </div>
+              )}
+
+            {!isAddToOrderMode &&
+              orderType === "dine-in" &&
               selectedDineInTable && (
                 <div className="checkout-summary-detail">
                   <span>Selected table</span>
@@ -1668,21 +1893,28 @@ useEffect(() => {
                 </div>
               )}
 
-            {orderType === "waiting-lounge" && (
-              <div className="checkout-summary-detail">
-                <span>Waiting people</span>
+            {!isAddToOrderMode &&
+              orderType === "waiting-lounge" && (
+                <div className="checkout-summary-detail">
+                  <span>Waiting people</span>
 
-                <strong>{partySize}</strong>
-              </div>
-            )}
+                  <strong>{partySize}</strong>
+                </div>
+              )}
 
             <div className="checkout-summary-detail">
               <span>Order type</span>
 
               <strong>
-                {orderType === "dine-in" && "Dine In"}
-                {orderType === "waiting-lounge" && "Waiting Lounge"}
-                {orderType === "takeaway" && "Takeaway"}
+                {isAddToOrderMode
+                  ? existingOrder?.type === "dine-in"
+                    ? "Dine In"
+                    : "Waiting Lounge"
+                  : orderType === "dine-in"
+                    ? "Dine In"
+                    : orderType === "waiting-lounge"
+                      ? "Waiting Lounge"
+                      : "Takeaway"}
               </strong>
             </div>
 
@@ -1728,7 +1960,9 @@ useEffect(() => {
           </div>
 
           <p className="checkout-tax-caption">
-            Includes applicable tax calculated for this order.
+            {isAddToOrderMode
+              ? "Tax is calculated separately for these additional items."
+              : "Includes applicable tax calculated for this order."}
           </p>
 
           {/* SUBMIT BUTTON */}
@@ -1738,21 +1972,26 @@ useEffect(() => {
             className="checkout-submit-button"
             disabled={
               isSubmitting ||
+              selectablePaymentMethods.length === 0 ||
               (
-                !pendingQueueOrder &&
-                enabledPaymentMethods.length === 0
-              ) ||
-              (
+                !isAddToOrderMode &&
                 orderType === "dine-in" &&
                 suitableTables.length === 0
               )
             }
           >
             {isSubmitting ? (
-              "Placing Order..."
+              isAddToOrderMode
+                ? "Adding Items..."
+                : "Placing Order..."
             ) : pendingQueueOrder ? (
               <>
                 Retry Queue Creation
+                <ArrowRight size={18} />
+              </>
+            ) : isAddToOrderMode ? (
+              <>
+                Add Items to Existing Order
                 <ArrowRight size={18} />
               </>
             ) : (
@@ -1767,16 +2006,24 @@ useEffect(() => {
             <CheckCircle2 size={15} />
 
             <span>
-              Review your details before placing your order.
+              {isAddToOrderMode
+                ? "Your additional items will be recorded separately from the original order."
+                : "Review your details before placing your order."}
             </span>
           </div>
 
           <Link
-            to="/cart"
+            to={
+              isAddToOrderMode && addToOrderId
+                ? `/orders/${addToOrderId}`
+                : "/cart"
+            }
             className="checkout-edit-cart"
           >
             <ArrowLeft size={14} />
-            Return to cart
+            {isAddToOrderMode
+              ? "Return to existing order"
+              : "Return to cart"}
           </Link>
 
         </aside>

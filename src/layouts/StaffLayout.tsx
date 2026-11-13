@@ -7,8 +7,10 @@
 //
 
 import { NavLink, Outlet } from "react-router-dom";
+import { useSettings } from "../context/SettingsContext";
 
 export default function StaffLayout() {
+  const { settings } = useSettings();
   const getNavClass = ({ isActive }: { isActive: boolean }) =>
     `staff-nav-link${isActive ? " active" : ""}`;
 
@@ -19,8 +21,7 @@ export default function StaffLayout() {
         <div className="staff-brand">
           <span>☕</span>
 
-          <div>
-            <strong>Smart Cafe</strong>
+          <div><strong>{settings.restaurantName}</strong>
             <small>Staff Panel</small>
           </div>
         </div>

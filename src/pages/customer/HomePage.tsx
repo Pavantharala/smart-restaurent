@@ -23,6 +23,8 @@ import {
 
 import { useMenu } from "../../context/MenuContext";
 import { useTable } from "../../context/TableContext";
+// Read the restaurant name configured by the admin.
+import { useSettings } from "../../context/SettingsContext";
 
 import "./HomePage.css";
 
@@ -30,6 +32,7 @@ export default function HomePage() {
   // Read existing menu and table information.
   const { menuItems } = useMenu();
   const { selectedTable } = useTable();
+  const { settings } = useSettings();
 
   // Display up to four available menu items.
   const featuredItems = menuItems
@@ -81,7 +84,7 @@ export default function HomePage() {
 
           <div className="home-v2-eyebrow">
             <Sparkles size={15} />
-            <span>WELCOME TO SMART CAFE</span>
+            <span>WELCOME TO {settings.restaurantName.toUpperCase()}</span>
           </div>
 
           <h1>
@@ -205,7 +208,7 @@ export default function HomePage() {
 
           <div>
             <span className="home-v2-section-label">
-              EXPLORE SMART CAFE
+              EXPLORE {settings.restaurantName.toUpperCase()}
             </span>
 
             <h2>

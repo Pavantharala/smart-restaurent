@@ -14,87 +14,6 @@
 }
 
 /* ==========================================================
-   CUSTOMER LAYOUT
-========================================================== */
-
-.customer-layout {
-  background: #f7f4ef;
-  color: #1d1a17;
-}
-
-.customer-header {
-  min-height: 76px;
-  padding: 16px 6%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 30px;
-  background: white;
-  border-bottom: 1px solid #e4ded5;
-}
-
-.customer-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: inherit;
-  text-decoration: none;
-}
-
-.customer-brand-icon {
-  width: 42px;
-  height: 42px;
-  display: grid;
-  place-items: center;
-  border-radius: 12px;
-  background: #1d1a17;
-  color: white;
-  font-size: 21px;
-}
-
-.customer-brand strong {
-  display: block;
-  font-size: 17px;
-}
-
-.customer-brand small {
-  display: block;
-  margin-top: 3px;
-  color: #77706a;
-  font-size: 10px;
-}
-
-.customer-nav {
-  display: flex;
-  align-items: center;
-  gap: 22px;
-}
-
-.customer-nav a {
-  color: #514b45;
-  text-decoration: none;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.customer-nav a:hover {
-  color: #1d1a17;
-}
-
-.customer-content {
-  min-height: calc(100vh - 140px);
-}
-
-.customer-footer {
-  padding: 25px 6%;
-  display: flex;
-  justify-content: space-between;
-  border-top: 1px solid #e4ded5;
-  color: #77706a;
-  font-size: 12px;
-}
-
-/* ==========================================================
    STAFF LAYOUT
 ========================================================== */
 
@@ -263,7 +182,6 @@
 ========================================================== */
 
 @media (max-width: 800px) {
-  .customer-header,
   .staff-header {
     flex-wrap: wrap;
   }
@@ -293,11 +211,6 @@
   .admin-nav {
     display: grid;
     grid-template-columns: repeat(2, 1fr);
-  }
-
-  .customer-footer {
-    flex-direction: column;
-    gap: 5px;
   }
 }
 

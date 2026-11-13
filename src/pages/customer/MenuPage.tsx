@@ -1,6 +1,6 @@
-
 // SMART CAFE - CUSTOMER MENU PAGE
 // PHASE 31.3.1 - LIVE SEARCH SUGGESTIONS
+// PHASE 36 - PRESERVE ORIGINAL ORDER ID WHEN ORDERING MORE
 
 import {
   Search,
@@ -16,9 +16,11 @@ import {
 import {
   Link,
   useNavigate,
+  useSearchParams,
 } from "react-router-dom";
 
 import MenuCard from "../../components/customer/MenuCard";
+import { useSettings } from "../../context/SettingsContext";
 
 import {
   useCart,
@@ -45,8 +47,18 @@ type FoodTypeFilter =
 
 export default function MenuPage() {
   const { menuItems } = useMenu();
-  const { itemCount } = useCart();
+  const { itemCount, subtotal } = useCart();
   const navigate = useNavigate();
+  const { settings } = useSettings();
+
+  // Preserve the existing order ID when the customer
+  // is adding more items to an existing order.
+  const [searchParams] = useSearchParams();
+  const addToOrderId = searchParams.get("addToOrder");
+
+  const cartUrl = addToOrderId
+    ? `/cart?addToOrder=${encodeURIComponent(addToOrderId)}`
+    : "/cart";
 
   const [search, setSearch] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -169,7 +181,12 @@ export default function MenuPage() {
   function selectSuggestion(itemId: string) {
     setShowSuggestions(false);
     setActiveSuggestion(-1);
-    navigate(`/menu/${itemId}`);
+
+    const productUrl = addToOrderId
+      ? `/menu/${itemId}?addToOrder=${encodeURIComponent(addToOrderId)}`
+      : `/menu/${itemId}`;
+
+    navigate(productUrl);
   }
 
   function handleSearchKeyDown(
@@ -226,7 +243,7 @@ export default function MenuPage() {
       <div className="menu-page-header">
         <div>
           <p className="section-eyebrow">
-            SMART CAFE MENU
+            {settings.restaurantName.toUpperCase()} MENU
           </p>
 
           <h1>Explore Our Menu</h1>
@@ -235,9 +252,16 @@ export default function MenuPage() {
             Fresh food, drinks, snacks and
             desserts made for every customer.
           </p>
+
+          {addToOrderId && (
+            <p>
+              Adding items to existing order:{" "}
+              <strong>{addToOrderId}</strong>
+            </p>
+          )}
         </div>
 
-        <Link to="/cart" className="menu-cart-button">
+        <Link to={cartUrl} className="menu-cart-button">
           <ShoppingCart size={20} />
           <span>Cart</span>
 
@@ -429,6 +453,23 @@ export default function MenuPage() {
             Clear Filters
           </button>
         </div>
+      )}
+
+      {/* STICKY CART BAR */}
+      {itemCount > 0 && (
+        <Link to={cartUrl} className="menu-sticky-cart">
+          <div className="menu-sticky-cart-info">
+            <strong>
+              {itemCount} {itemCount === 1 ? "item" : "items"} in your cart
+            </strong>
+            <span>View your cart and checkout</span>
+          </div>
+
+          <div className="menu-sticky-cart-total">
+            <strong>₹{subtotal.toFixed(2)}</strong>
+            <span>View Cart →</span>
+          </div>
+        </Link>
       )}
     </section>
   );
