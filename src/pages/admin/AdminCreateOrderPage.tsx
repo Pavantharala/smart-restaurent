@@ -622,7 +622,7 @@ export default function AdminCreateOrderPage() {
                 />
               </label>
 
-              <label> 
+              <label>
                 Email (Optional)
                 <input
                   type="email"
