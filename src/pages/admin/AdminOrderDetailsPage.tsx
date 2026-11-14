@@ -1,6 +1,6 @@
 
-//
-// SMART CAFE - ADMIN ORDER DETAILS
+// ============================================================
+// SMART CAFE - STAFF / ADMIN ORDER DETAILS
 // PHASE 36 - ADDITIONAL ORDER BATCH MANAGEMENT
 //
 // Displays one original order and safely manages:
@@ -13,7 +13,7 @@
 // IMPORTANT:
 // Additional batches always remain attached to the original
 // order ID and original table. They never create another order.
-//
+// ============================================================
 
 import {
   Link,
@@ -21,6 +21,7 @@ import {
   useParams,
 } from "react-router-dom";
 
+import { useAuth } from "../../context/AuthContext";
 import { useOrder } from "../../context/OrderContext";
 
 import type {
@@ -180,13 +181,19 @@ const dangerButtonStyle = {
 } as const;
 
 // ==========================================================
-// ADMIN ORDER DETAILS PAGE
+// STAFF / ADMIN ORDER DETAILS PAGE
 // ==========================================================
 
 export default function AdminOrderDetailsPage() {
   const { orderId } = useParams<{ orderId: string }>();
   const navigate = useNavigate();
 
+  const { role } = useAuth();
+
+  // Admin returns to Admin Orders.
+  // Staff returns to the Staff Dashboard.
+  const ordersBackPath =
+  role === "admin" ? "/admin/orders" : "/staff/orders";
   const {
     getOrderById,
     updateOrderStatus,
@@ -229,13 +236,13 @@ export default function AdminOrderDetailsPage() {
 
           <button
             type="button"
-            onClick={() => navigate("/admin/orders")}
+            onClick={() => navigate(ordersBackPath)}
             style={{
               ...buttonStyle,
               marginTop: "16px",
             }}
           >
-            Back to Orders
+            Back to Panel
           </button>
         </div>
       </section>
@@ -260,149 +267,149 @@ export default function AdminOrderDetailsPage() {
   // ========================================================
 
   async function handleStatusChange(nextStatus: OrderStatus) {
-  if (nextStatus === "cancelled") {
-    const confirmed = window.confirm(
-      `Are you sure you want to cancel order ${currentOrder.id}?`,
-    );
+    if (nextStatus === "cancelled") {
+      const confirmed = window.confirm(
+        `Are you sure you want to cancel order ${currentOrder.id}?`,
+      );
 
-    if (!confirmed) return;
-  }
+      if (!confirmed) return;
+    }
 
-  try {
-    const success =
-      nextStatus === "cancelled"
-        ? await cancelOrder(currentOrder.id)
-        : await updateOrderStatus(
-            currentOrder.id,
-            nextStatus,
-          );
+    try {
+      const success =
+        nextStatus === "cancelled"
+          ? await cancelOrder(currentOrder.id)
+          : await updateOrderStatus(
+              currentOrder.id,
+              nextStatus,
+            );
 
-    if (!success) {
+      if (!success) {
+        window.alert(
+          "Order status could not be updated. Please refresh and check the order.",
+        );
+      }
+    } catch (error) {
+      console.error(
+        "Smart Cafe: Order status update failed:",
+        error,
+      );
+
       window.alert(
-        "Order status could not be updated. Please refresh and check the order.",
+        error instanceof Error
+          ? error.message
+          : "Failed to save the order status.",
       );
     }
-  } catch (error) {
-    console.error(
-      "Smart Cafe: Order status update failed:",
-      error,
-    );
-
-    window.alert(
-      error instanceof Error
-        ? error.message
-        : "Failed to save the order status.",
-    );
   }
-}
 
   // ========================================================
   // CONFIRM ADDITIONAL BATCH PAYMENT
   // ========================================================
 
   async function handleAdditionalPaymentConfirmation(
-  batch: OrderAdditionBatch,
-) {
-  if (batch.paymentMethod === "card") {
-    window.alert(
-      "Card payment cannot be manually confirmed. A live card payment verification integration is required.",
-    );
-
-    return;
-  }
-
-  if (
-    batch.status !== "payment-pending" ||
-    batch.paymentStatus !== "pending"
+    batch: OrderAdditionBatch,
   ) {
-    window.alert(
-      "This additional batch is not awaiting payment confirmation.",
-    );
-
-    return;
-  }
-
-  const confirmed = window.confirm(
-    [
-      `Verify payment for additional items in order ${currentOrder.id}?`,
-      "",
-      `Batch: ${batch.id}`,
-      `Method: ${formatPaymentMethod(batch.paymentMethod)}`,
-      `Amount: ${formatCurrency(batch.totalAmount)}`,
-      "",
-      "Only confirm after independently verifying that the payment was received.",
-    ].join("\n"),
-  );
-
-  if (!confirmed) return;
-
-  try {
-    const success = await confirmAdditionalPayment(
-      currentOrder.id,
-      batch.id,
-    );
-
-    if (!success) {
+    if (batch.paymentMethod === "card") {
       window.alert(
-        "Additional payment could not be confirmed. Check the payment status and your staff permissions.",
+        "Card payment cannot be manually confirmed. A live card payment verification integration is required.",
+      );
+
+      return;
+    }
+
+    if (
+      batch.status !== "payment-pending" ||
+      batch.paymentStatus !== "pending"
+    ) {
+      window.alert(
+        "This additional batch is not awaiting payment confirmation.",
+      );
+
+      return;
+    }
+
+    const confirmed = window.confirm(
+      [
+        `Verify payment for additional items in order ${currentOrder.id}?`,
+        "",
+        `Batch: ${batch.id}`,
+        `Method: ${formatPaymentMethod(batch.paymentMethod)}`,
+        `Amount: ${formatCurrency(batch.totalAmount)}`,
+        "",
+        "Only confirm after independently verifying that the payment was received.",
+      ].join("\n"),
+    );
+
+    if (!confirmed) return;
+
+    try {
+      const success = await confirmAdditionalPayment(
+        currentOrder.id,
+        batch.id,
+      );
+
+      if (!success) {
+        window.alert(
+          "Additional payment could not be confirmed. Check the payment status and your staff permissions.",
+        );
+      }
+    } catch (error) {
+      console.error(
+        "Smart Cafe: Additional payment confirmation failed:",
+        error,
+      );
+
+      window.alert(
+        error instanceof Error
+          ? error.message
+          : "Failed to confirm additional payment.",
       );
     }
-  } catch (error) {
-    console.error(
-      "Smart Cafe: Additional payment confirmation failed:",
-      error,
-    );
-
-    window.alert(
-      error instanceof Error
-        ? error.message
-        : "Failed to confirm additional payment.",
-    );
   }
-}
 
   // ========================================================
   // UPDATE ADDITIONAL BATCH KITCHEN STATUS
   // ========================================================
 
   async function handleAdditionalBatchStatusChange(
-  batch: OrderAdditionBatch,
-  nextStatus: OrderAdditionBatch["status"],
-) {
-  if (
-    nextStatus === "cancelled" &&
-    !window.confirm(
-      `Cancel additional batch ${batch.id} from order ${currentOrder.id}?`,
-    )
+    batch: OrderAdditionBatch,
+    nextStatus: OrderAdditionBatch["status"],
   ) {
-    return;
-  }
+    if (
+      nextStatus === "cancelled" &&
+      !window.confirm(
+        `Cancel additional batch ${batch.id} from order ${currentOrder.id}?`,
+      )
+    ) {
+      return;
+    }
 
-  try {
-    const success = await updateAdditionalBatchStatus(
-      currentOrder.id,
-      batch.id,
-      nextStatus,
-    );
+    try {
+      const success = await updateAdditionalBatchStatus(
+        currentOrder.id,
+        batch.id,
+        nextStatus,
+      );
 
-    if (!success) {
+      if (!success) {
+        window.alert(
+          "Additional batch status could not be updated. Check its payment and current status.",
+        );
+      }
+    } catch (error) {
+      console.error(
+        "Smart Cafe: Additional batch status update failed:",
+        error,
+      );
+
       window.alert(
-        "Additional batch status could not be updated. Check its payment and current status.",
+        error instanceof Error
+          ? error.message
+          : "Failed to update additional batch status.",
       );
     }
-  } catch (error) {
-    console.error(
-      "Smart Cafe: Additional batch status update failed:",
-      error,
-    );
-
-    window.alert(
-      error instanceof Error
-        ? error.message
-        : "Failed to update additional batch status.",
-    );
   }
-}
 
   // ========================================================
   // PAGE
@@ -417,8 +424,8 @@ export default function AdminOrderDetailsPage() {
       }}
     >
       <div style={{ marginBottom: "20px" }}>
-        <Link to="/admin/orders">
-          ← Back to Orders
+        <Link to={ordersBackPath}>
+          ← Back to Panel
         </Link>
       </div>
 
@@ -446,7 +453,7 @@ export default function AdminOrderDetailsPage() {
               letterSpacing: "1px",
             }}
           >
-            ADMIN ORDER DETAILS
+            STAFF / ADMIN ORDER DETAILS
           </p>
 
           <h1 style={{ margin: "6px 0" }}>

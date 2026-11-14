@@ -324,7 +324,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   );
 
   const restoreReservedTable = useCallback(
-    (tableId: string, expectedOrderId?: string): boolean => {
+    (tableId: string, expectedOrderId?: string, expectedStatus?: "occupied"): boolean => {
       let table = getTableById(tableId);
 
       if (!table) {
@@ -344,11 +344,25 @@ export function QueueProvider({ children }: { children: ReactNode }) {
 
         clearTableOrder(tableId, expectedOrderId);
         table = getTableById(tableId);
-      } else if (table.orderId) {
+                } else if (table.orderId) {
         console.error("Queue rollback blocked: table is owned by an order.", {
           tableId,
           orderId: table.orderId,
         });
+        return false;
+      } else if (
+        expectedStatus
+          ? table.status !== expectedStatus
+          : table.status !== "available" && table.status !== "reserved"
+      ) {
+        console.error(
+          "Queue rollback blocked: table status changed and cannot be safely restored.",
+          {
+            tableId,
+            status: table.status,
+            expectedStatus,
+          },
+        );
         return false;
       }
 
@@ -1373,7 +1387,11 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         );
       }
 
-      const tableRestored = restoreReservedTable(tableId, entry.orderId);
+      const tableRestored = restoreReservedTable(
+        tableId,
+        entry.orderId,
+        entry.orderId ? undefined : "occupied",
+      );
 
       if (!reservationRestored || !tableRestored) {
         console.error("Seating rollback was incomplete.", {
@@ -1575,7 +1593,8 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       }
     } else if (
       tableBefore.status !== "reserved" &&
-      tableBefore.status !== "available"
+      tableBefore.status !== "available" &&
+      tableBefore.status !== "cleaning"
     ) {
       detail.reason =
         `The reservation table cannot be released from status ${tableBefore.status}.`;

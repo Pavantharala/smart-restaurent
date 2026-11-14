@@ -26,6 +26,7 @@ export default function AdminLayout() {
           <Link to="/admin">Dashboard</Link>
           <Link to="/admin/menu">Menu Management</Link>
           <Link to="/admin/orders">Orders</Link>
+<Link to="/admin/orders/create">Create Manual Order</Link>
           <Link to="/admin/tables">Tables</Link>
           <Link to="/admin/reservations">Reservations</Link>
           <Link to="/admin/gaming">Gaming</Link>

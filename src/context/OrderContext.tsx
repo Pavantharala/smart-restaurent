@@ -524,7 +524,7 @@ async function persistFirestoreOrder(
     );
   }
 
-  if (isKitchenStatusUpdate) {
+    if (isKitchenStatusUpdate) {
     const allowedKitchenStatuses: OrderStatus[] = [
       "accepted",
       "preparing",
@@ -532,12 +532,9 @@ async function persistFirestoreOrder(
       "served",
     ];
 
-    if (
-      !allowedKitchenStatuses.includes(order.status) ||
-      order.paymentStatus !== "paid"
-    ) {
+    if (!allowedKitchenStatuses.includes(order.status)) {
       throw new Error(
-        "Kitchen can only update the status of paid orders.",
+        "Kitchen is not authorized to perform this status update.",
       );
     }
 
@@ -721,7 +718,8 @@ async function persistFirestoreOrder(
 
       const existingReservationOrder = orders.find(
         (order) =>
-          order.reservationId === input.reservationId,
+          order.reservationId === input.reservationId &&
+          order.status !== "cancelled",
       );
 
       if (existingReservationOrder) {
@@ -1382,30 +1380,6 @@ async function persistFirestoreOrder(
       return false;
     }
 
-    const kitchenProgressStatuses: OrderStatus[] = [
-      "accepted",
-      "preparing",
-      "ready",
-      "served",
-      "completed",
-    ];
-
-    if (
-      kitchenProgressStatuses.includes(nextStatus) &&
-      currentOrder.paymentStatus !== "paid"
-    ) {
-      console.warn(
-        "Smart Cafe: Unpaid orders cannot progress through the kitchen.",
-        {
-          orderId,
-          paymentStatus: currentOrder.paymentStatus,
-          nextStatus,
-        },
-      );
-
-      return false;
-    }
-
     if (nextStatus === "completed") {
       const unfinishedBatches = (
         currentOrder.additionalBatches ?? []
@@ -1496,73 +1470,108 @@ async function persistFirestoreOrder(
       }
 
       if (updatedOrder.reservationId) {
-        try {
-          const reservationUpdated =
-            nextStatus === "completed"
-              ? completeReservationForOrder(
-                  updatedOrder.reservationId,
-                  updatedOrder.id,
-                )
-              : unlinkReservationFromOrder(
-                  updatedOrder.reservationId,
-                  updatedOrder.id,
-                );
-
-          if (!reservationUpdated) {
-            console.warn(
-              "Smart Cafe: Reservation lifecycle synchronization was skipped because the reservation link or status did not match.",
-              {
-                reservationId: updatedOrder.reservationId,
-                orderId: updatedOrder.id,
-                nextStatus,
-              },
-            );
-          }
-        } catch (error) {
-          console.error(
-            "Smart Cafe: Reservation lifecycle synchronization failed:",
-            error,
+  try {
+    const reservationUpdated =
+      nextStatus === "completed"
+        ? completeReservationForOrder(
+            updatedOrder.reservationId,
+            updatedOrder.id,
+          )
+        : unlinkReservationFromOrder(
+            updatedOrder.reservationId,
+            updatedOrder.id,
           );
-        }
-      }
 
-      if (
-        updatedOrder.type === "dine-in" &&
-        updatedOrder.tableId
-      ) {
-        try {
-          const transitioned =
-            nextStatus === "completed"
-              ? completeTableOrder(
-                  updatedOrder.tableId,
-                  updatedOrder.id,
-                )
-              : cancelTableOrder(
-                  updatedOrder.tableId,
-                  updatedOrder.id,
-                );
+    if (!reservationUpdated) {
+      console.error(
+        "Smart Cafe: Reservation lifecycle synchronization requires staff attention.",
+        {
+          reservationId: updatedOrder.reservationId,
+          orderId: updatedOrder.id,
+          nextStatus,
+        },
+      );
 
-          if (!transitioned) {
-            console.warn(
-              "Smart Cafe: Table was not moved to cleaning because this order no longer owns it.",
-              {
-                tableId: updatedOrder.tableId,
-                orderId: updatedOrder.id,
-                nextStatus,
-              },
-            );
-          }
-        } catch (error) {
-          console.error(
-            "Smart Cafe: Table lifecycle cleanup failed:",
-            error,
-          );
-        }
-      }
+      recordStaffHistoryEvent({
+        dedupeKey: `reservation-cleanup-failed-${updatedOrder.id}-${nextStatus}`,
+        category: "reservation",
+        title: "Reservation Cleanup Requires Attention",
+        description:
+          `Reservation ${updatedOrder.reservationId} could not be synchronized after order ${updatedOrder.id} was ${nextStatus}. Staff review is required.`,
+        entityId: updatedOrder.reservationId,
+      });
     }
+  } catch (error) {
+    console.error(
+      "Smart Cafe: Reservation lifecycle synchronization failed:",
+      error,
+    );
 
-    return true;
+    recordStaffHistoryEvent({
+      dedupeKey: `reservation-cleanup-error-${updatedOrder.id}-${nextStatus}`,
+      category: "reservation",
+      title: "Reservation Cleanup Failed",
+      description:
+        `Reservation ${updatedOrder.reservationId} encountered an error after order ${updatedOrder.id} was ${nextStatus}. Staff review is required.`,
+      entityId: updatedOrder.reservationId,
+    });
   }
+}
+
+if (
+  updatedOrder.type === "dine-in" &&
+  updatedOrder.tableId
+) {
+  try {
+    const transitioned =
+      nextStatus === "completed"
+        ? completeTableOrder(
+            updatedOrder.tableId,
+            updatedOrder.id,
+          )
+        : cancelTableOrder(
+            updatedOrder.tableId,
+            updatedOrder.id,
+          );
+
+    if (!transitioned) {
+      console.error(
+        "Smart Cafe: Table cleanup requires staff attention.",
+        {
+          tableId: updatedOrder.tableId,
+          orderId: updatedOrder.id,
+          nextStatus,
+        },
+      );
+
+      recordStaffHistoryEvent({
+        dedupeKey: `table-cleanup-failed-${updatedOrder.id}-${nextStatus}`,
+        category: "table",
+        title: "Table Cleanup Requires Attention",
+        description:
+          `Table ${updatedOrder.tableId} could not be moved to cleaning after order ${updatedOrder.id} was ${nextStatus}. Staff review is required.`,
+        entityId: updatedOrder.tableId,
+      });
+    }
+  } catch (error) {
+    console.error(
+      "Smart Cafe: Table lifecycle cleanup failed:",
+      error,
+    );
+
+    recordStaffHistoryEvent({
+      dedupeKey: `table-cleanup-error-${updatedOrder.id}-${nextStatus}`,
+      category: "table",
+      title: "Table Cleanup Failed",
+      description:
+        `Table ${updatedOrder.tableId} encountered an error after order ${updatedOrder.id} was ${nextStatus}. Staff review is required.`,
+      entityId: updatedOrder.tableId,
+    });
+  }
+}
+    }
+return true;
+}
 
   // ==========================================================
   // UPDATE ADDITIONAL BATCH KITCHEN STATUS

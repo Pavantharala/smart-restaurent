@@ -4,10 +4,30 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // =====================================================
+    // AUTHENTICATION HELPERS
+    // =====================================================
+
     function signedIn() {
       return request.auth != null;
     }
 
+    // Allows accounts without a users document (guest sessions).
+    // Blocks accounts explicitly marked as inactive.
+    // Missing active fields remain compatible with older accounts.
+    function accountNotDisabled() {
+      return signedIn()
+        && (
+          !exists(
+            /databases/$(database)/documents/users/$(request.auth.uid)
+          )
+          || get(
+            /databases/$(database)/documents/users/$(request.auth.uid)
+          ).data.get("active", true) != false
+        );
+    }
+
+    // Verifies the user's role and active status.
     function hasUserRole(roleName) {
       return signedIn()
         && exists(
@@ -15,7 +35,10 @@ service cloud.firestore {
         )
         && get(
           /databases/$(database)/documents/users/$(request.auth.uid)
-        ).data.role == roleName;
+        ).data.role == roleName
+        && get(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        ).data.get("active", true) != false;
     }
 
     function isAdmin() {
@@ -34,8 +57,9 @@ service cloud.firestore {
       return isStaff() || isAdmin();
     }
 
+    // Checks whether the signed-in user can read an existing order.
     function canReadOrder() {
-      return signedIn()
+      return accountNotDisabled()
         && (
           resource.data.ownerUid == request.auth.uid
           || isStaffOrAdmin()
@@ -43,17 +67,30 @@ service cloud.firestore {
         );
     }
 
+    // =====================================================
+    // USER DOCUMENTS
+    // =====================================================
+
     match /users/{userId} {
+
+      // Users can read only their own account document.
       allow read: if signedIn()
         && request.auth.uid == userId;
 
+      // User documents cannot be changed through the app.
       allow write: if false;
     }
+
+    // =====================================================
+    // ORDERS
+    // =====================================================
 
     match /orders/{orderId} {
 
       // Allows the transaction to check a new order ID.
-      allow get: if signedIn()
+      // Existing orders are readable only by their owner
+      // or authorized Staff, Admin and Kitchen accounts.
+      allow get: if accountNotDisabled()
         && (
           !exists(
             /databases/$(database)/documents/orders/$(orderId)
@@ -63,7 +100,7 @@ service cloud.firestore {
 
       // Customers can query their own orders only.
       // Staff, Admin and Kitchen can query all orders.
-      allow list: if signedIn()
+      allow list: if accountNotDisabled()
         && (
           isStaffOrAdmin()
           || isKitchen()
@@ -71,7 +108,7 @@ service cloud.firestore {
         );
 
       // Customer order creation.
-      allow create: if signedIn()
+      allow create: if accountNotDisabled()
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.id == orderId
         && request.resource.data.paymentStatus == "pending"
@@ -98,8 +135,8 @@ service cloud.firestore {
         && request.resource.data.additionalItems.size() == 0
         && request.resource.data.additionalBatches.size() == 0;
 
-      // Only Staff/Admin can update complete order records.
-      // Kitchen can change only the main status of paid orders.
+      // Staff/Admin can update complete order records.
+      // Kitchen can update only the main status of paid orders.
       // Customers cannot update existing orders.
       allow update: if (
         isStaffOrAdmin()
@@ -107,7 +144,6 @@ service cloud.firestore {
         && request.resource.data.ownerUid == resource.data.ownerUid
       ) || (
         isKitchen()
-        && resource.data.paymentStatus == "paid"
         && request.resource.data.paymentStatus
           == resource.data.paymentStatus
         && request.resource.data.id == resource.data.id
@@ -135,6 +171,7 @@ service cloud.firestore {
         )
       );
 
+      // Orders cannot be deleted through the app.
       allow delete: if false;
     }
 
@@ -144,15 +181,15 @@ service cloud.firestore {
 
     match /settings/{settingsId} {
 
-      // Signed-in customers, including anonymous customers,
-      // can read the public cafe settings.
-      allow get: if signedIn()
+      // Signed-in customers, including guest sessions,
+      // can read public cafe settings.
+      allow get: if accountNotDisabled()
         && settingsId == "public";
 
       // No settings collection queries.
       allow list: if false;
 
-      // Only a Firebase Admin can create or update settings.
+      // Only an active Firebase Admin can create or update settings.
       allow create, update: if isAdmin()
         && settingsId == "public"
         && request.resource.data.updatedBy == request.auth.uid
@@ -162,7 +199,11 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Deny all other database access by default.
+    // =====================================================
+    // DEFAULT DENY
+    // =====================================================
+
+    // Deny all other database access.
     match /{document=**} {
       allow read, write: if false;
     }

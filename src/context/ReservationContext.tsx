@@ -886,7 +886,7 @@ export function ReservationProvider({
       "cancelled",
       "no-show",
     ],
-    "checked-in": ["completed"],
+    "checked-in": ["completed", "cancelled"],
     cancelled: [],
     completed: [],
     "no-show": [],
@@ -907,8 +907,17 @@ export function ReservationProvider({
     );
 
     if (!reservation) {
-      return false;
-    }
+  return false;
+}
+
+// Never cancel a reservation while an order is still linked.
+if (reservation.orderId) {
+  console.warn(
+    "Reservation cancellation blocked because an order is still linked.",
+    { reservationId },
+  );
+  return false;
+}
 
     const allowedTransitions =
       ALLOWED_RESERVATION_TRANSITIONS[reservation.status];
@@ -1349,11 +1358,12 @@ export function ReservationProvider({
         );
 
         if (
-          !latest ||
-          !ALLOWED_RESERVATION_TRANSITIONS[
-            latest.status
-          ].includes("cancelled")
-        ) {
+        !latest ||
+        latest.orderId ||
+        !ALLOWED_RESERVATION_TRANSITIONS[
+          latest.status
+        ].includes("cancelled")
+      ) {
           return false;
         }
 
@@ -1604,6 +1614,14 @@ export function ReservationProvider({
     if (!reservation) {
       return false;
     }
+    // Never cancel a reservation while an order is still linked.
+      if (reservation.orderId) {
+        console.warn(
+          "Reservation cancellation blocked because an order is still linked.",
+          { reservationId },
+        );
+        return false;
+      }
 
     if (
       !updateReservationStatus(

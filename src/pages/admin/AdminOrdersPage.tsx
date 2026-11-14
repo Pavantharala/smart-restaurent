@@ -11,7 +11,7 @@
 //
 // =========================================================
 
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { useMemo, useState } from "react";
 
 import { useOrder } from "../../context/OrderContext";
@@ -165,6 +165,12 @@ function formatDateTime(value: string) {
 // =========================================================
 
 export default function AdminOrdersPage() {
+
+    const { pathname } = useLocation();
+
+  const ordersBasePath = pathname.startsWith("/staff")
+    ? "/staff/orders"
+    : "/admin/orders";
   // =======================================================
   // ORDER CONTEXT
   // =======================================================
@@ -712,7 +718,7 @@ export default function AdminOrdersPage() {
                   </span>
 
                   <Link
-                    to={`/admin/orders/${order.id}`}
+                    to={`${ordersBasePath}/${order.id}`}
                     className="admin-order-details-button"
                   >
                     View Details

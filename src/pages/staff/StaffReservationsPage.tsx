@@ -201,14 +201,12 @@ export default function StaffReservationsPage() {
       return;
     }
 
-    if (
-      !["pending", "confirmed"].includes(reservation.status)
-    ) {
-      window.alert(
-        "Only pending or confirmed reservations can be checked in here.",
-      );
-      return;
-    }
+    if (reservation.status !== "confirmed") {
+    window.alert(
+      "Only confirmed reservations can be checked in here. Waiting Lounge customers must be seated through Queue Management.",
+    );
+    return;
+  }
 
     const table = getReservationTable(reservation.tableId);
 
@@ -413,59 +411,50 @@ export default function StaffReservationsPage() {
   // ----------------------------------------------------------
 
   const handleCancel = (reservationId: string) => {
-    const reservation = reservations.find(
-      (item) => item.id === reservationId,
-    );
+  const reservation = reservations.find(
+    (item) => item.id === reservationId,
+  );
 
-    if (!reservation) {
-      window.alert("Reservation could not be found.");
-      return;
-    }
+  if (!reservation) {
+    window.alert("Reservation could not be found.");
+    return;
+  }
 
-    if (
-      !["pending", "confirmed", "waiting"].includes(
-        reservation.status,
-      )
-    ) {
-      window.alert(
-        "This reservation can no longer be cancelled from this page.",
-      );
-      return;
-    }
-
-    const confirmed = window.confirm(
-      "Are you sure you want to cancel this reservation?",
-    );
-
-    if (!confirmed) {
-      return;
-    }
-
-    // Cancel the reservation first.
-    const success = cancelReservation(reservation.id);
-
-    if (!success) {
-      window.alert(
-        "The reservation could not be cancelled. The queue was not changed.",
-      );
-      return;
-    }
-
-    // Cancel the linked queue entry after reservation succeeds.
-    const queueSuccess = cancelLinkedQueueEntry(reservation.id);
-
-    if (!queueSuccess) {
-      window.alert(
-        "The reservation was cancelled, but its queue entry could not be cancelled. Refresh the page and verify the queue.",
-      );
-      return;
-    }
-
+  if (
+  !["pending", "confirmed", "waiting", "checked-in"].includes(
+    reservation.status,
+  ) ||
+  reservation.orderId
+) {
     window.alert(
-      `Reservation ${reservation.id} was cancelled.`,
+      "This reservation can no longer be cancelled from this page.",
     );
-  };
+    return;
+  }
 
+  const confirmed = window.confirm(
+    "Are you sure you want to cancel this reservation?",
+  );
+
+  if (!confirmed) {
+    return;
+  }
+
+  // QueueContext already synchronizes the linked queue entry
+  // through the reservation cancellation coordinator.
+  const success = cancelReservation(reservation.id);
+
+  if (!success) {
+    window.alert(
+      "The reservation could not be cancelled. Please verify the reservation and queue.",
+    );
+    return;
+  }
+
+  window.alert(
+    `Reservation ${reservation.id} was cancelled successfully.`,
+  );
+};
   // ----------------------------------------------------------
   // PAYMENT LABEL
   // ----------------------------------------------------------
@@ -570,10 +559,7 @@ export default function StaffReservationsPage() {
               reservation.status,
             );
 
-            const canCheckIn =
-              ["pending", "confirmed"].includes(
-                reservation.status,
-              );
+            const canCheckIn = reservation.status === "confirmed";
 
             const canSendToWaiting =
               ["pending", "confirmed"].includes(
@@ -586,9 +572,9 @@ export default function StaffReservationsPage() {
               );
 
             const canCancel =
-              ["pending", "confirmed", "waiting"].includes(
-                reservation.status,
-              );
+            ["pending", "confirmed", "waiting", "checked-in"].includes(
+              reservation.status,
+            ) && !reservation.orderId;
 
             const remainingAmount = Math.max(
               reservation.payment.amountDue -

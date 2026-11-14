@@ -3,7 +3,6 @@ import { useMemo, useState } from "react";
 
 import { useReservation } from "../../context/ReservationContext";
 import { useTable } from "../../context/TableContext";
-import { useQueue } from "../../context/QueueContext";
 
 // =========================================================
 // SMART CAFE - ADMIN RESERVATIONS
@@ -12,9 +11,9 @@ import { useQueue } from "../../context/QueueContext";
 
 // Format a date for the admin dashboard.
 function formatDate(date: string): string {
-  const parsedDate = new Date(`${date}T00:00:00`);
+  const parsed = new Date(`${date}T00:00:00`);
 
-  return parsedDate.toLocaleDateString("en-IN", {
+  return parsed.toLocaleDateString("en-IN", {
     day: "2-digit",
     month: "short",
     year: "numeric",
@@ -44,7 +43,6 @@ export default function AdminReservationsPage() {
   } = useReservation();
 
   const { tables } = useTable();
-  const { queue, cancelQueueEntry } = useQueue();
 
   const [statusFilter, setStatusFilter] = useState("all");
   const [dateFilter, setDateFilter] = useState("");
@@ -97,18 +95,6 @@ export default function AdminReservationsPage() {
   }
 
   // =======================================================
-  // FIND AN ACTIVE QUEUE ENTRY
-  // =======================================================
-
-  function getActiveQueueEntry(reservationId: string) {
-    return queue.find(
-      (entry) =>
-        entry.reservationId === reservationId &&
-        ["waiting", "table-ready"].includes(entry.status),
-    );
-  }
-
-  // =======================================================
   // CONFIRM RESERVATION
   // =======================================================
 
@@ -135,12 +121,16 @@ export default function AdminReservationsPage() {
       alert("Reservation confirmed successfully.");
     } catch (error) {
       console.error("Reservation confirmation failed:", error);
-      alert("Reservation confirmation failed. Please refresh and try again.");
+      alert(
+        "Reservation confirmation failed. Please refresh and try again.",
+      );
     }
   }
 
   // =======================================================
-  // CANCEL RESERVATION + SYNCHRONIZE QUEUE
+  // CANCEL RESERVATION
+  // QUEUE SYNCHRONIZATION IS HANDLED BY QUEUE CONTEXT.
+  // DO NOT CANCEL THE LINKED QUEUE ENTRY AGAIN HERE.
   // =======================================================
 
   function handleCancel(reservationId: string) {
@@ -153,16 +143,19 @@ export default function AdminReservationsPage() {
       return;
     }
 
-    // Only these reservation statuses can be cancelled here.
-    // Checked-in reservations may already own a physical table
-    // or have an associated order.
+    // Only these reservation statuses can currently be
+    // cancelled from this page.
     const cancellableStatuses = [
       "pending",
       "confirmed",
       "waiting",
+      "checked-in",
     ];
 
-    if (!cancellableStatuses.includes(reservation.status)) {
+    if (
+      !cancellableStatuses.includes(reservation.status) ||
+      reservation.orderId
+    ) {
       alert(
         "This reservation cannot be cancelled from its current status.",
       );
@@ -177,54 +170,29 @@ export default function AdminReservationsPage() {
       return;
     }
 
-    const activeQueueEntry = getActiveQueueEntry(reservationId);
-
-    // Cancel the reservation first. If this fails, the queue
-    // remains unchanged.
     try {
-      const reservationCancelled = cancelReservation(reservationId);
+      // ReservationContext dispatches the cancellation event.
+      // QueueContext coordinates queue and table changes.
+      const reservationCancelled =
+        cancelReservation(reservationId);
 
       if (reservationCancelled === false) {
         alert(
-          "Reservation cancellation was rejected. The queue entry was not changed.",
+          "Reservation cancellation was rejected. Please verify the reservation and queue before trying again.",
         );
         return;
       }
+
+      alert(
+        "Reservation and linked queue entry cancelled successfully.",
+      );
     } catch (error) {
       console.error("Reservation cancellation failed:", error);
 
       alert(
-        "Reservation cancellation failed. The queue entry was not changed.",
+        "Reservation cancellation failed. Please refresh and verify the reservation and queue.",
       );
-      return;
     }
-
-    // Only after reservation cancellation succeeds do we
-    // synchronize its active queue entry.
-    if (activeQueueEntry) {
-      try {
-        const queueCancelled = cancelQueueEntry(activeQueueEntry.id);
-
-        if (queueCancelled === false) {
-          alert(
-            "The reservation was cancelled, but its queue entry could not be cancelled. Please refresh the page and verify the queue before further action.",
-          );
-          return;
-        }
-      } catch (error) {
-        console.error(
-          "Reservation queue synchronization failed:",
-          error,
-        );
-
-        alert(
-          "The reservation was cancelled, but queue synchronization failed. Please refresh the page and verify the queue entry.",
-        );
-        return;
-      }
-    }
-
-    alert("Reservation and linked queue entry cancelled successfully.");
   }
 
   // =======================================================
@@ -394,6 +362,7 @@ export default function AdminReservationsPage() {
 
           const amountDue = payment?.amountDue ?? 0;
           const amountPaid = payment?.amountPaid ?? 0;
+
           const remainingBalance = Math.max(
             amountDue - amountPaid,
             0,
@@ -403,10 +372,11 @@ export default function AdminReservationsPage() {
           const paymentMethod = payment?.method ?? "no-payment";
 
           const canCancel = [
-            "pending",
-            "confirmed",
-            "waiting",
-          ].includes(reservation.status);
+          "pending",
+          "confirmed",
+          "waiting",
+          "checked-in",
+        ].includes(reservation.status) && !reservation.orderId;
 
           return (
             <div

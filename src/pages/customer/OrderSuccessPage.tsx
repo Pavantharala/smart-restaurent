@@ -90,9 +90,7 @@ export default function OrderSuccessPage() {
   const canAccessGames =
     (order.type === "dine-in" ||
       order.type === "waiting-lounge") &&
-    order.status === "confirmed" &&
-    order.paymentStatus === "paid";
-
+      order.status === "confirmed";
   // GAMING PAGE URL
   // Pass the order ID and existing session ID when available.
   const gamingUrl =

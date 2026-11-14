@@ -118,6 +118,10 @@ async function getUserRole(
   }
 
   const data = userDocument.data();
+  // Explicitly deactivated accounts cannot access staff pages.
+  if (data.active === false) {
+    return null;
+  }
 
   if (
   data.role === "admin" ||

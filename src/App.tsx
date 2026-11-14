@@ -78,6 +78,7 @@ const AdminMenuPage = lazy(() => import("./pages/admin/AdminMenuPage"));
 const AddMenuItemPage = lazy(() => import("./pages/admin/AddMenuItemPage"));
 const EditMenuItemPage = lazy(() => import("./pages/admin/EditMenuItemPage"));
 const AdminOrdersPage = lazy(() => import("./pages/admin/AdminOrdersPage"));
+const AdminCreateOrderPage = lazy(() => import("./pages/admin/AdminCreateOrderPage"),);
 const AdminOrderDetailsPage = lazy(() => import("./pages/admin/AdminOrderDetailsPage"));
 const AdminTablesPage = lazy(() => import("./pages/admin/AdminTablesPage"));
 const AdminReservationsPage = lazy(() => import("./pages/admin/AdminReservationsPage"));
@@ -277,6 +278,8 @@ function App() {
               </ProtectedRoute>
             }
           >
+            <Route path="orders" element={<AdminOrdersPage />} />
+<Route path="orders/:orderId" element={<AdminOrderDetailsPage />} />
             <Route index element={<StaffDashboardPage />} />
             <Route path="tables" element={<TablesPage />} />
             <Route path="queue" element={<QueueManagementPage />} />
@@ -285,6 +288,14 @@ function App() {
               element={<StaffReservationsPage />}
             />
             <Route path="history" element={<StaffHistoryPage />} />
+          <Route
+            path="orders/create"
+            element={<AdminCreateOrderPage />}
+          />
+          <Route
+            path="orders/:orderId"
+            element={<AdminOrderDetailsPage />}
+          />
           </Route>
 
           {/* KITCHEN ROUTES - KITCHEN ONLY */}
@@ -322,6 +333,10 @@ function App() {
             />
 
             <Route path="orders" element={<AdminOrdersPage />} />
+            <Route
+            path="orders/create"
+            element={<AdminCreateOrderPage />}
+          />
             <Route
               path="orders/:orderId"
               element={<AdminOrderDetailsPage />}

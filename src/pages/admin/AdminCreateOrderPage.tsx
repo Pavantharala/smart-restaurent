@@ -1,0 +1,990 @@
+
+// ============================================================
+// SMART CAFE - STAFF / ADMIN MANUAL ORDER CREATION
+//
+// Allows Staff and Admin to create walk-in orders for:
+// - Dine-in
+// - Waiting Lounge
+// - Takeaway
+//
+// Important:
+// - Only real Firebase Staff/Admin accounts can save orders.
+// - Kitchen and local demo accounts cannot save orders.
+// - Payments remain pending until verified by Staff/Admin.
+// - Waiting Lounge queue entry is created after the order saves.
+// ============================================================
+
+import { useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
+import { Link } from "react-router-dom";
+
+import { useAuth } from "../../context/AuthContext";
+import { useMenu } from "../../context/MenuContext";
+import { useOrder } from "../../context/OrderContext";
+import { useTable } from "../../context/TableContext";
+import { useQueue } from "../../context/QueueContext";
+import { useSettings } from "../../context/SettingsContext";
+
+import type { MenuItem, MenuCustomization } from "../../types/Menu";
+import type {
+  Order,
+  OrderType,
+  PaymentMethod,
+} from "../../types/Order";
+
+import "./AdminCreateOrderPage.css";
+
+// ============================================================
+// LOCAL FORM TYPES
+// ============================================================
+
+interface DraftOrderItem {
+  key: string;
+  menuItem: MenuItem;
+  quantity: number;
+  customizations: MenuCustomization[];
+  specialInstructions: string;
+}
+
+// ============================================================
+// HELPER
+// ============================================================
+
+function formatPrice(amount: number) {
+  return `₹${amount.toFixed(2)}`;
+}
+
+// ============================================================
+// PAGE
+// ============================================================
+
+export default function AdminCreateOrderPage() {
+  const { user, role, loading: authLoading } = useAuth();
+
+  const { menuItems } = useMenu();
+  const { createOrder } = useOrder();
+  const { tables } = useTable();
+  const { addToQueue } = useQueue();
+  const { settings } = useSettings();
+
+  // ----------------------------------------------------------
+  // ROLE-BASED ACCESS
+  // ----------------------------------------------------------
+
+  const canCreateManualOrder =
+    (role === "staff" || role === "admin") &&
+    Boolean(user?.uid) &&
+    !user!.uid.startsWith("local-");
+
+  const ordersBackPath =
+    role === "admin" ? "/admin/orders" : "/staff";
+
+  const orderDetailsPath = (orderId: string) =>
+    role === "admin"
+      ? `/admin/orders/${orderId}`
+      : `/staff/orders/${orderId}`;
+
+  // ----------------------------------------------------------
+  // FORM STATE
+  // ----------------------------------------------------------
+
+  const [orderType, setOrderType] =
+    useState<OrderType>("dine-in");
+
+  const [customerName, setCustomerName] = useState("");
+  const [customerPhone, setCustomerPhone] = useState("");
+  const [customerEmail, setCustomerEmail] = useState("");
+
+  const [selectedTableId, setSelectedTableId] = useState("");
+
+  const [partySize, setPartySize] = useState(2);
+
+  const [paymentMethod, setPaymentMethod] =
+    useState<PaymentMethod>("counter");
+
+  const [orderNotes, setOrderNotes] = useState("");
+
+  const [draftItems, setDraftItems] =
+    useState<DraftOrderItem[]>([]);
+
+  const [errorMessage, setErrorMessage] = useState("");
+  const [queueWarning, setQueueWarning] = useState("");
+
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const [createdOrder, setCreatedOrder] =
+    useState<Order | null>(null);
+
+  // ----------------------------------------------------------
+  // ENABLED PAYMENT METHODS
+  // ----------------------------------------------------------
+
+  const availablePaymentMethods = useMemo(() => {
+    const methods: PaymentMethod[] = [];
+
+    if (settings.upiPaymentsEnabled) {
+      methods.push("upi");
+    }
+
+    if (settings.cardPaymentsEnabled) {
+      methods.push("card");
+    }
+
+    if (settings.counterPaymentsEnabled) {
+      methods.push("counter");
+    }
+
+    return methods;
+  }, [
+    settings.upiPaymentsEnabled,
+    settings.cardPaymentsEnabled,
+    settings.counterPaymentsEnabled,
+  ]);
+
+  // Keep the selected payment method valid when settings change.
+  useEffect(() => {
+    if (!availablePaymentMethods.includes(paymentMethod)) {
+      setPaymentMethod(
+        availablePaymentMethods[0] ?? "counter",
+      );
+    }
+  }, [availablePaymentMethods, paymentMethod]);
+
+  // ----------------------------------------------------------
+  // AVAILABLE DINE-IN TABLES
+  // ----------------------------------------------------------
+
+  const availableTables = useMemo(() => {
+    return tables.filter(
+      (table) =>
+        table.isEnabled !== false &&
+        table.status === "available" &&
+        !table.orderId,
+    );
+  }, [tables]);
+
+  // ----------------------------------------------------------
+  // AVAILABLE MENU ITEMS
+  // ----------------------------------------------------------
+
+  const availableMenuItems = useMemo(() => {
+    return menuItems.filter((item) => item.isAvailable);
+  }, [menuItems]);
+
+  // ----------------------------------------------------------
+  // ORDER TOTALS
+  // ----------------------------------------------------------
+
+  const subtotal = useMemo(() => {
+    return draftItems.reduce((total, line) => {
+      const customizationTotal =
+        line.customizations.reduce(
+          (sum, customization) =>
+            sum + (customization.price ?? 0),
+          0,
+        );
+
+      const unitPrice =
+        line.menuItem.price + customizationTotal;
+
+      return total + unitPrice * line.quantity;
+    }, 0);
+  }, [draftItems]);
+
+  const gstRate = settings.gstRate ?? 0;
+  const taxAmount = subtotal * (gstRate / 100);
+  const totalAmount = subtotal + taxAmount;
+
+  // ----------------------------------------------------------
+  // ADD MENU ITEM
+  // ----------------------------------------------------------
+
+  function handleAddItem(item: MenuItem) {
+    setErrorMessage("");
+
+    // The current order validator supports flat customizations.
+    // Grouped add-ons need a separate validator update first.
+    if (item.customizationGroups?.length) {
+      setErrorMessage(
+        `"${item.name}" uses grouped add-ons, which are not yet supported in manual orders. Please use an item without grouped add-ons.`,
+      );
+      return;
+    }
+
+    setDraftItems((previous) => {
+      const existingLine = previous.find(
+        (line) => line.menuItem.id === item.id,
+      );
+
+      if (existingLine) {
+        return previous.map((line) =>
+          line.key === existingLine.key
+            ? { ...line, quantity: line.quantity + 1 }
+            : line,
+        );
+      }
+
+      return [
+        ...previous,
+        {
+          key: `${item.id}-${Date.now()}-${Math.random()}`,
+          menuItem: item,
+          quantity: 1,
+          customizations: [],
+          specialInstructions: "",
+        },
+      ];
+    });
+  }
+
+  // ----------------------------------------------------------
+  // UPDATE ITEM QUANTITY
+  // ----------------------------------------------------------
+
+  function updateQuantity(key: string, quantity: number) {
+    if (quantity < 1) {
+      setDraftItems((previous) =>
+        previous.filter((line) => line.key !== key),
+      );
+      return;
+    }
+
+    setDraftItems((previous) =>
+      previous.map((line) =>
+        line.key === key
+          ? { ...line, quantity }
+          : line,
+      ),
+    );
+  }
+
+  // ----------------------------------------------------------
+  // TOGGLE FLAT CUSTOMIZATION
+  // ----------------------------------------------------------
+
+  function toggleCustomization(
+    lineKey: string,
+    customization: MenuCustomization,
+  ) {
+    setDraftItems((previous) =>
+      previous.map((line) => {
+        if (line.key !== lineKey) {
+          return line;
+        }
+
+        const alreadySelected =
+          line.customizations.some(
+            (item) => item.id === customization.id,
+          );
+
+        const updatedCustomizations = alreadySelected
+          ? line.customizations.filter(
+              (item) => item.id !== customization.id,
+            )
+          : [...line.customizations, customization];
+
+        return {
+          ...line,
+          customizations: updatedCustomizations,
+        };
+      }),
+    );
+  }
+
+  // ----------------------------------------------------------
+  // UPDATE SPECIAL INSTRUCTIONS
+  // ----------------------------------------------------------
+
+  function updateInstructions(
+    lineKey: string,
+    instructions: string,
+  ) {
+    setDraftItems((previous) =>
+      previous.map((line) =>
+        line.key === lineKey
+          ? {
+              ...line,
+              specialInstructions: instructions,
+            }
+          : line,
+      ),
+    );
+  }
+
+  // ----------------------------------------------------------
+  // REMOVE ITEM
+  // ----------------------------------------------------------
+
+  function removeItem(key: string) {
+    setDraftItems((previous) =>
+      previous.filter((line) => line.key !== key),
+    );
+  }
+
+  // ----------------------------------------------------------
+  // SUBMIT MANUAL ORDER
+  // ----------------------------------------------------------
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    setErrorMessage("");
+    setQueueWarning("");
+
+    if (!canCreateManualOrder || !user?.uid) {
+      setErrorMessage(
+        "Only a real Staff or Admin Firebase account can create manual orders.",
+      );
+      return;
+    }
+
+    if (!customerName.trim()) {
+      setErrorMessage("Enter the customer's name.");
+      return;
+    }
+
+    if (draftItems.length === 0) {
+      setErrorMessage("Add at least one menu item.");
+      return;
+    }
+
+    if (availablePaymentMethods.length === 0) {
+      setErrorMessage(
+        "No payment methods are enabled. Enable a payment method in Admin Settings first.",
+      );
+      return;
+    }
+
+    if (!availablePaymentMethods.includes(paymentMethod)) {
+      setErrorMessage(
+        "Select a payment method that is currently enabled.",
+      );
+      return;
+    }
+
+    if (orderType === "dine-in") {
+      if (!selectedTableId) {
+        setErrorMessage("Select a table for this dine-in order.");
+        return;
+      }
+
+      const tableStillAvailable = availableTables.some(
+        (table) => table.id === selectedTableId,
+      );
+
+      if (!tableStillAvailable) {
+        setErrorMessage(
+          "That table is no longer available. Select another table.",
+        );
+        return;
+      }
+    }
+
+    if (
+      orderType === "waiting-lounge" &&
+      (!Number.isInteger(partySize) || partySize < 1)
+    ) {
+      setErrorMessage("Enter a valid party size.");
+      return;
+    }
+
+    setIsSubmitting(true);
+
+    try {
+      // Save the order first.
+      // The signed-in Staff/Admin Firebase UID is ownerUid.
+      const order = await createOrder({
+        ownerUid: user.uid,
+
+        customer: {
+          name: customerName.trim(),
+          phone: customerPhone.trim() || undefined,
+          email: customerEmail.trim() || undefined,
+        },
+
+        type: orderType,
+
+        paymentMethod,
+
+        tableId:
+          orderType === "dine-in"
+            ? selectedTableId
+            : undefined,
+
+        orderNotes: orderNotes.trim() || undefined,
+
+        items: draftItems.map((line) => {
+          const customizationTotal =
+            line.customizations.reduce(
+              (sum, customization) =>
+                sum + (customization.price ?? 0),
+              0,
+            );
+
+          return {
+            menuItemId: line.menuItem.id,
+            name: line.menuItem.name,
+            basePrice: line.menuItem.price,
+            customizations: line.customizations,
+            unitPrice:
+              line.menuItem.price + customizationTotal,
+            quantity: line.quantity,
+            specialInstructions:
+              line.specialInstructions.trim() || undefined,
+            image: line.menuItem.image,
+          };
+        }),
+      });
+
+      if (!order) {
+        throw new Error(
+          "The order could not be created. Please check the order details and try again.",
+        );
+      }
+
+      // Waiting Lounge:
+      // Create the queue entry only after the order is saved.
+      if (orderType === "waiting-lounge") {
+        try {
+          addToQueue({
+            customerId:
+              order.customerId ?? `guest-${order.id}`,
+            orderId: order.id,
+            order,
+            partySize,
+            notifyWhenReady: true,
+          });
+        } catch (queueError) {
+          console.error(
+            "Manual order saved, but queue creation failed:",
+            queueError,
+          );
+
+          setQueueWarning(
+            "The order was saved successfully, but its Waiting Lounge queue entry could not be created. Do not submit this order again. Check the Queue Management page.",
+          );
+        }
+      }
+
+      // Remember the saved order so the form cannot create
+      // a duplicate if queue creation had a problem.
+      setCreatedOrder(order);
+
+      setDraftItems([]);
+      setOrderNotes("");
+      setSelectedTableId("");
+    } catch (error) {
+      console.error("Manual order creation failed:", error);
+
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Something went wrong while creating the order.",
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  // ==========================================================
+  // LOADING AND ACCESS CHECKS
+  // ==========================================================
+
+  if (authLoading) {
+    return (
+      <div className="admin-create-order-page">
+        <p>Checking Staff / Admin access...</p>
+      </div>
+    );
+  }
+
+  if (!canCreateManualOrder) {
+    return (
+      <div className="admin-create-order-page">
+        <div className="admin-create-order-message">
+          <h1>Staff or Admin access required</h1>
+
+          <p>
+            Sign in with a real Firebase Staff or Admin account
+            to create manual orders. Kitchen and local demo
+            accounts cannot save orders.
+          </p>
+
+          <Link to={ordersBackPath}>
+            Return to your panel
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  // ==========================================================
+  // PAGE UI
+  // ==========================================================
+
+  return (
+    <div className="admin-create-order-page">
+      <header className="admin-create-order-header">
+        <div>
+          <p className="admin-create-order-eyebrow">
+            STAFF / ADMIN ORDER MANAGEMENT
+          </p>
+
+          <h1>Create Manual Order</h1>
+
+          <p>
+            Create a walk-in order for Dine-in, Waiting Lounge,
+            or Takeaway customers.
+          </p>
+        </div>
+
+        <Link
+          to={ordersBackPath}
+          className="admin-create-order-back"
+        >
+          Back to Panel
+        </Link>
+      </header>
+
+      {createdOrder ? (
+        <section className="admin-create-order-success">
+          <h2>Order created successfully</h2>
+
+          <p>
+            Order ID: <strong>{createdOrder.id}</strong>
+          </p>
+
+          <p>
+            Payment status: <strong>Pending verification</strong>
+          </p>
+
+          <p>
+            This order belongs to the signed-in Staff or Admin
+            Firebase account. The walk-in customer's details
+            are saved separately in the customer information.
+          </p>
+
+          {queueWarning && (
+            <p className="admin-create-order-error">
+              {queueWarning}
+            </p>
+          )}
+
+          <div className="admin-create-order-actions">
+            <Link
+              to={orderDetailsPath(createdOrder.id)}
+              className="admin-create-order-primary-link"
+            >
+              View Created Order
+            </Link>
+
+            <Link
+              to={ordersBackPath}
+              className="admin-create-order-secondary-link"
+            >
+              Return to Panel
+            </Link>
+          </div>
+        </section>
+      ) : (
+        <form
+          className="admin-create-order-form"
+          onSubmit={handleSubmit}
+        >
+          {/* CUSTOMER DETAILS */}
+
+          <section className="admin-create-order-section">
+            <h2>Customer Details</h2>
+
+            <div className="admin-create-order-fields">
+              <label>
+                Customer Name *
+                <input
+                  type="text"
+                  value={customerName}
+                  onChange={(event) =>
+                    setCustomerName(event.target.value)
+                  }
+                  placeholder="Enter customer name"
+                  required
+                />
+              </label>
+
+              <label>
+                Phone Number (Optional)
+                <input
+                  type="tel"
+                  value={customerPhone}
+                  onChange={(event) =>
+                    setCustomerPhone(event.target.value)
+                  }
+                  placeholder="Enter phone number"
+                />
+              </label>
+
+              <label> 
+                Email (Optional)
+                <input
+                  type="email"
+                  value={customerEmail}
+                  onChange={(event) =>
+                    setCustomerEmail(event.target.value)
+                  }
+                  placeholder="Enter email address"
+                />
+              </label>
+            </div>
+          </section>
+
+          {/* ORDER TYPE */}
+
+          <section className="admin-create-order-section">
+            <h2>Order Type</h2>
+
+            <label>
+              Select Order Type
+              <select
+                value={orderType}
+                onChange={(event) => {
+                  setOrderType(event.target.value as OrderType);
+                  setSelectedTableId("");
+                }}
+              >
+                <option value="dine-in">Dine-in</option>
+
+                <option value="waiting-lounge">
+                  Waiting Lounge
+                </option>
+
+                <option value="takeaway">Takeaway</option>
+              </select>
+            </label>
+
+            {orderType === "dine-in" && (
+              <label>
+                Available Table *
+                <select
+                  value={selectedTableId}
+                  onChange={(event) =>
+                    setSelectedTableId(event.target.value)
+                  }
+                  required
+                >
+                  <option value="">Select a table</option>
+
+                  {availableTables.map((table) => (
+                    <option key={table.id} value={table.id}>
+                      Table {table.number} (Capacity: {table.capacity})
+                    </option>
+                  ))}
+                </select>
+
+                {availableTables.length === 0 && (
+                  <small>
+                    No available tables right now.
+                  </small>
+                )}
+              </label>
+            )}
+
+            {orderType === "waiting-lounge" && (
+              <label>
+                Party Size *
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={partySize}
+                  onChange={(event) =>
+                    setPartySize(Number(event.target.value))
+                  }
+                  required
+                />
+              </label>
+            )}
+          </section>
+
+          {/* MENU ITEMS */}
+
+          <section className="admin-create-order-section">
+            <h2>Menu Items</h2>
+
+            <p className="admin-create-order-help">
+              Choose available menu items and add them to this order.
+            </p>
+
+            {availableMenuItems.length === 0 ? (
+              <p>No available menu items found.</p>
+            ) : (
+              <div className="admin-create-order-menu-grid">
+                {availableMenuItems.map((item) => {
+                  const requiresGroupedAddons =
+                    Boolean(item.customizationGroups?.length);
+
+                  return (
+                    <article
+                      className="admin-create-order-menu-item"
+                      key={item.id}
+                    >
+                      <div>
+                        <h3>{item.name}</h3>
+                        <p>{item.category}</p>
+
+                        <strong>
+                          {formatPrice(item.price)}
+                        </strong>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={requiresGroupedAddons}
+                        onClick={() => handleAddItem(item)}
+                      >
+                        {requiresGroupedAddons
+                          ? "Grouped add-ons unsupported"
+                          : "Add Item"}
+                      </button>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* SELECTED ITEMS */}
+
+          <section className="admin-create-order-section">
+            <h2>Selected Items</h2>
+
+            {draftItems.length === 0 ? (
+              <p>No items added yet.</p>
+            ) : (
+              <div className="admin-create-order-selected-list">
+                {draftItems.map((line) => {
+                  const customizationTotal =
+                    line.customizations.reduce(
+                      (sum, customization) =>
+                        sum + (customization.price ?? 0),
+                      0,
+                    );
+
+                  const unitPrice =
+                    line.menuItem.price + customizationTotal;
+
+                  return (
+                    <article
+                      className="admin-create-order-selected-item"
+                      key={line.key}
+                    >
+                      <div className="admin-create-order-item-heading">
+                        <div>
+                          <h3>{line.menuItem.name}</h3>
+
+                          <p>
+                            Unit price: {formatPrice(unitPrice)}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          className="admin-create-order-remove"
+                          onClick={() => removeItem(line.key)}
+                        >
+                          Remove
+                        </button>
+                      </div>
+
+                      {line.menuItem.customizations &&
+                        line.menuItem.customizations.length > 0 && (
+                          <div className="admin-create-order-addons">
+                            <strong>Available Add-ons</strong>
+
+                            {line.menuItem.customizations.map(
+                              (customization) => {
+                                const checked =
+                                  line.customizations.some(
+                                    (selected) =>
+                                      selected.id === customization.id,
+                                  );
+
+                                return (
+                                  <label key={customization.id}>
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={() =>
+                                        toggleCustomization(
+                                          line.key,
+                                          customization,
+                                        )
+                                      }
+                                    />
+
+                                    {customization.name}
+                                    {" "}
+                                    (+{formatPrice(
+                                      customization.price ?? 0,
+                                    )})
+                                  </label>
+                                );
+                              },
+                            )}
+                          </div>
+                        )}
+
+                      <label>
+                        Special Instructions
+                        <input
+                          type="text"
+                          value={line.specialInstructions}
+                          onChange={(event) =>
+                            updateInstructions(
+                              line.key,
+                              event.target.value,
+                            )
+                          }
+                          placeholder="Optional instructions"
+                        />
+                      </label>
+
+                      <div className="admin-create-order-quantity">
+                        <span>Quantity</span>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateQuantity(
+                              line.key,
+                              line.quantity - 1,
+                            )
+                          }
+                        >
+                          −
+                        </button>
+
+                        <strong>{line.quantity}</strong>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateQuantity(
+                              line.key,
+                              line.quantity + 1,
+                            )
+                          }
+                        >
+                          +
+                        </button>
+
+                        <strong>
+                          {formatPrice(unitPrice * line.quantity)}
+                        </strong>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          {/* PAYMENT */}
+
+          <section className="admin-create-order-section">
+            <h2>Payment Method</h2>
+
+            {availablePaymentMethods.length === 0 ? (
+              <p className="admin-create-order-error">
+                No payment methods are enabled. Enable one in
+                Admin Settings before creating an order.
+              </p>
+            ) : (
+              <label>
+                Select Payment Method
+                <select
+                  value={paymentMethod}
+                  onChange={(event) =>
+                    setPaymentMethod(
+                      event.target.value as PaymentMethod,
+                    )
+                  }
+                >
+                  {availablePaymentMethods.map((method) => (
+                    <option key={method} value={method}>
+                      {method === "upi"
+                        ? "UPI"
+                        : method === "card"
+                          ? "Card"
+                          : "Counter"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+
+            <p className="admin-create-order-help">
+              Payment will remain pending until Staff/Admin
+              verifies it. Selecting a payment method does not
+              mark the order as paid.
+            </p>
+          </section>
+
+          {/* NOTES */}
+
+          <section className="admin-create-order-section">
+            <h2>Order Notes</h2>
+
+            <textarea
+              value={orderNotes}
+              onChange={(event) =>
+                setOrderNotes(event.target.value)
+              }
+              placeholder="Optional notes for this order"
+              rows={3}
+            />
+          </section>
+
+          {/* TOTAL */}
+
+          <section className="admin-create-order-total">
+            <div>
+              <span>Subtotal</span>
+              <strong>{formatPrice(subtotal)}</strong>
+            </div>
+
+            <div>
+              <span>GST ({gstRate}%)</span>
+              <strong>{formatPrice(taxAmount)}</strong>
+            </div>
+
+            <div className="admin-create-order-grand-total">
+              <span>Total Amount</span>
+              <strong>{formatPrice(totalAmount)}</strong>
+            </div>
+          </section>
+
+          {errorMessage && (
+            <p className="admin-create-order-error">
+              {errorMessage}
+            </p>
+          )}
+
+          <button
+            type="submit"
+            className="admin-create-order-submit"
+            disabled={
+              isSubmitting ||
+              draftItems.length === 0 ||
+              availablePaymentMethods.length === 0 ||
+              (orderType === "dine-in" &&
+                availableTables.length === 0)
+            }
+          >
+            {isSubmitting
+              ? "Creating Order..."
+              : "Create Manual Order"}
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
