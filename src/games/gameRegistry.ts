@@ -1,3 +1,4 @@
+
 import type { GameDefinition } from "./shared/gameTypes";
 
 export const singlePlayerGames: GameDefinition[] = [
@@ -7,14 +8,12 @@ export const singlePlayerGames: GameDefinition[] = [
     description: "Tap the moving target as many times as possible.",
     category: "single-player",
   },
-
   {
     id: "memory-match",
     name: "Memory Match",
-    description:
-    "Find all matching pairs with as few move as possible.",
+    description: "Find all matching pairs with as few moves as possible.",
     category: "single-player",
-  }
+  },
 ];
 
 export const multiplayerGames: GameDefinition[] = [
@@ -24,13 +23,12 @@ export const multiplayerGames: GameDefinition[] = [
     description: "Compete with another player in a fast reaction game.",
     category: "multiplayer",
   },
-
   {
     id: "tic-tac-toe",
     name: "Tic-Tac-Toe",
     description: "Play a classic two-player X and O game.",
     category: "multiplayer",
-  }
+  },
 ];
 
 export const allGames: GameDefinition[] = [

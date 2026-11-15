@@ -5,6 +5,7 @@
 //
 // CUSTOMER ROUTES: Public
 // STAFF ROUTES: Active staff or admin only
+// KITCHEN ROUTES: Active kitchen only
 // ADMIN ROUTES: Active admin only
 //
 
@@ -55,9 +56,13 @@ const MultiplayerGamePage = lazy(() => import("./pages/customer/MultiplayerGameP
 const TableReservationPage = lazy(() => import("./pages/customer/TableReservationPage"));
 const ReservationSuccessPage = lazy(() => import("./pages/customer/ReservationSuccessPage"));
 const MyReservationsPage = lazy(() => import("./pages/customer/MyReservationsPage"));
-const KitchenLayout = lazy(
-  () => import("./layouts/KitchenLayout"),
-);
+
+// =========================================================
+// KITCHEN LAYOUT
+// =========================================================
+
+const KitchenLayout = lazy(() => import("./layouts/KitchenLayout"));
+
 // =========================================================
 // STAFF PAGES
 // =========================================================
@@ -78,7 +83,7 @@ const AdminMenuPage = lazy(() => import("./pages/admin/AdminMenuPage"));
 const AddMenuItemPage = lazy(() => import("./pages/admin/AddMenuItemPage"));
 const EditMenuItemPage = lazy(() => import("./pages/admin/EditMenuItemPage"));
 const AdminOrdersPage = lazy(() => import("./pages/admin/AdminOrdersPage"));
-const AdminCreateOrderPage = lazy(() => import("./pages/admin/AdminCreateOrderPage"),);
+const AdminCreateOrderPage = lazy(() => import("./pages/admin/AdminCreateOrderPage"));
 const AdminOrderDetailsPage = lazy(() => import("./pages/admin/AdminOrderDetailsPage"));
 const AdminTablesPage = lazy(() => import("./pages/admin/AdminTablesPage"));
 const AdminReservationsPage = lazy(() => import("./pages/admin/AdminReservationsPage"));
@@ -129,7 +134,6 @@ interface ProtectedRouteProps {
   allowedRoles: UserRole[];
   children: ReactNode;
 }
-
 
 function ProtectedRoute({
   allowedRoles,
@@ -196,7 +200,6 @@ function ProtectedRoute({
   return <>{children}</>;
 }
 
-
 // =========================================================
 // APPLICATION
 // =========================================================
@@ -207,7 +210,10 @@ function App() {
       {/* Load route pages only when needed. */}
       <Suspense fallback={<PageLoader />}>
         <Routes>
-          {/* CUSTOMER ROUTES - PUBLIC */}
+
+          {/* =============================================
+              CUSTOMER ROUTES - PUBLIC
+          ============================================= */}
 
           <Route element={<CustomerLayout />}>
             <Route path="/" element={<HomePage />} />
@@ -250,6 +256,8 @@ function App() {
               element={<MultiplayerGamePage />}
             />
 
+            {/* Public multiplayer room invitation route. */}
+
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
 
@@ -267,8 +275,9 @@ function App() {
             />
           </Route>
 
-
-          {/* STAFF ROUTES - STAFF OR ADMIN */}
+          {/* =============================================
+              STAFF ROUTES - STAFF OR ADMIN
+          ============================================= */}
 
           <Route
             path="/staff"
@@ -278,27 +287,32 @@ function App() {
               </ProtectedRoute>
             }
           >
-            <Route path="orders" element={<AdminOrdersPage />} />
-<Route path="orders/:orderId" element={<AdminOrderDetailsPage />} />
             <Route index element={<StaffDashboardPage />} />
+
+            <Route path="orders" element={<AdminOrdersPage />} />
+            <Route
+              path="orders/create"
+              element={<AdminCreateOrderPage />}
+            />
+            <Route
+              path="orders/:orderId"
+              element={<AdminOrderDetailsPage />}
+            />
+
             <Route path="tables" element={<TablesPage />} />
             <Route path="queue" element={<QueueManagementPage />} />
+
             <Route
               path="reservations"
               element={<StaffReservationsPage />}
             />
+
             <Route path="history" element={<StaffHistoryPage />} />
-          <Route
-            path="orders/create"
-            element={<AdminCreateOrderPage />}
-          />
-          <Route
-            path="orders/:orderId"
-            element={<AdminOrderDetailsPage />}
-          />
           </Route>
 
-          {/* KITCHEN ROUTES - KITCHEN ONLY */}
+          {/* =============================================
+              KITCHEN ROUTES - KITCHEN ONLY
+          ============================================= */}
 
           <Route
             path="/kitchen"
@@ -311,8 +325,9 @@ function App() {
             <Route index element={<KitchenPage />} />
           </Route>
 
-
-          {/* ADMIN ROUTES - ADMIN ONLY */}
+          {/* =============================================
+              ADMIN ROUTES - ADMIN ONLY
+          ============================================= */}
 
           <Route
             path="/admin"
@@ -322,9 +337,9 @@ function App() {
               </ProtectedRoute>
             }
           >
-
             <Route index element={<AdminDashboardPage />} />
 
+            {/* Menu management */}
             <Route path="menu" element={<AdminMenuPage />} />
             <Route path="menu/add" element={<AddMenuItemPage />} />
             <Route
@@ -332,48 +347,58 @@ function App() {
               element={<EditMenuItemPage />}
             />
 
+            {/* Order management */}
             <Route path="orders" element={<AdminOrdersPage />} />
             <Route
-            path="orders/create"
-            element={<AdminCreateOrderPage />}
-          />
+              path="orders/create"
+              element={<AdminCreateOrderPage />}
+            />
             <Route
               path="orders/:orderId"
               element={<AdminOrderDetailsPage />}
             />
 
+            {/* Table management */}
             <Route path="tables" element={<AdminTablesPage />} />
 
+            {/* Lucky draw */}
             <Route
               path="lucky-draw"
               element={<AdminLuckyDrawPage />}
             />
 
+            {/* Reservation management */}
             <Route
               path="reservations"
               element={<AdminReservationsPage />}
             />
 
+            {/* Gaming and queue management */}
             <Route path="gaming" element={<AdminGamingPage />} />
             <Route path="queue" element={<AdminQueuePage />} />
 
+            {/* Customer management */}
             <Route
               path="customers"
               element={<AdminCustomersPage />}
             />
 
+            {/* Application settings */}
             <Route
               path="settings"
               element={<AdminSettingsPage />}
             />
           </Route>
 
-          {/* UNKNOWN URL */}
+          {/* =============================================
+              UNKNOWN URL
+          ============================================= */}
 
           <Route
             path="*"
             element={<Navigate to="/" replace />}
           />
+
         </Routes>
       </Suspense>
     </BrowserRouter>

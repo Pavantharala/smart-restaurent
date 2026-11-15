@@ -1054,7 +1054,7 @@ if (reservation.orderId) {
 
           return updateReservationStatus(
             latest.id,
-            "no-show",
+            "cancelled",
           );
         },
       };
@@ -1080,7 +1080,7 @@ if (reservation.orderId) {
 
       recordReservationEvent(
         currentReservation,
-        "no-show",
+        "cancelled",
         "Reservation Automatically Expired",
         `Reservation ${currentReservation.id} expired after its scheduled end time and the configured ${graceMinutes}-minute grace period.`,
       );

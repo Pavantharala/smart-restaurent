@@ -1,3 +1,4 @@
+
 // PART 1 — IMPORTS AND TYPES
 
 import {
@@ -5,6 +6,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -237,6 +239,9 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     }
   });
 
+  // Keep the latest queue available immediately, even before React rerenders.
+  const queueRef = useRef<QueueEntry[]>(queue);
+
   const saveQueue = useCallback((updatedQueue: QueueEntry[]): boolean => {
     try {
       localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(updatedQueue));
@@ -256,7 +261,9 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         return false;
       }
 
+      queueRef.current = updatedQueue;
       setQueue(updatedQueue);
+
       return true;
     },
     [saveQueue],
@@ -324,7 +331,11 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   );
 
   const restoreReservedTable = useCallback(
-    (tableId: string, expectedOrderId?: string, expectedStatus?: "occupied"): boolean => {
+    (
+      tableId: string,
+      expectedOrderId?: string,
+      expectedStatus?: "occupied",
+    ): boolean => {
       let table = getTableById(tableId);
 
       if (!table) {
@@ -344,7 +355,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
 
         clearTableOrder(tableId, expectedOrderId);
         table = getTableById(tableId);
-                } else if (table.orderId) {
+      } else if (table.orderId) {
         console.error("Queue rollback blocked: table is owned by an order.", {
           tableId,
           orderId: table.orderId,
@@ -395,12 +406,16 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       if (event.key !== QUEUE_STORAGE_KEY) return;
 
       if (!event.newValue) {
+        queueRef.current = [];
         setQueue([]);
         return;
       }
 
       try {
-        setQueue(normalizeQueue(JSON.parse(event.newValue)));
+        const updatedQueue = normalizeQueue(JSON.parse(event.newValue));
+
+        queueRef.current = updatedQueue;
+        setQueue(updatedQueue);
       } catch (error) {
         console.error("Failed to synchronize Smart Cafe queue:", error);
       }
@@ -1662,36 +1677,55 @@ export function QueueProvider({ children }: { children: ReactNode }) {
 
     // ReservationContext commits the reservation only after
     // the queue and table operations have succeeded.
-    if (!detail.commitReservation()) {
-      let queueRestored = true;
+    let reservationCommitted = false;
+let reservationCommitThrew = false;
 
-      if (entry) {
-        queueRestored = commitQueue(previousQueue);
-      }
+try {
+  reservationCommitted = detail.commitReservation();
+} catch (error) {
+  reservationCommitThrew = true;
 
-      let tableRestored = true;
+  console.error(
+    "Reservation commit threw an unexpected error:",
+    error,
+    {
+      reservationId: detail.reservationId,
+      tableId,
+    },
+  );
+}
 
-      if (tableWasReserved) {
-        tableRestored = restoreReservedTable(tableId);
-      }
+if (!reservationCommitted) {
+  let queueRestored = true;
 
-      if (!queueRestored || !tableRestored) {
-        console.error(
-          "CRITICAL: Reservation coordination rollback was incomplete.",
-          {
-            reservationId: detail.reservationId,
-            tableId,
-            queueRestored,
-            tableRestored,
-          },
-        );
-      }
+  if (entry) {
+    queueRestored = commitQueue(previousQueue);
+  }
 
-      detail.reason =
-        "Reservation persistence failed; queue/table rollback was attempted.";
+  let tableRestored = true;
 
-      return false;
-    }
+  if (tableWasReserved) {
+    tableRestored = restoreReservedTable(tableId);
+  }
+
+  if (!queueRestored || !tableRestored) {
+    console.error(
+      "CRITICAL: Reservation coordination rollback was incomplete.",
+      {
+        reservationId: detail.reservationId,
+        tableId,
+        queueRestored,
+        tableRestored,
+      },
+    );
+  }
+
+  detail.reason = reservationCommitThrew
+    ? "Reservation commit threw an error; queue/table rollback was attempted."
+    : "Reservation persistence failed; queue/table rollback was attempted.";
+
+  return false;
+}
 
     if (entry) {
       recordQueueStatusChange(entry, "cancelled");

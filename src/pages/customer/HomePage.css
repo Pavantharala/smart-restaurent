@@ -760,3 +760,138 @@
     gap: 28px;
   }
 }
+
+
+/* =========================================================
+   HOME PAGE - FINAL VISUAL POLISH
+   Styling only: preserves the existing page layout.
+========================================================= */
+
+/* Smoother page rendering */
+.home-v2 {
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Consistent keyboard focus for accessibility */
+.home-v2 a:focus-visible {
+  outline: 3px solid #c99b5e;
+  outline-offset: 4px;
+  border-radius: 10px;
+}
+
+/* Hero buttons */
+.home-v2-primary-btn,
+.home-v2-outline-btn {
+  min-width: 155px;
+  cursor: pointer;
+}
+
+.home-v2-primary-btn {
+  box-shadow: 0 7px 18px rgba(217, 178, 124, 0.18);
+}
+
+.home-v2-outline-btn:hover {
+  border-color: #d9b27c;
+  transform: translateY(-2px);
+}
+
+/* Current table banner */
+.home-v2-table-banner {
+  transition:
+    box-shadow 0.2s ease,
+    border-color 0.2s ease;
+}
+
+.home-v2-table-banner:hover {
+  border-color: #d5bd9f;
+  box-shadow: 0 18px 42px rgba(43, 32, 22, 0.12);
+}
+
+.home-v2-table-btn {
+  transition:
+    background 0.2s ease,
+    transform 0.2s ease;
+}
+
+.home-v2-table-btn:hover {
+  background: #493426;
+  transform: translateY(-2px);
+}
+
+/* Quick action cards */
+.home-v2-action-card {
+  box-shadow: 0 5px 18px rgba(52, 38, 24, 0.035);
+}
+
+.home-v2-action-card:hover .home-v2-action-icon {
+  background: #eadbc5;
+  color: #704b29;
+}
+
+/* Featured menu cards */
+.home-v2-food-card {
+  box-shadow: 0 5px 18px rgba(48, 35, 22, 0.045);
+}
+
+.home-v2-food-card:hover {
+  border-color: #d3b58e;
+}
+
+.home-v2-food-image {
+  background:
+    linear-gradient(135deg, #eee5d9, #e3d5c3);
+}
+
+.home-v2-food-content h3 {
+  line-height: 1.35;
+}
+
+.home-v2-food-bottom strong {
+  color: #493426;
+}
+
+/* Activity links */
+.home-v2-activity-links a {
+  box-shadow: 0 3px 12px rgba(48, 35, 22, 0.025);
+}
+
+.home-v2-activity-links a:hover {
+  background: #fffdf9;
+  box-shadow: 0 7px 18px rgba(48, 35, 22, 0.06);
+}
+
+/* Smaller screens */
+@media (max-width: 650px) {
+  .home-v2-hero {
+    overflow: hidden;
+  }
+
+  .home-v2-hero-visual {
+    width: 100%;
+  }
+
+  .home-v2-floating-card {
+    max-width: 190px;
+  }
+
+  .home-v2-action-card,
+  .home-v2-food-card {
+    border-radius: 15px;
+  }
+
+  .home-v2-activity-links a {
+    min-height: 56px;
+  }
+}
+
+/* Respect users who prefer reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .home-v2 *,
+  .home-v2 *::before,
+  .home-v2 *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

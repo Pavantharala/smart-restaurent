@@ -1674,3 +1674,412 @@
     font-size: 10px;
   }
 }
+
+/* =========================================================
+   LUNCH / DINNER THEMES
+   Lunch = light | Dinner = dark
+   Theme changes automatically with mealPeriod.
+   ========================================================= */
+
+/* Smooth theme transition */
+.reservation-page,
+.reservation-page .reservation-card,
+.reservation-page .reservation-input,
+.reservation-page .reservation-meal-card,
+.reservation-page .reservation-slot-card,
+.reservation-page .reservation-table-card {
+  transition:
+    background-color 220ms ease,
+    color 220ms ease,
+    border-color 220ms ease,
+    box-shadow 220ms ease;
+}
+
+/* ---------- LUNCH: LIGHT THEME ---------- */
+
+.reservation-theme-lunch {
+  color-scheme: light;
+}
+
+/* ---------- DINNER: DARK THEME ---------- */
+
+.reservation-theme-dinner {
+  color-scheme: dark;
+
+  --reservation-primary: #d6aa68;
+  --reservation-primary-dark: #b88949;
+  --reservation-primary-light: #352b20;
+  --reservation-text: #f2eee7;
+  --reservation-muted: #b4ada2;
+  --reservation-border: #393630;
+  --reservation-surface: #211f1b;
+  --reservation-background: #11110f;
+
+  background:
+    radial-gradient(
+      ellipse at 5% 2%,
+      rgba(120, 83, 43, 0.17),
+      transparent 35%
+    ),
+    radial-gradient(
+      ellipse at 95% 15%,
+      rgba(100, 76, 48, 0.12),
+      transparent 30%
+    ),
+    #11110f;
+
+  color: var(--reservation-text);
+}
+
+/* Header */
+.reservation-theme-dinner .reservation-header h1 {
+  color: #f5eee3;
+}
+
+.reservation-theme-dinner .reservation-header > p,
+.reservation-theme-dinner .reservation-header-meta {
+  color: #b9b1a5;
+}
+
+.reservation-theme-dinner .reservation-eyebrow {
+  border-color: #59462e;
+  background: #292319;
+  color: #e2bd83;
+}
+
+.reservation-theme-dinner .reservation-eyebrow-dot {
+  background: #d6aa68;
+}
+
+/* Main section cards */
+.reservation-theme-dinner .reservation-card {
+  border-color: #393630;
+  background: #1b1a17;
+  color: #f2eee7;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.2);
+}
+
+.reservation-theme-dinner .reservation-card:hover {
+  border-color: #655039;
+}
+
+/* Section headings and labels */
+.reservation-theme-dinner .reservation-section-heading h2,
+.reservation-theme-dinner .reservation-subheading,
+.reservation-theme-dinner .reservation-guests-row label,
+.reservation-theme-dinner .reservation-form-field label {
+  color: #f0e9dd;
+}
+
+.reservation-theme-dinner .reservation-section-heading p,
+.reservation-theme-dinner .reservation-field-help,
+.reservation-theme-dinner .reservation-privacy-note {
+  color: #aaa296;
+}
+
+/* Date and customer inputs */
+.reservation-theme-dinner .reservation-input,
+.reservation-theme-dinner .reservation-guest-control,
+.reservation-theme-dinner .reservation-guest-control input {
+  border-color: #49443b;
+  background: #25231f;
+  color: #f4eee4;
+}
+
+.reservation-theme-dinner .reservation-input:hover {
+  border-color: #9b784a;
+}
+
+.reservation-theme-dinner .reservation-input:focus {
+  border-color: #d6aa68;
+  background: #29251f;
+  box-shadow: 0 0 0 4px rgba(214, 170, 104, 0.13);
+}
+
+.reservation-theme-dinner .reservation-input::placeholder {
+  color: #938b7f;
+}
+
+/* Meal selection */
+.reservation-theme-dinner .reservation-meal-card {
+  border-color: #494238;
+  background: #25231f;
+  color: #f1eadd;
+}
+
+.reservation-theme-dinner .reservation-meal-card:hover {
+  border-color: #9b784a;
+}
+
+.reservation-theme-dinner .reservation-meal-card.is-selected {
+  border-color: #d6aa68;
+  background: linear-gradient(135deg, #3a3023, #28231d);
+  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.2);
+}
+
+.reservation-theme-dinner .reservation-meal-icon {
+  background: #393024;
+  color: #e2bd83;
+}
+
+.reservation-theme-dinner .reservation-meal-copy strong {
+  color: #f5ead8;
+}
+
+.reservation-theme-dinner .reservation-meal-copy > span {
+  color: #b9ad9c;
+}
+
+.reservation-theme-dinner .reservation-selection-mark {
+  color: #e2bd83;
+}
+
+/* Time slots */
+.reservation-theme-dinner .reservation-duration-pill {
+  border-color: #494238;
+  background: #29251f;
+  color: #c5b9a7;
+}
+
+.reservation-theme-dinner .reservation-slot-card {
+  border-color: #49443b;
+  background: #25231f;
+  color: #f0e9dd;
+}
+
+.reservation-theme-dinner .reservation-slot-card > strong {
+  color: #f5eee3;
+}
+
+.reservation-theme-dinner .reservation-slot-end {
+  color: #b4aa9b;
+}
+
+.reservation-theme-dinner .reservation-slot-status {
+  background: #343025;
+  color: #d6b985;
+}
+
+.reservation-theme-dinner .reservation-slot-card.is-selected {
+  border-color: #d6aa68;
+  background: linear-gradient(145deg, #3a3023, #28231d);
+}
+
+.reservation-theme-dinner .reservation-slot-card.is-selected > strong {
+  color: #f4d6a5;
+}
+
+.reservation-theme-dinner .reservation-slot-card.is-unavailable {
+  border-color: #383530;
+  background: #1d1c19;
+  opacity: 0.55;
+}
+
+/* Selected time preview */
+.reservation-theme-dinner .reservation-time-preview {
+  border-color: #55452f;
+  background: linear-gradient(110deg, #30271d, #211f1b);
+}
+
+.reservation-theme-dinner .reservation-preview-icon {
+  background: #403321;
+  color: #e2bd83;
+}
+
+.reservation-theme-dinner .reservation-preview-copy > span,
+.reservation-theme-dinner .reservation-preview-copy small {
+  color: #b9ad9c;
+}
+
+.reservation-theme-dinner .reservation-preview-copy strong {
+  color: #f4d6a5;
+}
+
+.reservation-theme-dinner .reservation-confirmed-pill {
+  background: #30291f;
+  color: #e2bd83;
+}
+
+/* Guest controls */
+.reservation-theme-dinner .reservation-guest-control {
+  background: #25231f;
+}
+
+.reservation-theme-dinner .reservation-guest-control button {
+  background: #302b23;
+  color: #e2bd83;
+}
+
+.reservation-theme-dinner .reservation-guest-control button:hover:not(:disabled) {
+  background: #403321;
+}
+
+.reservation-theme-dinner .reservation-guest-control button:disabled {
+  color: #777064;
+}
+
+.reservation-theme-dinner .reservation-guest-control input {
+  border-color: #49443b;
+}
+
+/* Table selection */
+.reservation-theme-dinner .reservation-table-card {
+  border-color: #494238;
+  background: linear-gradient(160deg, #292720, #211f1b);
+  color: #f0e9dd;
+}
+
+.reservation-theme-dinner .reservation-table-card.is-selected {
+  border-color: #d6aa68;
+  background: linear-gradient(145deg, #3a3023, #28231d);
+}
+
+.reservation-theme-dinner .reservation-table-icon {
+  background: #393024;
+  color: #e2bd83;
+}
+
+.reservation-theme-dinner .reservation-table-card > strong {
+  color: #f5eee3;
+}
+
+.reservation-theme-dinner .reservation-table-capacity {
+  color: #b4aa9b;
+}
+
+.reservation-theme-dinner .reservation-table-status {
+  background: #30291f;
+  color: #e2bd83;
+}
+
+/* Empty states */
+.reservation-theme-dinner .reservation-empty-state {
+  border-color: #494238;
+  background: #25231f;
+}
+
+.reservation-theme-dinner .reservation-empty-state h3 {
+  color: #f0e9dd;
+}
+
+.reservation-theme-dinner .reservation-empty-state p {
+  color: #b4aa9b;
+}
+
+.reservation-theme-dinner .reservation-empty-icon {
+  background: #393024;
+  color: #e2bd83;
+}
+
+/* Payment details */
+.reservation-theme-dinner .reservation-payment-details {
+  border-color: #494238;
+  background: #25231f;
+}
+
+.reservation-theme-dinner .reservation-payment-details > div + div,
+.reservation-theme-dinner .reservation-payment-details p {
+  border-color: #403b33;
+}
+
+.reservation-theme-dinner .reservation-payment-details > div > span,
+.reservation-theme-dinner .reservation-payment-details p,
+.reservation-theme-dinner .reservation-payment-disclaimer {
+  color: #b4aa9b;
+}
+
+.reservation-theme-dinner .reservation-payment-details > div > strong {
+  color: #f0e9dd;
+}
+
+/* Summary */
+.reservation-theme-dinner .reservation-summary-card {
+  border-color: #59462e;
+  background:
+    radial-gradient(
+      ellipse at 100% 0%,
+      rgba(132, 94, 48, 0.18),
+      transparent 45%
+    ),
+    linear-gradient(145deg, #29231b, #1b1a17 72%);
+}
+
+.reservation-theme-dinner .reservation-summary-kicker {
+  color: #e2bd83;
+}
+
+.reservation-theme-dinner .reservation-summary-heading h2 {
+  color: #f5ead8;
+}
+
+.reservation-theme-dinner .reservation-summary-icon {
+  border-color: #655039;
+  background: #403321;
+  color: #e2bd83;
+}
+
+.reservation-theme-dinner .reservation-summary-item {
+  border-color: #494238;
+  background: rgba(39, 36, 30, 0.9);
+}
+
+.reservation-theme-dinner .reservation-summary-item:hover {
+  border-color: #9b784a;
+}
+
+.reservation-theme-dinner .reservation-summary-item > span {
+  color: #b9ad9c;
+}
+
+.reservation-theme-dinner .reservation-summary-item > strong {
+  color: #f0e9dd;
+}
+
+/* Confirm button */
+.reservation-theme-dinner .reservation-submit-button {
+  border-color: #d6aa68;
+  background: linear-gradient(110deg, #c99b5e, #a8793e);
+  color: #19150f;
+  box-shadow: 0 9px 24px rgba(0, 0, 0, 0.24);
+}
+
+.reservation-theme-dinner .reservation-submit-button:hover:not(:disabled) {
+  background: linear-gradient(110deg, #e0b879, #bd8c4d);
+}
+
+.reservation-theme-dinner .reservation-submit-button:disabled {
+  border-color: #625b4e;
+  background: #625b4e;
+  color: #d0c8ba;
+}
+
+.reservation-theme-dinner .reservation-submit-area > p {
+  color: #aaa296;
+}
+
+/* Keep feedback messages readable in both themes */
+.reservation-theme-dinner .reservation-alert-error {
+  border-color: #713c3c;
+  background: #351f1f;
+  color: #ffc1b9;
+}
+
+.reservation-theme-dinner .reservation-alert-success {
+  border-color: #426849;
+  background: #1d3022;
+  color: #bce8c5;
+}
+
+/* Focus visibility */
+.reservation-theme-dinner button:focus-visible,
+.reservation-theme-dinner input:focus-visible {
+  outline-color: #d6aa68;
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .reservation-page,
+  .reservation-page * {
+    transition-duration: 0.01ms !important;
+  }
+}

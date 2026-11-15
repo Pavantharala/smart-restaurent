@@ -488,15 +488,19 @@ export default function GamingPage() {
                         isExpired ||
                         remainingSeconds <= 0
                       }
-                      onClick={() =>
-                        navigate(
-                          `/games/multiplayer?session=${encodeURIComponent(
-                            gamingSession.id
-                          )}&game=${encodeURIComponent(
-                            game.id
-                          )}`
-                        )
-                      }
+                      onClick={() => {
+                      const encodedSession = encodeURIComponent(
+                        gamingSession.id
+                      );
+
+                      const encodedGame = encodeURIComponent(
+                        game.id
+                      );
+
+                      navigate(
+                        `/games/multiplayer?session=${encodedSession}&game=${encodedGame}`
+                      );
+                    }}
                       style={{
                         marginTop: "12px",
                         width: "100%",

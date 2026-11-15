@@ -136,7 +136,7 @@ service cloud.firestore {
         && request.resource.data.additionalBatches.size() == 0;
 
       // Staff/Admin can update complete order records.
-      // Kitchen can update only the main status of paid orders.
+      // Kitchen can update only the main status of orders.
       // Customers cannot update existing orders.
       allow update: if (
         isStaffOrAdmin()
@@ -203,7 +203,8 @@ service cloud.firestore {
     // DEFAULT DENY
     // =====================================================
 
-    // Deny all other database access.
+    // All other database access is denied.
+    // This includes old Ludo and Carrom room documents.
     match /{document=**} {
       allow read, write: if false;
     }

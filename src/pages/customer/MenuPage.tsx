@@ -75,8 +75,9 @@ export default function MenuPage() {
   ] = useState<FoodTypeFilter>("all");
 
   const showFoodTypeFilter =
-    selectedCategory === "food" ||
-    selectedCategory === "snacks";
+  selectedCategory === "all" ||
+  selectedCategory === "food" ||
+  selectedCategory === "snacks";
 
   // Existing menu filtering logic.
   const filteredItems = useMemo(() => {
@@ -391,12 +392,6 @@ export default function MenuPage() {
       {/* FOOD TYPE FILTERS */}
       {showFoodTypeFilter && (
         <div className="menu-filter-section">
-          <h3>
-            {selectedCategory === "food"
-              ? "Food Type"
-              : "Snack Type"}
-          </h3>
-
           <div className="menu-filter-buttons">
             {foodTypes.map((foodType) => (
               <button

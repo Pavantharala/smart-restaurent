@@ -527,7 +527,7 @@ export default function TableReservationPage() {
   // =======================================================
 
   return (
-    <main className="reservation-page">
+    <main className={`reservation-page reservation-theme-${mealPeriod}`}>
       <div className="reservation-container">
         <header className="reservation-header">
           <div className="reservation-eyebrow">

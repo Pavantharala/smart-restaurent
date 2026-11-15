@@ -1,16 +1,19 @@
 // SMART CAFE - CUSTOMER PRODUCT DETAILS
-// PHASE 36 - PRESERVE ORIGINAL ORDER ID WHEN ORDERING MORE
+// Shared premium product page for every menu category.
+// Existing cart, customization, pricing and order logic preserved.
 
 import {
   ArrowLeft,
   Check,
+  Clock3,
   Minus,
   Plus,
   ShoppingCart,
+  UtensilsCrossed,
   X,
 } from "lucide-react";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   Link,
@@ -23,9 +26,9 @@ import { useCart } from "../../context/CartContext";
 import { formatCurrency } from "../../utils/formatCurrency";
 import { useSettings } from "../../context/SettingsContext";
 
-import type {
-  MenuCustomization,
-} from "../../types/Menu";
+import type { MenuCustomization } from "../../types/Menu";
+
+import "./ProductDetailsPage.css";
 
 export default function ProductDetailsPage() {
   const { settings } = useSettings();
@@ -57,21 +60,25 @@ export default function ProductDetailsPage() {
     setSpecialInstructions,
   ] = useState("");
 
+  const [imageFailed, setImageFailed] = useState(false);
+
   const product = menuItems.find(
     (menuItem) => menuItem.id === itemId,
   );
 
+  const image = product?.image || "";
+
+  // Reset image fallback when navigating to another product.
+  useEffect(() => {
+    setImageFailed(false);
+  }, [image]);
+
   if (!product) {
     return (
-      <main className="page-container">
-        <div className="empty-state">
-          <div
-            style={{
-              fontSize: "48px",
-              marginBottom: "16px",
-            }}
-          >
-            🍽️
+      <main className="product-details-page">
+        <div className="product-details-not-found">
+          <div className="product-details-not-found-icon">
+            <UtensilsCrossed size={36} />
           </div>
 
           <h1>Menu Item Not Found</h1>
@@ -81,10 +88,7 @@ export default function ProductDetailsPage() {
             exist or is no longer available.
           </p>
 
-          <Link
-            to={menuUrl}
-            className="primary-button"
-          >
+          <Link to={menuUrl} className="product-details-back-button">
             <ArrowLeft size={18} />
             Back to Menu
           </Link>
@@ -100,8 +104,6 @@ export default function ProductDetailsPage() {
     product.originalPrice > price
       ? Number(product.originalPrice)
       : null;
-
-  const image = product.image || "";
 
   const supportsFoodType =
     product.category === "food" ||
@@ -157,7 +159,6 @@ export default function ProductDetailsPage() {
   }
 
   function handleAddToCart() {
-    // Explicit guard for TypeScript and runtime safety.
     if (!product || !product.isAvailable) {
       return;
     }
@@ -174,76 +175,115 @@ export default function ProductDetailsPage() {
 
   return (
     <main className="page-container product-details-page">
+      {/* Top navigation */}
       <div className="product-details-topbar">
-        <Link
-          to={menuUrl}
-          className="back-link"
-        >
+        <Link to={menuUrl} className="product-details-back-button">
           <ArrowLeft size={18} />
-          Back to Menu
+          <span>Back to Menu</span>
         </Link>
+
+        <span className="product-details-topbar-label">
+          SMART CAFE
+        </span>
       </div>
 
+      {/* Existing order information */}
       {addToOrderId && (
-        <p>
-          Adding to existing order:{" "}
-          <strong>{addToOrderId}</strong>
-        </p>
+        <div className="product-details-order-notice">
+          <ShoppingCart size={17} />
+          <span>
+            Adding to existing order:{" "}
+            <strong>{addToOrderId}</strong>
+          </span>
+        </div>
       )}
 
       <section className="product-details-container">
+        {/* Product image */}
         <div className="product-details-image-section">
-          {image ? (
-            <img
-              src={image}
-              alt={product.name}
-              className="product-details-image"
-            />
-          ) : (
-            <div className="product-details-image-placeholder">
-              🍽️
+          <div className="product-details-image-frame">
+            {image && !imageFailed ? (
+              <img
+                src={image}
+                alt={product.name}
+                className="product-details-image"
+                onError={() => setImageFailed(true)}
+              />
+            ) : (
+              <div className="product-details-image-placeholder">
+                <div className="product-details-placeholder-icon">
+                  <UtensilsCrossed size={54} strokeWidth={1.3} />
+                </div>
+
+                <span className="product-details-placeholder-name">
+                  {product.name}
+                </span>
+
+                <span className="product-details-placeholder-caption">
+                  Freshly prepared at {settings.restaurantName}
+                </span>
+              </div>
+            )}
+
+            <div className="product-details-image-caption">
+              <span>SMART CAFE</span>
+              <span>MADE WITH CARE</span>
             </div>
-          )}
+          </div>
         </div>
 
+        {/* Product information */}
         <div className="product-details-info">
-          <span className="product-details-category">
-            {product.category}
-          </span>
-
-          {supportsFoodType && product.foodType && (
-            <span
-              className={
-                product.foodType === "veg"
-                  ? "menu-food-type veg"
-                  : "menu-food-type non-veg"
-              }
-            >
-              {product.foodType === "veg"
-                ? "🟢 Veg"
-                : "🔴 Non-Veg"}
+          <div className="product-details-labels">
+            <span className="product-details-category">
+              {product.category}
             </span>
-          )}
 
-          <h1>{product.name}</h1>
+            {supportsFoodType && product.foodType && (
+              <span
+                className={`product-details-food-type ${
+                  product.foodType === "veg"
+                    ? "veg"
+                    : "non-veg"
+                }`}
+              >
+                <span className="product-details-food-dot" />
+                {product.foodType === "veg"
+                  ? "Vegetarian"
+                  : "Non-Vegetarian"}
+              </span>
+            )}
+          </div>
+
+          <h1 className="product-details-title">
+            {product.name}
+          </h1>
 
           <p className="product-details-description">
             {product.description ||
               `A delicious item prepared fresh for you at ${settings.restaurantName}.`}
           </p>
 
+          {product.details && (
+            <p className="product-details-full-description">
+              {product.details}
+            </p>
+          )}
+
+          {/* Availability */}
           {product.isAvailable ? (
             <div className="product-details-availability available">
-              <Check size={17} />
-              Currently Available
+              <Check size={16} />
+              <span>Currently Available</span>
             </div>
           ) : (
             <div className="product-details-availability unavailable">
-              <X size={17} />
-              Currently Unavailable
+              <X size={16} />
+              <span>Currently Unavailable</span>
             </div>
           )}
 
+          {/* Price */}
           <div className="product-details-price-row">
             <div className="product-details-price">
               {formatCurrency(price)}
@@ -256,34 +296,47 @@ export default function ProductDetailsPage() {
             )}
           </div>
 
+          {/* Preparation time */}
           {product.preparationTime !== undefined && (
             <div className="product-details-preparation">
-              <strong>Preparation Time</strong>
+              <Clock3 size={18} />
+
               <span>
-                {product.preparationTime} minutes
+                Preparation time:{" "}
+                <strong>
+                  {product.preparationTime} minutes
+                </strong>
               </span>
             </div>
           )}
 
+          {/* Product tags */}
           {product.tags && product.tags.length > 0 && (
             <div className="product-details-tags">
               {product.tags.map((tag) => (
-                <span
-                  key={tag}
-                  className="product-details-tag"
-                >
+                <span key={tag} className="product-details-tag">
                   {tag}
                 </span>
               ))}
             </div>
           )}
 
+          {/* Customizations */}
           {product.customizations &&
             product.customizations.length > 0 && (
               <div className="product-details-customizations">
                 <div className="product-details-section-heading">
-                  <h2>Customize Your Order</h2>
-                  <p>Select any extras you want.</p>
+                  <div>
+                    <span className="product-details-section-eyebrow">
+                      MAKE IT YOURS
+                    </span>
+
+                    <h2>Customize Your Order</h2>
+
+                    <p>
+                      Select any extras you would like to add.
+                    </p>
+                  </div>
                 </div>
 
                 <div className="product-details-customization-list">
@@ -304,10 +357,9 @@ export default function ProductDetailsPage() {
                               : "product-customization"
                           }
                           onClick={() =>
-                            toggleCustomization(
-                              customization,
-                            )
+                            toggleCustomization(customization)
                           }
+                          aria-pressed={selected}
                         >
                           <span className="product-customization-check">
                             {selected && <Check size={15} />}
@@ -332,7 +384,8 @@ export default function ProductDetailsPage() {
 
                 {customizationTotal > 0 && (
                   <div className="product-details-customization-total">
-                    <span>Customizations</span>
+                    <span>Extra customization cost</span>
+
                     <strong>
                       +{formatCurrency(customizationTotal)}
                     </strong>
@@ -341,10 +394,15 @@ export default function ProductDetailsPage() {
               </div>
             )}
 
+          {/* Special instructions */}
           <div className="product-details-instructions">
-            <label htmlFor="special-instructions">
-              Special Instructions
-            </label>
+            <div className="product-details-instructions-heading">
+              <label htmlFor="special-instructions">
+                Special Instructions
+              </label>
+
+              <span>OPTIONAL</span>
+            </div>
 
             <textarea
               id="special-instructions"
@@ -358,20 +416,25 @@ export default function ProductDetailsPage() {
             />
 
             <small>
-              {specialInstructions.length}/300
+              {specialInstructions.length}/300 characters
             </small>
           </div>
 
+          {/* Quantity */}
           <div className="product-details-quantity-section">
-            <span>Quantity</span>
+            <div>
+              <strong>Quantity</strong>
+              <span>Choose how many you need</span>
+            </div>
 
             <div className="product-details-quantity-control">
               <button
                 type="button"
                 onClick={decreaseQuantity}
                 aria-label="Decrease quantity"
+                disabled={quantity <= 1}
               >
-                <Minus size={18} />
+                <Minus size={17} />
               </button>
 
               <strong>{quantity}</strong>
@@ -381,11 +444,12 @@ export default function ProductDetailsPage() {
                 onClick={increaseQuantity}
                 aria-label="Increase quantity"
               >
-                <Plus size={18} />
+                <Plus size={17} />
               </button>
             </div>
           </div>
 
+          {/* Price summary */}
           <div className="product-details-price-summary">
             <div>
               <span>Base Price</span>
@@ -401,12 +465,20 @@ export default function ProductDetailsPage() {
               </div>
             )}
 
+            {quantity > 1 && (
+              <div>
+                <span>Quantity</span>
+                <span>{quantity}</span>
+              </div>
+            )}
+
             <div className="product-details-total">
-              <span>Total</span>
+              <span>Total Amount</span>
               <strong>{formatCurrency(total)}</strong>
             </div>
           </div>
 
+          {/* Add to cart */}
           <button
             type="button"
             className="product-details-add-button"
@@ -426,6 +498,10 @@ export default function ProductDetailsPage() {
           >
             View Cart
           </Link>
+
+          <p className="product-details-footer-note">
+            Freshly prepared. Served with care.
+          </p>
         </div>
       </section>
     </main>
