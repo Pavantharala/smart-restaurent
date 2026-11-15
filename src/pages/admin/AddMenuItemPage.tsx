@@ -656,7 +656,7 @@ const handleImageUpload = (
   // SUBMIT
   // ==========================================================
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     setError("");
@@ -785,7 +785,7 @@ const handleImageUpload = (
     // ========================================================
 
     try {
-      addMenuItem(menuItem);
+      await addMenuItem(menuItem);
 
       navigate("/admin/menu");
     } catch (saveError) {

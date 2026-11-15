@@ -1,9 +1,10 @@
 
- // ============================================================
+// ============================================================
 // SMART CAFE - MENU CONTEXT
 // ============================================================
 //
 // Phase 22.2: Advanced menu add-on validation.
+// Phase 33: Firestore cross-device menu synchronization.
 //
 // Preserves:
 // - Existing menu and localStorage data
@@ -11,17 +12,33 @@
 // - Legacy flat customizations
 // - Add, update, delete and availability functions
 // - Grouped add-ons with single/multiple selection
+// - Existing menu item images
+// - Firestore real-time menu updates
+//
+// IMPORTANT:
+// - Does not automatically upload local menu data.
+// - Does not replace local menu with an empty Firestore collection.
+// - Firestore security rules must protect Admin writes.
 //
 // ============================================================
 
 import {
   createContext,
   useContext,
+  useEffect,
   useState,
   type ReactNode,
 } from "react";
 
 import { initialMenu } from "../data/menu";
+import { useAuth } from "./AuthContext";
+
+import {
+  subscribeToMenu,
+  saveMenuItemToFirestore,
+  deleteMenuItemFromFirestore,
+  migrateMenuItemsToFirestore,
+} from "../services/menuFirestore";
 
 import type {
   FoodType,
@@ -70,18 +87,25 @@ interface MenuContextValue {
 
   addMenuItem: (
     item: CreateMenuItemInput,
-  ) => MenuItem;
+  ) => Promise<MenuItem>;
 
   updateMenuItem: (
     id: string,
     updates: Partial<MenuItem>,
-  ) => void;
+  ) => Promise<void>;
 
-  deleteMenuItem: (id: string) => void;
+  deleteMenuItem: (
+    id: string,
+  ) => Promise<void>;
 
   toggleMenuItemAvailability: (
     id: string,
-  ) => void;
+  ) => Promise<void>;
+
+  migrateLocalMenuToFirestore: () => Promise<{
+    created: number;
+    skipped: number;
+  }>;
 }
 
 // ============================================================
@@ -680,11 +704,8 @@ function validateMenuItem(
 }
 
 // ============================================================
-// MIGRATION
+// LOCAL MENU DATA MIGRATION
 // ============================================================
-
-// Existing valid menu items are retained even if an old or
-// malformed grouped add-on needs to be removed.
 
 function migrateMenuItem(
   item: MenuItem,
@@ -733,6 +754,17 @@ function getDefaultMenu(): MenuItem[] {
 export function MenuProvider({
   children,
 }: MenuProviderProps) {
+  const {
+    user,
+    role,
+    active,
+    loading: authLoading,
+  } = useAuth();
+
+  // ==========================================================
+  // LOAD EXISTING LOCAL MENU
+  // ==========================================================
+
   const [menuItems, setMenuItems] =
     useState<MenuItem[]>(() => {
       try {
@@ -808,73 +840,103 @@ export function MenuProvider({
         return getDefaultMenu();
       }
     });
+
   // ==========================================================
-  // SAVE MENU
+  // SAVE MENU TO LOCAL CACHE
   // ==========================================================
 
-  const saveMenu = (updatedMenu: MenuItem[]) => {
-    // Keep the previous values in case either write fails.
-    const previousMenu = localStorage.getItem(
-      MENU_STORAGE_KEY,
-    );
-
-    const previousVersion = localStorage.getItem(
-      MENU_VERSION_STORAGE_KEY,
-    );
-
+  const cacheMenu = (updatedMenu: MenuItem[]) => {
     try {
-      const serializedMenu = JSON.stringify(updatedMenu);
-
-      // Persist the menu first.
       localStorage.setItem(
         MENU_STORAGE_KEY,
-        serializedMenu,
+        JSON.stringify(updatedMenu),
       );
 
-      // Persist the version.
       localStorage.setItem(
         MENU_VERSION_STORAGE_KEY,
         String(MENU_DATA_VERSION),
       );
-
-      // Update React state only after both writes succeed.
-      setMenuItems(updatedMenu);
     } catch (error) {
-      // Attempt to restore both previous storage values.
-      try {
-        if (previousMenu === null) {
-          localStorage.removeItem(MENU_STORAGE_KEY);
-        } else {
-          localStorage.setItem(
-            MENU_STORAGE_KEY,
-            previousMenu,
-          );
-        }
-
-        if (previousVersion === null) {
-          localStorage.removeItem(
-            MENU_VERSION_STORAGE_KEY,
-          );
-        } else {
-          localStorage.setItem(
-            MENU_VERSION_STORAGE_KEY,
-            previousVersion,
-          );
-        }
-      } catch (rollbackError) {
-        console.error(
-          "Menu storage rollback failed:",
-          rollbackError,
-        );
-      }
-
-      console.error("Failed to save menu:", error);
-
-      throw new Error(
-        "Unable to save menu. Browser storage may be full. Please try a smaller image.",
-        { cause: error },
+      console.error(
+        "Failed to cache menu locally:",
+        error,
       );
     }
+
+    setMenuItems(updatedMenu);
+  };
+
+  // ==========================================================
+  // FIRESTORE REAL-TIME SUBSCRIPTION
+  // ==========================================================
+
+  useEffect(() => {
+    if (authLoading) {
+      return;
+    }
+
+    const unsubscribe = subscribeToMenu(
+      (firestoreMenu) => {
+        // Never replace local data with an empty collection.
+        if (firestoreMenu.length === 0) {
+          console.info(
+            "Firestore menu is empty. Keeping the existing local menu.",
+          );
+
+          return;
+        }
+
+        const migratedMenu = migrateMenu(firestoreMenu);
+
+        if (migratedMenu.length === 0) {
+          console.error(
+            "Firestore menu contains no valid menu items. Keeping the local menu.",
+          );
+
+          return;
+        }
+
+        cacheMenu(migratedMenu);
+      },
+      (error) => {
+        console.error(
+          "Firestore menu subscription failed:",
+          error,
+        );
+      },
+    );
+
+    return unsubscribe;
+  }, [authLoading]);
+
+  // ==========================================================
+  // VERIFIED ADMIN CHECK
+  // ==========================================================
+
+  const getVerifiedAdminUid = (): string => {
+    if (!user || role !== "admin" || !active) {
+      throw new Error(
+        "Only an active, verified Admin can manage menu items.",
+      );
+    }
+
+    return user.uid;
+  };
+
+  // ==========================================================
+  // EXPLICIT LOCAL MENU MIGRATION
+  // ==========================================================
+
+  const migrateLocalMenuToFirestore = async (): Promise<{
+    created: number;
+    skipped: number;
+  }> => {
+    const adminUid = getVerifiedAdminUid();
+
+    return migrateMenuItemsToFirestore(
+      menuItems,
+      adminUid,
+    );
   };
 
   // ==========================================================
@@ -884,26 +946,33 @@ export function MenuProvider({
   const getItemsByCategory = (
     category: MenuCategory,
   ): MenuItem[] =>
-    menuItems.filter((item) => item.category === category);
+    menuItems.filter(
+      (item) => item.category === category,
+    );
 
   const getItemById = (
     id: string,
   ): MenuItem | undefined =>
-    menuItems.find((item) => item.id === id);
+    menuItems.find(
+      (item) => item.id === id,
+    );
 
   // ==========================================================
   // ADD MENU ITEM
   // ==========================================================
 
-  const addMenuItem = (
+  const addMenuItem = async (
     item: CreateMenuItemInput,
-  ): MenuItem => {
+  ): Promise<MenuItem> => {
+    const adminUid = getVerifiedAdminUid();
+
     const newItem = normalizeMenuItem({
       ...item,
       id: generateMenuItemId(),
     });
 
-    const validationError = validateMenuItem(newItem);
+    const validationError =
+      validateMenuItem(newItem);
 
     if (validationError) {
       throw new Error(validationError);
@@ -911,7 +980,8 @@ export function MenuProvider({
 
     if (
       menuItems.some(
-        (existingItem) => existingItem.id === newItem.id,
+        (existingItem) =>
+          existingItem.id === newItem.id,
       )
     ) {
       throw new Error(
@@ -919,7 +989,15 @@ export function MenuProvider({
       );
     }
 
-    saveMenu([...menuItems, newItem]);
+    await saveMenuItemToFirestore(
+      newItem,
+      adminUid,
+    );
+
+    cacheMenu([
+      ...menuItems,
+      newItem,
+    ]);
 
     return newItem;
   };
@@ -928,15 +1006,21 @@ export function MenuProvider({
   // UPDATE MENU ITEM
   // ==========================================================
 
-  const updateMenuItem = (
+  const updateMenuItem = async (
     id: string,
     updates: Partial<MenuItem>,
-  ) => {
+  ): Promise<void> => {
+    const adminUid = getVerifiedAdminUid();
+
     const existingItem =
-      menuItems.find((item) => item.id === id);
+      menuItems.find(
+        (item) => item.id === id,
+      );
 
     if (!existingItem) {
-      throw new Error(`Menu item "${id}" was not found.`);
+      throw new Error(
+        `Menu item "${id}" was not found.`,
+      );
     }
 
     const updatedItem = normalizeMenuItem({
@@ -945,53 +1029,92 @@ export function MenuProvider({
       id: existingItem.id,
     });
 
-    const validationError = validateMenuItem(updatedItem);
+    const validationError =
+      validateMenuItem(updatedItem);
 
     if (validationError) {
       throw new Error(validationError);
     }
 
-    const updatedMenu = menuItems.map((item) =>
-      item.id === id ? updatedItem : item,
+    await saveMenuItemToFirestore(
+      updatedItem,
+      adminUid,
     );
 
-    saveMenu(updatedMenu);
+    const updatedMenu = menuItems.map(
+      (item) =>
+        item.id === id
+          ? updatedItem
+          : item,
+    );
+
+    cacheMenu(updatedMenu);
   };
 
   // ==========================================================
   // DELETE MENU ITEM
   // ==========================================================
 
-  const deleteMenuItem = (id: string) => {
-    if (!menuItems.some((item) => item.id === id)) {
-      return;
-    }
+  const deleteMenuItem = async (
+    id: string,
+  ): Promise<void> => {
+    const adminUid = getVerifiedAdminUid();
 
-    saveMenu(
-      menuItems.filter((item) => item.id !== id),
-    );
-  };
-
-  // ==========================================================
-  // TOGGLE AVAILABILITY
-  // ==========================================================
-
-  const toggleMenuItemAvailability = (id: string) => {
     const existingItem =
-      menuItems.find((item) => item.id === id);
+      menuItems.find(
+        (item) => item.id === id,
+      );
 
     if (!existingItem) {
       return;
     }
 
-    saveMenu(
-      menuItems.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              isAvailable: !item.isAvailable,
-            }
-          : item,
+    await deleteMenuItemFromFirestore(
+      id,
+      adminUid,
+    );
+
+    cacheMenu(
+      menuItems.filter(
+        (item) => item.id !== id,
+      ),
+    );
+  };
+
+  // ==========================================================
+  // TOGGLE MENU ITEM AVAILABILITY
+  // ==========================================================
+
+  const toggleMenuItemAvailability = async (
+    id: string,
+  ): Promise<void> => {
+    const adminUid = getVerifiedAdminUid();
+
+    const existingItem =
+      menuItems.find(
+        (item) => item.id === id,
+      );
+
+    if (!existingItem) {
+      return;
+    }
+
+    const updatedItem: MenuItem = {
+      ...existingItem,
+      isAvailable: !existingItem.isAvailable,
+    };
+
+    await saveMenuItemToFirestore(
+      updatedItem,
+      adminUid,
+    );
+
+    cacheMenu(
+      menuItems.map(
+        (item) =>
+          item.id === id
+            ? updatedItem
+            : item,
       ),
     );
   };
@@ -1001,14 +1124,15 @@ export function MenuProvider({
   // ==========================================================
 
   const value: MenuContextValue = {
-      menuItems,
-      getItemsByCategory,
-      getItemById,
-      addMenuItem,
-      updateMenuItem,
-      deleteMenuItem,
-      toggleMenuItemAvailability,
-    };
+    menuItems,
+    getItemsByCategory,
+    getItemById,
+    addMenuItem,
+    updateMenuItem,
+    deleteMenuItem,
+    toggleMenuItemAvailability,
+    migrateLocalMenuToFirestore,
+  };
 
   return (
     <MenuContext.Provider value={value}>

@@ -795,7 +795,7 @@ function EditMenuItemForm({
   // SAVE MENU ITEM
   // ==========================================================
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError("");
 
@@ -919,7 +919,7 @@ function EditMenuItemForm({
     };
 
     try {
-      updateMenuItem(item.id, cleanedData);
+      await updateMenuItem(item.id, cleanedData);
       navigate("/admin/menu");
     } catch (saveError) {
       console.error("Failed to update menu item:", saveError);

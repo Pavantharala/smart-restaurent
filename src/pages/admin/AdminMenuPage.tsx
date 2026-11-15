@@ -98,7 +98,10 @@ export default function AdminMenuPage() {
     menuItems,
     toggleMenuItemAvailability,
     deleteMenuItem,
+    migrateLocalMenuToFirestore,
   } = useMenu();
+
+  const [isMigrating, setIsMigrating] = useState(false);
 
   // ----------------------------------------------------------
   // FILTER STATE
@@ -257,7 +260,7 @@ export default function AdminMenuPage() {
 //
 // ==========================================================
 
-const handleDelete = (
+const handleDelete = async (
   id: string,
   name: string,
 ) => {
@@ -268,19 +271,60 @@ const handleDelete = (
       "Click OK to delete or Cancel to keep it.",
   );
 
-  // --------------------------------------------------------
-  // If the admin cancels, stop here.
-  // --------------------------------------------------------
-
   if (!confirmed) {
     return;
   }
 
-  // --------------------------------------------------------
-  // Only after confirmation do we modify the real menu.
-  // --------------------------------------------------------
+  try {
+    await deleteMenuItem(id);
+  } catch (error) {
+    console.error("Failed to delete menu item:", error);
 
-  deleteMenuItem(id);
+    window.alert(
+      error instanceof Error
+        ? error.message
+        : "Unable to delete menu item. Please try again.",
+    );
+  }
+};
+
+// ==========================================================
+// INITIAL MENU MIGRATION
+// ==========================================================
+
+const handleMenuMigration = async () => {
+  if (isMigrating) return;
+
+  const confirmed = window.confirm(
+    `Migrate ${menuItems.length} local menu items to Firestore?\n\n` +
+      "Only missing documents will be created.\n" +
+      "Existing Firestore documents will NOT be overwritten.\n\n" +
+      "Continue?",
+  );
+
+  if (!confirmed) return;
+
+  setIsMigrating(true);
+
+  try {
+    const result = await migrateLocalMenuToFirestore();
+
+    window.alert(
+      `Menu migration completed.\n\n` +
+        `Created: ${result.created}\n` +
+        `Skipped: ${result.skipped}`,
+    );
+  } catch (error) {
+    console.error("Menu migration failed:", error);
+
+    window.alert(
+      error instanceof Error
+        ? error.message
+        : "Menu migration failed. Please try again.",
+    );
+  } finally {
+    setIsMigrating(false);
+  }
 };
 
   // ==========================================================
@@ -366,6 +410,21 @@ const handleDelete = (
         >
           + Add Menu Item
         </button>
+        <button
+  type="button"
+  onClick={handleMenuMigration}
+  disabled={isMigrating || menuItems.length === 0}
+  style={{
+    padding: "12px 18px",
+    border: "1px solid #2563eb",
+    borderRadius: "8px",
+    cursor: isMigrating ? "not-allowed" : "pointer",
+    fontWeight: 700,
+    opacity: isMigrating ? 0.6 : 1,
+  }}
+>
+  {isMigrating ? "Migrating..." : "Migrate Menu to Firestore"}
+</button>
       </div>
 
       {/* ====================================================
@@ -1028,11 +1087,20 @@ const handleDelete = (
 
                     <button
                       type="button"
-                      onClick={() =>
-                        toggleMenuItemAvailability(
-                          item.id,
-                        )
-                      }
+                     onClick={async () => {
+  try {
+    await toggleMenuItemAvailability(item.id);
+  } catch (error) {
+    console.error("Failed to update menu availability:", error);
+
+    window.alert(
+      error instanceof Error
+        ? error.message
+        : "Unable to update availability. Please try again.",
+    );
+  }
+}}
+                      
                     >
                       {item.isAvailable
                         ? "Disable"
