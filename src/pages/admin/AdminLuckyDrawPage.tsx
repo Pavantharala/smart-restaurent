@@ -79,6 +79,8 @@ export default function AdminLuckyDrawPage() {
     entries,
     config,
     prizes,
+    winner,
+    drawWinner,
     updateConfig,
     addPrize,
     updatePrize,
@@ -107,12 +109,59 @@ export default function AdminLuckyDrawPage() {
 
   const [notice, setNotice] = useState("");
   const [noticeIsError, setNoticeIsError] = useState(false);
+  const [isDrawingWinner, setIsDrawingWinner] =
+  useState(false);
 
   // Display a success or error message.
   function showNotice(message: string, isError = false) {
     setNotice(message);
     setNoticeIsError(isError);
   }
+
+  // Draw and save the official Lucky Draw winner.
+async function handleDrawWinner() {
+  if (winner) {
+    showNotice(
+      "An official winner has already been announced.",
+      true,
+    );
+    return;
+  }
+
+  if (entries.length === 0) {
+    showNotice("There are no eligible entries to draw.", true);
+    return;
+  }
+
+  const totalTickets = entries.reduce(
+    (total, entry) => total + entry.tickets,
+    0,
+  );
+
+  const confirmed = window.confirm(
+    `Draw the official winner from ${entries.length} eligible orders and ${totalTickets} tickets? This action cannot be repeated.`,
+  );
+
+  if (!confirmed) {
+    return;
+  }
+
+  setIsDrawingWinner(true);
+
+  try {
+    const result = await drawWinner();
+    showNotice(result.message, !result.success);
+  } catch (error) {
+    showNotice(
+      error instanceof Error
+        ? error.message
+        : "The winner could not be drawn.",
+      true,
+    );
+  } finally {
+    setIsDrawingWinner(false);
+  }
+}
 
   // Update only the campaign field being edited.
   function changeConfig<K extends keyof ConfigDraft>(
@@ -126,7 +175,7 @@ export default function AdminLuckyDrawPage() {
   }
 
   // Validate and save campaign settings.
-  function handleSaveConfig(event: FormEvent<HTMLFormElement>) {
+  async function handleSaveConfig(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     const numberKeys: NumericConfigKey[] = [
@@ -163,16 +212,15 @@ export default function AdminLuckyDrawPage() {
     };
 
     if (
-      nextConfig.ticketsPerEntry < 1 ||
-      nextConfig.ticketsPerEntry > 100 ||
-      !Number.isInteger(nextConfig.ticketsPerEntry)
-    ) {
-      showNotice(
-        "Tickets per order must be a whole number from 1 to 100.",
-        true,
-      );
-      return;
-    }
+  !Number.isSafeInteger(nextConfig.ticketsPerEntry) ||
+  nextConfig.ticketsPerEntry < 1
+) {
+  showNotice(
+    "Tickets per order must be a positive whole number.",
+    true,
+  );
+  return;
+}
 
     if (
       [
@@ -209,7 +257,7 @@ export default function AdminLuckyDrawPage() {
       return;
     }
 
-    const saved = updateConfig(nextConfig);
+    const saved = await updateConfig(nextConfig);
 
     if (saved) {
       // Clear local edits after successfully saving.
@@ -431,13 +479,47 @@ export default function AdminLuckyDrawPage() {
         </div>
       )}
 
-      {!settings.luckyDrawEnabled && (
-        <div className="lucky-admin-warning">
-          Lucky Draw is disabled. Open{" "}
-          <strong>Admin → Settings</strong> to
-          enable it for customers.
-        </div>
-      )}
+     {!settings.luckyDrawEnabled && (
+  <div className="lucky-admin-warning">
+    Lucky Draw is disabled. Open{" "}
+    <strong>Admin → Settings</strong> to
+    enable it for customers.
+  </div>
+)}
+
+<div className="lucky-admin-winner-panel">
+  <h3>Official Winner</h3>
+
+  {winner ? (
+    <>
+      <p>
+        Winning Order ID: <strong>{winner.orderId}</strong>
+      </p>
+
+      <p>
+        Announced:{" "}
+        {winner.drawnAt
+          ? new Date(winner.drawnAt).toLocaleString("en-IN")
+          : "Date unavailable"}
+      </p>
+
+      <p>The official winner has already been announced.</p>
+    </>
+  ) : (
+    <>
+      <p>No winner has been announced yet.</p>
+
+      <button
+        className="lucky-admin-primary-button"
+        type="button"
+        onClick={handleDrawWinner}
+        disabled={isDrawingWinner || entries.length === 0}
+      >
+        {isDrawingWinner ? "Drawing..." : "Draw Winner"}
+      </button>
+    </>
+  )}
+</div>
 
       {/* CAMPAIGN SETTINGS */}
 
@@ -458,7 +540,6 @@ export default function AdminLuckyDrawPage() {
               <input
                 type="number"
                 min="1"
-                max="100"
                 step="1"
                 required
                 value={draftConfig.ticketsPerEntry}
@@ -874,7 +955,7 @@ export default function AdminLuckyDrawPage() {
           <div>
             <h2>Entry overview</h2>
             <p>
-              Entries currently saved in this browser.
+             Live entries shared across Smart Cafe.
             </p>
           </div>
         </div>
@@ -898,7 +979,7 @@ export default function AdminLuckyDrawPage() {
 
         {entries.length === 0 ? (
           <p className="lucky-admin-empty">
-            No Lucky Draw entries have been recorded in this browser.
+            No eligible Lucky Draw entries have been recorded yet.
           </p>
         ) : (
           <div className="lucky-admin-table-wrap">
@@ -906,7 +987,6 @@ export default function AdminLuckyDrawPage() {
               <thead>
                 <tr>
                   <th>Order ID</th>
-                  <th>Customer</th>
                   <th>Order type</th>
                   <th>Subtotal</th>
                   <th>Tickets</th>
@@ -917,14 +997,13 @@ export default function AdminLuckyDrawPage() {
               <tbody>
                 {entries.map((entry) => (
                   <tr key={entry.id}>
-                    <td>{entry.orderId}</td>
-                    <td>{entry.customerName}</td>
-                    <td>{entry.orderType}</td>
-                    <td>{formatRupees(entry.subtotal)}</td>
-                    <td>{entry.tickets}</td>
-                    <td>
-                      {new Date(entry.enteredAt).toLocaleString("en-IN")}
-                    </td>
+  <td>{entry.orderId}</td>
+  <td>{entry.orderType}</td>
+  <td>{formatRupees(entry.subtotal)}</td>
+  <td>{entry.tickets}</td>
+  <td>
+    {new Date(entry.enteredAt).toLocaleString("en-IN")}
+  </td>
                   </tr>
                 ))}
               </tbody>
@@ -933,9 +1012,9 @@ export default function AdminLuckyDrawPage() {
         )}
 
         <p className="lucky-admin-rule-note">
-          This is a prototype entry overview, not a secure public draw
-          register. Winner selection and prize-claim verification require
-          server-side validation and a shared database.
+        Entries are shared through Firebase. Only completed, paid,
+        eligible orders can participate. Winner announcements will be
+        managed manually by Admin.
         </p>
       </section>
     </div>

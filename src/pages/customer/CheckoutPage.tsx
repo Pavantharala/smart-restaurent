@@ -222,6 +222,7 @@ export default function CheckoutPage() {
   const {
     selectedTable,
     tables,
+    isQrTableLocked,
   } = useTable();
 
   // In Order More mode, use the original order's table.
@@ -275,18 +276,14 @@ export default function CheckoutPage() {
   // Card remains available for normal checkout, but is hidden
   // when adding items to an existing order.
 
-  const selectablePaymentMethods = useMemo(() => {
-    if (!isAddToOrderMode) {
-      return enabledPaymentMethods;
-    }
-
-    return enabledPaymentMethods.filter(
-      (method) => method !== "card",
-    );
-  }, [
-    enabledPaymentMethods,
-    isAddToOrderMode,
-  ]);
+  // Card payments are hidden until a real payment gateway
+// is integrated. UPI and counter payments remain available
+// when enabled in Admin Settings.
+const selectablePaymentMethods = useMemo<PaymentMethod[]>(() => {
+  return enabledPaymentMethods.filter(
+    (method) => method !== "card",
+  );
+}, [enabledPaymentMethods]);
 
   // ==========================================================
   // RESTORE SAVED WAITING LOUNGE RETRY
@@ -1356,7 +1353,13 @@ async function handleSubmit(
                           name="selectedTable"
                           value={table.id}
                           checked={selectedTableId === table.id}
+                          disabled={
+                            isQrTableLocked &&
+                            selectedTable?.id !== table.id
+                          }
                           onChange={() => {
+                             if (isQrTableLocked) return;
+
                             setSelectedTableId(table.id);
                             setSubmitError("");
                           }}
@@ -1744,12 +1747,12 @@ async function handleSubmit(
                     </p>
                   )}
 
-                  {!settings.upiQrImage && upiPaymentUri && (
+                  {upiPaymentUri && (
                     <a
                       className="checkout-upi-open"
                       href={upiPaymentUri}
                     >
-                      Open UPI App
+                      Pay Now / Open UPI App
                     </a>
                   )}
 

@@ -22,8 +22,13 @@ import "./LuckyDrawPage.css";
 export default function LuckyDrawPage() {
   const { settings } = useSettings();
 
-  const { enterLuckyDraw, hasEntered, config, prizes } =
-    useLuckyDraw();
+const {
+  enterLuckyDraw,
+  hasEntered,
+  config,
+  prizes,
+  winner,
+} = useLuckyDraw();
 
   const [orderId, setOrderId] = useState("");
   const [message, setMessage] = useState("");
@@ -35,10 +40,10 @@ export default function LuckyDrawPage() {
   // HANDLE CUSTOMER ENTRY
   // ----------------------------------------------------------
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    const result = enterLuckyDraw(orderId);
+    const result = await enterLuckyDraw(orderId);
 
     setMessage(result.message);
     setMessageType(result.success ? "success" : "error");
@@ -77,6 +82,22 @@ export default function LuckyDrawPage() {
   const alreadyEntered =
     orderId.trim().length > 0 && hasEntered(orderId);
 
+    const winnerAnnouncement = winner ? (
+  <div className="lucky-draw-rules">
+    <h2>Official Lucky Draw Winner</h2>
+
+    <p>
+      Winning Order ID: <strong>{winner.orderId}</strong>
+    </p>
+
+    <p>
+      Announced:{" "}
+      {winner.drawnAt
+        ? new Date(winner.drawnAt).toLocaleString("en-IN")
+        : "Date unavailable"}
+    </p>
+  </div>
+) : null;
   // ----------------------------------------------------------
   // DISABLED PAGE
   // ----------------------------------------------------------
@@ -93,6 +114,7 @@ export default function LuckyDrawPage() {
             The Lucky Draw is currently unavailable.
             Please check again later.
           </p>
+          {winnerAnnouncement}
 
           <Link className="lucky-draw-link" to="/">
             Back to Home
@@ -126,6 +148,7 @@ export default function LuckyDrawPage() {
           <span className="lucky-draw-status-dot" />
           Lucky Draw is enabled
         </div>
+        {winnerAnnouncement}
 
         {/* --------------------------------------------------
             CAMPAIGN DETAILS

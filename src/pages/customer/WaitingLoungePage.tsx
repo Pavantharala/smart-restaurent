@@ -11,6 +11,7 @@ import {
   UtensilsCrossed,
 } from "lucide-react";
 
+import "./WaitingLoungePage.css";
 import { useQueue } from "../../context/QueueContext";
 import { useTable } from "../../context/TableContext";
 import { useOrder } from "../../context/OrderContext";
@@ -206,6 +207,41 @@ export default function WaitingLoungePage() {
       queueEntry.status === "completed"
     );
 
+    // -------------------------------------------------------
+// UPI PAYMENT AVAILABILITY
+// -------------------------------------------------------
+
+const validUpiId =
+  /^[A-Za-z0-9._-]{2,100}@[A-Za-z0-9.-]{2,64}$/.test(
+    settings.upiId.trim(),
+  );
+
+const canUseUpi =
+  settings.upiPaymentsEnabled && validUpiId;
+
+// Original order payment
+const canPayMainOrder =
+  Boolean(
+    order &&
+    order.status !== "cancelled" &&
+    order.paymentStatus === "pending" &&
+    Number.isFinite(order.totalAmount) &&
+    order.totalAmount > 0 &&
+    canUseUpi,
+  );
+
+// Additional payment batches
+const pendingAdditionalBatches = (
+  order?.additionalBatches ?? []
+).filter(
+  (batch) =>
+    batch.status !== "cancelled" &&
+    batch.paymentStatus === "pending" &&
+    Number.isFinite(batch.totalAmount) &&
+    batch.totalAmount > 0 &&
+    canUseUpi,
+);
+
   // -------------------------------------------------------
   // PAGE
   // -------------------------------------------------------
@@ -363,6 +399,71 @@ export default function WaitingLoungePage() {
           </Link>
         </section>
       )}
+
+      {/* UPI PAYMENT */}
+
+{order &&
+  order.status !== "cancelled" &&
+  (canPayMainOrder || pendingAdditionalBatches.length > 0) && (
+    <section className="waiting-lounge-addons-card">
+      <div className="waiting-lounge-addons-icon">
+        <UtensilsCrossed size={28} />
+      </div>
+
+      <div>
+        <span>PAYMENT</span>
+
+        <h2>Complete Your Pending Payment</h2>
+
+        <p>
+          Open your UPI app to pay the outstanding amount.
+          Payment will remain pending until staff verifies it.
+        </p>
+
+        {canPayMainOrder && (
+          <div>
+            <p>
+              Original Order — ₹{order.totalAmount.toFixed(2)}
+            </p>
+
+            <a
+              className="waiting-lounge-button"
+              href={`upi://pay?${new URLSearchParams({
+                pa: settings.upiId.trim(),
+                pn: settings.upiPayeeName.trim(),
+                am: order.totalAmount.toFixed(2),
+                cu: "INR",
+                tn: `Order ${order.id}`,
+              }).toString()}`}
+            >
+              Pay Now — Original Order
+            </a>
+          </div>
+        )}
+
+        {pendingAdditionalBatches.map((batch) => (
+          <div key={batch.id}>
+            <p>
+              Additional Items — ₹{batch.totalAmount.toFixed(2)}
+            </p>
+
+            <a
+              className="waiting-lounge-button"
+              href={`upi://pay?${new URLSearchParams({
+                pa: settings.upiId.trim(),
+                pn: settings.upiPayeeName.trim(),
+                am: batch.totalAmount.toFixed(2),
+                cu: "INR",
+                tn: `Additional items ${batch.id}`,
+              }).toString()}`}
+            >
+              Pay Now — Additional Items
+            </a>
+          </div>
+        ))}
+      </div>
+    </section>
+  )}
 
       {/* ORDER PROGRESS */}
 

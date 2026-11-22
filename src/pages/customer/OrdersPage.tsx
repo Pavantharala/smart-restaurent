@@ -3,11 +3,14 @@
 // SMART CAFE - CUSTOMER ORDERS
 //
 // Phase 34.1 - Dynamic Restaurant Branding
+// Payment Enhancement - Customer UPI Pay Now
 //
 // IMPORTANT:
 // OrderContext remains the single source of truth.
 // This page only displays existing order information.
-// It does not create or update orders.
+// It does not create orders or update payment status.
+//
+// UPI payments remain pending until Staff/Admin verifies them.
 //
 
 import { Link } from "react-router-dom";
@@ -55,7 +58,6 @@ function getStatusLabel(status: string) {
 }
 
 // CUSTOMER STATUS MESSAGE
-// Restaurant name is passed from the OrdersPage component.
 function getStatusMessage(
   status: string,
   restaurantName: string,
@@ -165,10 +167,12 @@ function OrderCard({
   order,
   getTableById,
   restaurantName,
+  settings,
 }: {
   order: ReturnType<typeof useOrder>["orders"][number];
   getTableById: ReturnType<typeof useTable>["getTableById"];
   restaurantName: string;
+  settings: ReturnType<typeof useSettings>["settings"];
 }) {
   // Find the table associated with this order.
   const table = order.tableId
@@ -183,6 +187,36 @@ function OrderCard({
   );
 
   const paymentText = getPaymentLabel(order.paymentStatus);
+
+  // UPI PAYMENT CONFIGURATION
+  // Check that the restaurant has enabled UPI
+  // and entered a valid UPI ID.
+  const validUpiId =
+    /^[A-Za-z0-9._-]{2,100}@[A-Za-z0-9.-]{2,64}$/.test(
+      settings.upiId.trim(),
+    );
+
+  // Only allow payment for valid, pending,
+  // non-cancelled orders with a positive total.
+  const canPayByUpi =
+    settings.upiPaymentsEnabled &&
+    validUpiId &&
+    order.status !== "cancelled" &&
+    order.paymentStatus === "pending" &&
+    Number.isFinite(order.totalAmount) &&
+    order.totalAmount > 0;
+
+  // Generate the UPI payment link.
+  // Opening this link does not update payment status.
+  const upiPaymentUri = canPayByUpi
+    ? `upi://pay?${new URLSearchParams({
+        pa: settings.upiId.trim(),
+        pn: settings.upiPayeeName.trim(),
+        am: order.totalAmount.toFixed(2),
+        cu: "INR",
+        tn: `Order ${order.id}`,
+      }).toString()}`
+    : "";
 
   const { date, time } = formatOrderDate(order.createdAt);
 
@@ -310,12 +344,21 @@ function OrderCard({
       {/* ACTIONS */}
       <div className="order-action-buttons">
 
+        {/* PLAY GAMES */}
         {canPlayGames && (
           <Link to={gamingUrl}>
             🎮 Play Games
           </Link>
         )}
 
+        {/* UPI PAYMENT */}
+        {canPayByUpi && upiPaymentUri && (
+          <a href={upiPaymentUri}>
+            Pay Now / Open UPI App
+          </a>
+        )}
+
+        {/* ORDER DETAILS */}
         <Link
           to={`/orders/${encodeURIComponent(order.id)}`}
           className="primary"
@@ -334,7 +377,7 @@ export default function OrdersPage() {
   // Read the existing orders.
   const { orders } = useOrder();
 
-  // Read the current restaurant branding.
+  // Read the current restaurant branding and payment settings.
   const { settings } = useSettings();
 
   // Read live table information.
@@ -410,6 +453,7 @@ export default function OrdersPage() {
                 order={order}
                 getTableById={getTableById}
                 restaurantName={settings.restaurantName}
+                settings={settings}
               />
             ))}
           </div>
@@ -442,6 +486,7 @@ export default function OrdersPage() {
                 order={order}
                 getTableById={getTableById}
                 restaurantName={settings.restaurantName}
+                settings={settings}
               />
             ))}
           </div>

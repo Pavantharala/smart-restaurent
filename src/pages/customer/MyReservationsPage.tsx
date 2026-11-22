@@ -1,30 +1,17 @@
-// =========================================================
-// SMART CAFE - MY RESERVATIONS PAGE
-// =========================================================
-//
-// Displays reservations created by this browser.
-//
-// Authentication/customer accounts will be added later.
-// At that stage reservations can be filtered by customer.
-//
-// =========================================================
 
 import { Link } from "react-router-dom";
+
+
 import { useReservation } from "../../context/ReservationContext";
 import { useTable } from "../../context/TableContext";
+import { useSettings } from "../../context/SettingsContext";
 
 export default function MyReservationsPage() {
-  const {
-    reservations,
-    cancelReservation,
-  } = useReservation();
-
+  const { reservations, cancelReservation } = useReservation();
   const { getTableById } = useTable();
+  const { settings } = useSettings();
 
-  // =======================================================
-  // SORT RESERVATIONS
-  // =======================================================
-
+  // Sort newest reservations first.
   const sortedReservations = [...reservations].sort((a, b) => {
     const first = `${a.slot.date} ${a.slot.startTime}`;
     const second = `${b.slot.date} ${b.slot.startTime}`;
@@ -32,72 +19,47 @@ export default function MyReservationsPage() {
     return second.localeCompare(first);
   });
 
-  // =======================================================
-  // CANCEL RESERVATION
-  // =======================================================
-
+  // Ask for confirmation before cancelling.
   const handleCancel = (reservationId: string) => {
     const confirmed = window.confirm(
       "Are you sure you want to cancel this reservation?",
     );
 
-    if (!confirmed) {
-      return;
+    if (confirmed) {
+      cancelReservation(reservationId);
     }
-
-    cancelReservation(reservationId);
   };
 
-  // =======================================================
-  // RESERVATION STATUS LABELS
-  // =======================================================
-
+  // Convert reservation status into readable text.
   const getStatusLabel = (status: string) => {
     switch (status) {
       case "pending":
         return "Pending";
-
       case "confirmed":
         return "Confirmed";
-
       case "waiting":
         return "Waiting";
-
       case "checked-in":
         return "Checked In";
-
       case "cancelled":
         return "Cancelled";
-
       case "completed":
         return "Completed";
-
       case "no-show":
         return "No Show";
-
       default:
         return status;
     }
   };
-
-  // =======================================================
-  // EMPTY STATE
-  // =======================================================
 
   if (sortedReservations.length === 0) {
     return (
       <div className="page-container">
         <div className="card empty-state">
           <h1>My Reservations</h1>
+          <p>You do not have any table reservations yet.</p>
 
-          <p>
-            You do not have any table reservations yet.
-          </p>
-
-          <Link
-            to="/reserve-table"
-            className="button"
-          >
+          <Link to="/reserve-table" className="button">
             Reserve a Table
           </Link>
         </div>
@@ -105,55 +67,64 @@ export default function MyReservationsPage() {
     );
   }
 
-  // =======================================================
-  // MAIN UI
-  // =======================================================
-
   return (
     <div className="page-container">
       <div className="page-header">
         <div>
           <h1>My Reservations</h1>
-
-          <p>
-            View and manage your table reservations.
-          </p>
+          <p>View and manage your table reservations.</p>
         </div>
 
-        <Link
-          to="/reserve-table"
-          className="button"
-        >
+        <Link to="/reserve-table" className="button">
           Reserve Another Table
         </Link>
       </div>
-
-      {/* ===================================================
-          RESERVATION LIST
-      =================================================== */}
 
       <div className="reservation-list">
         {sortedReservations.map((reservation) => {
           const table = getTableById(reservation.tableId);
 
-          const amountDue =
-            reservation.payment?.amountDue ?? 0;
-
-          const amountPaid =
-            reservation.payment?.amountPaid ?? 0;
+          const amountDue = reservation.payment?.amountDue ?? 0;
+          const amountPaid = reservation.payment?.amountPaid ?? 0;
 
           const remainingAmount = Math.max(
             0,
             amountDue - amountPaid,
           );
 
+          const paymentStatus = reservation.payment?.status;
+
+          // Only offer UPI when it is enabled and configured.
+          const validUpiId =
+            /^[A-Za-z0-9._-]{2,100}@[A-Za-z0-9.-]{2,64}$/.test(
+              settings.upiId.trim(),
+            );
+
+          const canPayByUpi =
+            settings.upiPaymentsEnabled &&
+            validUpiId &&
+            remainingAmount > 0 &&
+            paymentStatus !== "fully-paid" &&
+            paymentStatus !== "refunded" &&
+            reservation.status !== "cancelled" &&
+            reservation.status !== "completed" &&
+            reservation.status !== "no-show";
+
+          const upiPaymentUri = canPayByUpi
+  ? `upi://pay?${new URLSearchParams({
+      pa: settings.upiId.trim(),
+      pn: settings.upiPayeeName.trim(),
+      am: remainingAmount.toFixed(2),
+      cu: "INR",
+      tn: `Reservation ${reservation.id}`,
+    }).toString()}`
+  : "";
+
           return (
             <div
               key={reservation.id}
               className="card reservation-card"
             >
-              {/* RESERVATION HEADER */}
-
               <div className="reservation-card-header">
                 <div>
                   <h2>
@@ -172,20 +143,14 @@ export default function MyReservationsPage() {
                 </span>
               </div>
 
-              {/* RESERVATION DETAILS */}
-
               <div className="details-grid">
                 <div className="detail-item">
                   <span>Date</span>
-
-                  <strong>
-                    {reservation.slot.date}
-                  </strong>
+                  <strong>{reservation.slot.date}</strong>
                 </div>
 
                 <div className="detail-item">
                   <span>Time</span>
-
                   <strong>
                     {reservation.slot.startTime}
                     {" - "}
@@ -195,19 +160,15 @@ export default function MyReservationsPage() {
 
                 <div className="detail-item">
                   <span>Party Size</span>
-
-                  <strong>
-                    {reservation.partySize}
-                  </strong>
+                  <strong>{reservation.partySize}</strong>
                 </div>
 
                 <div className="detail-item">
                   <span>Payment</span>
-
                   <strong>
-                    {reservation.payment?.status === "fully-paid"
+                    {paymentStatus === "fully-paid"
                       ? "Fully Paid"
-                      : reservation.payment?.status === "partially-paid"
+                      : paymentStatus === "partially-paid"
                         ? "Partially Paid"
                         : "Not Paid"}
                   </strong>
@@ -215,22 +176,14 @@ export default function MyReservationsPage() {
 
                 <div className="detail-item">
                   <span>Amount Paid</span>
-
-                  <strong>
-                    ₹{amountPaid.toFixed(2)}
-                  </strong>
+                  <strong>₹{amountPaid.toFixed(2)}</strong>
                 </div>
 
                 <div className="detail-item">
                   <span>Remaining</span>
-
-                  <strong>
-                    ₹{remainingAmount.toFixed(2)}
-                  </strong>
+                  <strong>₹{remainingAmount.toFixed(2)}</strong>
                 </div>
               </div>
-
-              {/* RESERVATION ACTIONS */}
 
               <div className="reservation-card-actions">
                 <Link
@@ -240,15 +193,22 @@ export default function MyReservationsPage() {
                   View Details
                 </Link>
 
+                {canPayByUpi && upiPaymentUri && (
+                  <a
+                    className="button"
+                    href={upiPaymentUri}
+                  >
+                    Pay Now / Open UPI App
+                  </a>
+                )}
+
                 {(reservation.status === "pending" ||
                   reservation.status === "confirmed" ||
                   reservation.status === "waiting") && (
                   <button
                     type="button"
                     className="button danger-button"
-                    onClick={() =>
-                      handleCancel(reservation.id)
-                    }
+                    onClick={() => handleCancel(reservation.id)}
                   >
                     Cancel
                   </button>

@@ -1113,3 +1113,49 @@
   color: #946200;
   font-size: 13px;
 }
+
+
+/* ==========================================================
+   ORDER SUCCESS - PAYMENT PANEL
+   ========================================================== */
+
+.order-success-payment {
+  width: 100%;
+  margin-top: 20px;
+}
+
+.order-success-payment > button {
+  cursor: pointer;
+}
+
+.order-success-payment-message {
+  width: 100%;
+  margin-top: 20px;
+  padding: 16px;
+  border: 1px solid var(--border-color, #e5e5e5);
+  border-radius: 12px;
+  text-align: center;
+}
+
+.order-success-payment-message h3 {
+  margin: 0 0 8px;
+}
+
+.order-success-payment-message p {
+  margin: 0;
+  line-height: 1.6;
+}
+/* Smaller QR code on Order Success page */
+.order-success-payment .checkout-upi-qr {
+  width: 170px;
+  min-height: 170px;
+  padding: 10px;
+  box-sizing: border-box;
+}
+
+.order-success-payment .checkout-upi-qr svg,
+.order-success-payment .checkout-upi-qr img {
+  width: 130px;
+  max-width: 100%;
+  height: auto;
+}

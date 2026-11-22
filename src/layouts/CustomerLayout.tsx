@@ -8,6 +8,8 @@ import { Link, Outlet } from "react-router-dom";
 
 import { useSettings } from "../context/SettingsContext";
 
+import "./CustomerLayout.css";
+
 export default function CustomerLayout() {
   const { settings } = useSettings();
 

@@ -27,6 +27,15 @@ export interface LuckyDrawConfig {
   endDate: string;
 }
 
+// Official campaign configuration stored in Firestore.
+export interface LuckyDrawCampaign {
+  id: string;
+  config: LuckyDrawConfig;
+  active: boolean;
+  updatedBy: string;
+  updatedAt: string;
+}
+
 // Menu products and custom rewards can both be Lucky Draw prizes.
 export type LuckyDrawPrizeType = "menu-product" | "custom";
 
@@ -42,4 +51,11 @@ export interface LuckyDrawPrize {
 
   // Optional link to the menu product this prize represents.
   menuItemId?: string;
+}
+
+// The public Lucky Draw announcement.
+// Deliberately contains no customer personal information.
+export interface LuckyDrawWinner {
+  orderId: string;
+  drawnAt: string;
 }

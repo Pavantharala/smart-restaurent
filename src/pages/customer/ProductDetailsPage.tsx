@@ -1,9 +1,20 @@
+
 // SMART CAFE - CUSTOMER PRODUCT DETAILS
 // Shared premium product page for every menu category.
-// Existing cart, customization, pricing and order logic preserved.
+//
+// Features:
+// - Product information and images
+// - Product customizations
+// - Quantity and special instructions
+// - Add to cart
+// - Related products on the Classic Chicken Burger page
+// - Live cart summary
+//
+// Existing order and cart behavior is preserved.
 
 import {
   ArrowLeft,
+  ArrowRight,
   Check,
   Clock3,
   Minus,
@@ -26,7 +37,10 @@ import { useCart } from "../../context/CartContext";
 import { formatCurrency } from "../../utils/formatCurrency";
 import { useSettings } from "../../context/SettingsContext";
 
-import type { MenuCustomization } from "../../types/Menu";
+import type {
+  MenuCustomization,
+  MenuItem,
+} from "../../types/Menu";
 
 import "./ProductDetailsPage.css";
 
@@ -46,7 +60,12 @@ export default function ProductDetailsPage() {
     : "/cart";
 
   const { menuItems } = useMenu();
-  const { addItem } = useCart();
+
+  const {
+    addItem,
+    itemCount,
+    subtotal,
+  } = useCart();
 
   const [quantity, setQuantity] = useState(1);
 
@@ -62,11 +81,21 @@ export default function ProductDetailsPage() {
 
   const [imageFailed, setImageFailed] = useState(false);
 
+  // Find the currently selected product.
   const product = menuItems.find(
     (menuItem) => menuItem.id === itemId,
   );
 
   const image = product?.image || "";
+
+  // Related product IDs for the burger page.
+  // Product details are taken from the current menu data.
+  const relatedProductIds = [
+    "food-fries-001",
+    "drink-coke-001",
+    "drink-milkshake-001",
+    "dessert-icecream-001",
+  ];
 
   // Reset image fallback when navigating to another product.
   useEffect(() => {
@@ -88,7 +117,10 @@ export default function ProductDetailsPage() {
             exist or is no longer available.
           </p>
 
-          <Link to={menuUrl} className="product-details-back-button">
+          <Link
+            to={menuUrl}
+            className="product-details-back-button"
+          >
             <ArrowLeft size={18} />
             Back to Menu
           </Link>
@@ -96,6 +128,21 @@ export default function ProductDetailsPage() {
       </main>
     );
   }
+
+  // Display related products only on the burger page.
+  const relatedProducts: MenuItem[] =
+    product.id === "food-burger-001"
+      ? relatedProductIds
+          .map((id) =>
+            menuItems.find(
+              (menuItem) => menuItem.id === id,
+            ),
+          )
+          .filter(
+            (menuItem): menuItem is MenuItem =>
+              menuItem !== undefined,
+          )
+      : [];
 
   const price = Number(product.price) || 0;
 
@@ -159,25 +206,40 @@ export default function ProductDetailsPage() {
   }
 
   function handleAddToCart() {
-    if (!product || !product.isAvailable) {
+  if (!product || !product.isAvailable) {
+    return;
+  }
+
+  addItem(
+    product,
+    quantity,
+    selectedCustomizations,
+    specialInstructions,
+  );
+
+  window.alert(`${product.name} added to cart.`);
+}
+
+  // Add one related product without removing the burger.
+  function handleAddRelatedProduct(
+    relatedItem: MenuItem,
+  ) {
+    if (!relatedItem.isAvailable) {
       return;
     }
 
-    addItem(
-      product,
-      quantity,
-      selectedCustomizations,
-      specialInstructions,
-    );
-
-    window.alert(`${product.name} added to cart.`);
+    addItem(relatedItem, 1, [], "");
   }
 
   return (
     <main className="page-container product-details-page">
+
       {/* Top navigation */}
       <div className="product-details-topbar">
-        <Link to={menuUrl} className="product-details-back-button">
+        <Link
+          to={menuUrl}
+          className="product-details-back-button"
+        >
           <ArrowLeft size={18} />
           <span>Back to Menu</span>
         </Link>
@@ -191,6 +253,7 @@ export default function ProductDetailsPage() {
       {addToOrderId && (
         <div className="product-details-order-notice">
           <ShoppingCart size={17} />
+
           <span>
             Adding to existing order:{" "}
             <strong>{addToOrderId}</strong>
@@ -199,6 +262,7 @@ export default function ProductDetailsPage() {
       )}
 
       <section className="product-details-container">
+
         {/* Product image */}
         <div className="product-details-image-section">
           <div className="product-details-image-frame">
@@ -212,7 +276,10 @@ export default function ProductDetailsPage() {
             ) : (
               <div className="product-details-image-placeholder">
                 <div className="product-details-placeholder-icon">
-                  <UtensilsCrossed size={54} strokeWidth={1.3} />
+                  <UtensilsCrossed
+                    size={54}
+                    strokeWidth={1.3}
+                  />
                 </div>
 
                 <span className="product-details-placeholder-name">
@@ -234,6 +301,7 @@ export default function ProductDetailsPage() {
 
         {/* Product information */}
         <div className="product-details-info">
+
           <div className="product-details-labels">
             <span className="product-details-category">
               {product.category}
@@ -248,6 +316,7 @@ export default function ProductDetailsPage() {
                 }`}
               >
                 <span className="product-details-food-dot" />
+
                 {product.foodType === "veg"
                   ? "Vegetarian"
                   : "Non-Vegetarian"}
@@ -314,7 +383,10 @@ export default function ProductDetailsPage() {
           {product.tags && product.tags.length > 0 && (
             <div className="product-details-tags">
               {product.tags.map((tag) => (
-                <span key={tag} className="product-details-tag">
+                <span
+                  key={tag}
+                  className="product-details-tag"
+                >
                   {tag}
                 </span>
               ))}
@@ -325,6 +397,7 @@ export default function ProductDetailsPage() {
           {product.customizations &&
             product.customizations.length > 0 && (
               <div className="product-details-customizations">
+
                 <div className="product-details-section-heading">
                   <div>
                     <span className="product-details-section-eyebrow">
@@ -504,6 +577,108 @@ export default function ProductDetailsPage() {
           </p>
         </div>
       </section>
+
+      {/* Related products - Burger page only */}
+      {relatedProducts.length > 0 && (
+        <section className="product-related-section">
+
+          <div className="product-related-heading">
+            <span>COMPLETE YOUR MEAL</span>
+
+            <h2>You May Also Like</h2>
+
+            <p>
+              Add something extra to enjoy with your burger.
+            </p>
+          </div>
+
+          <div className="product-related-grid">
+            {relatedProducts.map((relatedItem) => (
+              <article
+                className="product-related-card"
+                key={relatedItem.id}
+              >
+                {relatedItem.image ? (
+                  <img
+                    src={relatedItem.image}
+                    alt={relatedItem.name}
+                    className="product-related-image"
+                  />
+                ) : (
+                  <div className="product-related-image-placeholder">
+                    <UtensilsCrossed size={32} />
+                  </div>
+                )}
+
+                <div className="product-related-info">
+                  <h3>{relatedItem.name}</h3>
+
+                  <p>
+                    {relatedItem.description ||
+                      "Freshly prepared at Smart Cafe."}
+                  </p>
+
+                  <div className="product-related-price">
+                    {formatCurrency(relatedItem.price)}
+                  </div>
+
+                  <div
+                    className={
+                      relatedItem.isAvailable
+                        ? "product-related-availability available"
+                        : "product-related-availability unavailable"
+                    }
+                  >
+                    {relatedItem.isAvailable
+                      ? "Available"
+                      : "Currently Unavailable"}
+                  </div>
+
+                  <button
+                    type="button"
+                    className="product-related-add-button"
+                    disabled={!relatedItem.isAvailable}
+                    onClick={() =>
+                      handleAddRelatedProduct(relatedItem)
+                    }
+                  >
+                    <Plus size={17} />
+                    Add
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Live cart summary */}
+      {itemCount > 0 && (
+        <div className="product-details-cart-bar">
+
+          <div className="product-details-cart-bar-info">
+            <strong>
+              {itemCount}{" "}
+              {itemCount === 1 ? "item" : "items"} in your cart
+            </strong>
+
+            <span>
+              View your cart and checkout
+            </span>
+          </div>
+
+          <div className="product-details-cart-bar-action">
+            <strong>
+              {formatCurrency(subtotal)}
+            </strong>
+
+            <Link to={cartUrl}>
+              View Cart
+              <ArrowRight size={17} />
+            </Link>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

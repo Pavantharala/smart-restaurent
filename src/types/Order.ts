@@ -128,7 +128,11 @@ export interface Order {
   paymentMethod: PaymentMethod;
 
   // Original order price snapshot.
-  subtotal: number;
+subtotal: number;
+
+// Staff/Admin-maintained subtotal used for Lucky Draw eligibility.
+// Includes the original subtotal and paid, non-cancelled additional batches.
+luckyDrawEligibleSubtotal?: number;
 
   // GST percentage used for the original order.
   gstRate: number;

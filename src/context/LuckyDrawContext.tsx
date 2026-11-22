@@ -3,40 +3,55 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
 } from "react";
 
-import { useOrder } from "./OrderContext";
 import { useSettings } from "./SettingsContext";
+import { useAuth } from "./AuthContext";
+
+import {
+  createFirestoreLuckyDrawEntry,
+  subscribeToAdminLuckyDrawEntries,
+  subscribeToCustomerLuckyDrawEntries,
+  type FirestoreLuckyDrawEntry,
+} from "../services/luckyDrawFirestore";
+
+
+
+import {
+  saveLuckyDrawCampaign,
+  subscribeToLuckyDrawCampaign,
+} from "../services/luckyDrawCampaignFirestore";
+
+import {
+  saveFirestoreLuckyDrawWinner,
+  subscribeToLuckyDrawWinner,
+} from "../services/luckyDrawWinnerFirestore";
 
 import type {
   LuckyDrawConfig,
   LuckyDrawEntry,
   LuckyDrawEntryResult,
   LuckyDrawPrize,
+  LuckyDrawWinner,
 } from "../types/LuckyDraw";
-
-import type { OrderType } from "../types/Order";
 
 // =========================================================
 // STORAGE KEYS
 // =========================================================
 
-const ENTRIES_STORAGE_KEY = "smart-cafe-lucky-draw-entries";
-const CONFIG_STORAGE_KEY = "smart-cafe-lucky-draw-config";
+
+
 const PRIZES_STORAGE_KEY = "smart-cafe-lucky-draw-prizes";
 
 // =========================================================
 // ELIGIBLE ORDER TYPES
 // =========================================================
 
-const ELIGIBLE_ORDER_TYPES: OrderType[] = [
-  "dine-in",
-  "waiting-lounge",
-  "takeaway",
-];
+
 
 // =========================================================
 // DEFAULT CONFIGURATION
@@ -60,7 +75,6 @@ export const DEFAULT_LUCKY_DRAW_CONFIG: LuckyDrawConfig = {
 function readStorage<T>(key: string, fallback: T): T {
   try {
     const saved = localStorage.getItem(key);
-
     return saved ? (JSON.parse(saved) as T) : fallback;
   } catch (error) {
     console.error(
@@ -87,168 +101,6 @@ function writeStorage<T>(key: string, value: T): boolean {
   }
 }
 
-// =========================================================
-// CONFIGURATION VALIDATION
-// =========================================================
-
-function loadConfig(): LuckyDrawConfig {
-  const savedValue = readStorage<unknown>(
-    CONFIG_STORAGE_KEY,
-    {},
-  );
-
-  // Accept only an object.
-  const saved: Partial<LuckyDrawConfig> =
-    savedValue !== null &&
-    typeof savedValue === "object" &&
-    !Array.isArray(savedValue)
-      ? savedValue as Partial<LuckyDrawConfig>
-      : {};
-
-  const defaults = DEFAULT_LUCKY_DRAW_CONFIG;
-
-  // Validate and normalize numeric values.
-  function getNonNegativeNumber(
-    value: unknown,
-    fallback: number,
-  ): number {
-    if (
-      value === undefined ||
-      value === null ||
-      value === ""
-    ) {
-      return fallback;
-    }
-
-    const number = Number(value);
-
-    return Number.isFinite(number) && number >= 0
-      ? number
-      : fallback;
-  }
-
-  const ticketsPerEntry = Math.min(
-    100,
-    Math.max(
-      1,
-      Math.floor(
-        getNonNegativeNumber(
-          saved.ticketsPerEntry,
-          defaults.ticketsPerEntry,
-        ),
-      ),
-    ),
-  );
-
-  const minimumSubtotal = getNonNegativeNumber(
-    saved.minimumSubtotal,
-    defaults.minimumSubtotal,
-  );
-
-  const maximumSubtotal = Math.max(
-    minimumSubtotal,
-    getNonNegativeNumber(
-      saved.maximumSubtotal,
-      defaults.maximumSubtotal,
-    ),
-  );
-
-  const minimumItemPrice = getNonNegativeNumber(
-    saved.minimumItemPrice,
-    defaults.minimumItemPrice,
-  );
-
-  const maximumItemPrice = Math.max(
-    minimumItemPrice,
-    getNonNegativeNumber(
-      saved.maximumItemPrice,
-      defaults.maximumItemPrice,
-    ),
-  );
-
-  const startDate =
-    typeof saved.startDate === "string"
-      ? saved.startDate
-      : defaults.startDate;
-
-  let endDate =
-    typeof saved.endDate === "string"
-      ? saved.endDate
-      : defaults.endDate;
-
-  // Repair an invalid campaign date range.
-  if (
-    startDate &&
-    endDate &&
-    endDate < startDate
-  ) {
-    endDate = "";
-  }
-
-  return {
-    ticketsPerEntry,
-    minimumSubtotal,
-    maximumSubtotal,
-    minimumItemPrice,
-    maximumItemPrice,
-    startDate,
-    endDate,
-  };
-}
-
-// =========================================================
-// ENTRY VALIDATION
-// =========================================================
-
-function loadEntries(): LuckyDrawEntry[] {
-  const saved = readStorage<unknown>(
-    ENTRIES_STORAGE_KEY,
-    [],
-  );
-
-  if (!Array.isArray(saved)) {
-    return [];
-  }
-
-  return saved
-    .filter((entry: unknown) => {
-      if (!entry || typeof entry !== "object") {
-        return false;
-      }
-
-      const item = entry as Record<string, unknown>;
-
-      return (
-        typeof item.id === "string" &&
-        item.id.trim().length > 0 &&
-        typeof item.orderId === "string" &&
-        item.orderId.trim().length > 0 &&
-        typeof item.orderType === "string" &&
-        ELIGIBLE_ORDER_TYPES.includes(
-          item.orderType as OrderType,
-        ) &&
-        typeof item.subtotal === "number" &&
-        Number.isFinite(item.subtotal) &&
-        item.subtotal >= 0 &&
-        typeof item.customerName === "string" &&
-        typeof item.enteredAt === "string"
-      );
-    })
-    .map((entry: unknown) => {
-      const item = entry as Record<string, unknown>;
-
-      const tickets =
-        typeof item.tickets === "number" &&
-        Number.isFinite(item.tickets)
-          ? Math.floor(item.tickets)
-          : 1;
-
-      return {
-        ...item,
-        tickets: Math.min(100, Math.max(1, tickets)),
-      };
-    }) as LuckyDrawEntry[];
-}
 
 // =========================================================
 // PRIZE VALIDATION
@@ -339,13 +191,13 @@ interface LuckyDrawContextType {
 
   enterLuckyDraw: (
     orderId: string,
-  ) => LuckyDrawEntryResult;
+  ) => Promise<LuckyDrawEntryResult>;
 
   hasEntered: (orderId: string) => boolean;
 
   updateConfig: (
-    nextConfig: LuckyDrawConfig,
-  ) => boolean;
+  nextConfig: LuckyDrawConfig,
+) => Promise<boolean>;
 
   addPrize: (
     prize: Omit<LuckyDrawPrize, "id">,
@@ -358,6 +210,10 @@ interface LuckyDrawContextType {
   deletePrize: (
     prizeId: string,
   ) => boolean;
+
+  winner: LuckyDrawWinner | null;
+
+drawWinner: () => Promise<LuckyDrawEntryResult>;
 }
 
 // =========================================================
@@ -378,25 +234,123 @@ export function LuckyDrawProvider({
 }: {
   children: ReactNode;
 }) {
-  const { getOrderById } = useOrder();
+  const { user, role, continueAsGuest } = useAuth();
 
   const { settings } = useSettings();
 
-  // =======================================================
+    // =======================================================
   // STATE
   // =======================================================
 
   const [entries, setEntries] =
-    useState<LuckyDrawEntry[]>(loadEntries);
+    useState<LuckyDrawEntry[]>([]);
 
   const [config, setConfig] =
-    useState<LuckyDrawConfig>(loadConfig);
+  useState<LuckyDrawConfig>(DEFAULT_LUCKY_DRAW_CONFIG);
 
   const [prizes, setPrizes] =
     useState<LuckyDrawPrize[]>(loadPrizes);
 
+  const [winner, setWinner] =
+  useState<LuckyDrawWinner | null>(null);
+
+  // Convert shared Firestore records to the existing UI type.
+  const mapFirestoreEntries = useCallback(
+    (records: FirestoreLuckyDrawEntry[]): LuckyDrawEntry[] =>
+      records.map((entry) => ({
+        id: entry.orderId,
+        orderId: entry.orderId,
+        orderType: entry.orderType,
+        subtotal: entry.subtotal,
+        customerName: "Private",
+        enteredAt:
+          entry.enteredAt?.toDate().toISOString() ?? "",
+        tickets: entry.tickets,
+      })),
+    [],
+  );
+
+    // Subscribe to the active Lucky Draw campaign.
+  useEffect(() => {
+    if (!user?.uid) {
+      return;
+    }
+
+    const handleCampaignError = (error: Error) => {
+      console.error(
+        "[Smart Cafe] Lucky Draw campaign subscription failed:",
+        error,
+      );
+    };
+
+    return subscribeToLuckyDrawCampaign(
+      setConfig,
+      () => setConfig(DEFAULT_LUCKY_DRAW_CONFIG),
+      handleCampaignError,
+    );
+  }, [user?.uid]);
+
+  // Subscribe to the correct shared entry list.
+  useEffect(() => {
+    if (!user?.uid) {
+      setEntries([]);
+      return;
+    }
+
+    const handleEntries = (
+      records: FirestoreLuckyDrawEntry[],
+    ) => {
+      setEntries(mapFirestoreEntries(records));
+    };
+
+    const handleError = (error: Error) => {
+      console.error(
+        "[Smart Cafe] Lucky Draw entries subscription failed:",
+        error,
+      );
+    };
+
+    try {
+      if (role === "admin") {
+        return subscribeToAdminLuckyDrawEntries(
+          handleEntries,
+          handleError,
+        );
+      }
+
+      return subscribeToCustomerLuckyDrawEntries(
+        user.uid,
+        handleEntries,
+        handleError,
+      );
+    } catch (error) {
+      handleError(
+        error instanceof Error
+          ? error
+          : new Error("Unable to load Lucky Draw entries."),
+      );
+    }
+  }, [user?.uid, role, mapFirestoreEntries]);
+
+  // Subscribe to the official public winner announcement.
+useEffect(() => {
+  if (!user?.uid) {
+    setWinner(null);
+    return;
+  }
+
+  return subscribeToLuckyDrawWinner(
+    setWinner,
+    (error) => {
+      console.error(
+        "[Smart Cafe] Winner subscription failed:",
+        error,
+      );
+    },
+  );
+}, [user?.uid]);
   // =======================================================
-  // CHECK EXISTING ENTRY
+  // CHECK EXISTING LEGACY ENTRY
   // =======================================================
 
   const hasEntered = useCallback(
@@ -416,78 +370,74 @@ export function LuckyDrawProvider({
   // =======================================================
 
   const updateConfig = useCallback(
-    (next: LuckyDrawConfig): boolean => {
-      const normalized: LuckyDrawConfig = {
-        ticketsPerEntry: Math.min(
-          100,
-          Math.max(
-            1,
-            Math.floor(Number(next.ticketsPerEntry) || 1),
-          ),
-        ),
+  async (next: LuckyDrawConfig): Promise<boolean> => {
+    if (role !== "admin" || !user?.uid) {
+      return false;
+    }
 
-        minimumSubtotal: Number(next.minimumSubtotal),
+    const normalized: LuckyDrawConfig = {
+      ticketsPerEntry: Number(next.ticketsPerEntry),
+      minimumSubtotal: Number(next.minimumSubtotal),
+      maximumSubtotal: Number(next.maximumSubtotal),
+      minimumItemPrice: Number(next.minimumItemPrice),
+      maximumItemPrice: Number(next.maximumItemPrice),
+      startDate:
+        typeof next.startDate === "string"
+          ? next.startDate
+          : "",
+      endDate:
+        typeof next.endDate === "string"
+          ? next.endDate
+          : "",
+    };
 
-        maximumSubtotal: Number(next.maximumSubtotal),
+    const numbers = [
+      normalized.minimumSubtotal,
+      normalized.maximumSubtotal,
+      normalized.minimumItemPrice,
+      normalized.maximumItemPrice,
+    ];
 
-        minimumItemPrice: Number(next.minimumItemPrice),
+    if (
+      !Number.isSafeInteger(normalized.ticketsPerEntry) ||
+      normalized.ticketsPerEntry < 1 ||
+      numbers.some(
+        (number) =>
+          !Number.isFinite(number) || number < 0,
+      ) ||
+      normalized.maximumSubtotal <
+        normalized.minimumSubtotal ||
+      normalized.maximumItemPrice <
+        normalized.minimumItemPrice
+    ) {
+      return false;
+    }
 
-        maximumItemPrice: Number(next.maximumItemPrice),
+    if (
+      normalized.startDate &&
+      normalized.endDate &&
+      normalized.endDate < normalized.startDate
+    ) {
+      return false;
+    }
 
-        startDate:
-          typeof next.startDate === "string"
-            ? next.startDate
-            : "",
-
-        endDate:
-          typeof next.endDate === "string"
-            ? next.endDate
-            : "",
-      };
-
-      const numbers = [
-        normalized.minimumSubtotal,
-        normalized.maximumSubtotal,
-        normalized.minimumItemPrice,
-        normalized.maximumItemPrice,
-      ];
-
-      if (
-        numbers.some(
-          (number) =>
-            !Number.isFinite(number) || number < 0,
-        ) ||
-        normalized.maximumSubtotal <
-          normalized.minimumSubtotal ||
-        normalized.maximumItemPrice <
-          normalized.minimumItemPrice
-      ) {
-        return false;
-      }
-
-      if (
-        normalized.startDate &&
-        normalized.endDate &&
-        normalized.endDate < normalized.startDate
-      ) {
-        return false;
-      }
-
-      if (
-        !writeStorage(
-          CONFIG_STORAGE_KEY,
-          normalized,
-        )
-      ) {
-        return false;
-      }
+    try {
+      await saveLuckyDrawCampaign(normalized, user.uid);
 
       setConfig(normalized);
 
       return true;
-    },
-    [],
-  );
+    } catch (error) {
+      console.error(
+        "[Smart Cafe] Could not save Lucky Draw campaign:",
+        error,
+      );
+
+      return false;
+    }
+  },
+  [role, user?.uid],
+);
 
   // =======================================================
   // ADD PRIZE
@@ -640,11 +590,13 @@ export function LuckyDrawProvider({
   );
 
   // =======================================================
-  // ENTER LUCKY DRAW
+  // ENTER OFFICIAL FIRESTORE LUCKY DRAW
   // =======================================================
 
   const enterLuckyDraw = useCallback(
-    (orderId: string): LuckyDrawEntryResult => {
+    async (
+      orderId: string,
+    ): Promise<LuckyDrawEntryResult> => {
       if (!settings.luckyDrawEnabled) {
         return {
           success: false,
@@ -661,169 +613,187 @@ export function LuckyDrawProvider({
         };
       }
 
-      const order = getOrderById(normalizedId);
+      try {
+        // Reuse the current Firebase account.
+        // If no account exists, create an anonymous
+        // Firebase customer account.
+        let ownerUid = user?.uid;
 
-      if (!order) {
+        if (!ownerUid) {
+          ownerUid = await continueAsGuest();
+        }
+
+        // Firestore checks the real order and its owner.
+        // New official entries do not store customer names.
+        const tickets = await createFirestoreLuckyDrawEntry(
+  normalizedId,
+  ownerUid,
+);
+
+return {
+  success: true,
+  message:
+    `Your Lucky Draw entry was recorded successfully! You received ${tickets} ${tickets === 1 ? "ticket" : "tickets"}.`,
+};
+      } catch (error) {
+        console.error(
+          "[Smart Cafe] Lucky Draw entry failed:",
+          error,
+        );
+
         return {
           success: false,
-          message: "Order not found. Please check the order ID.",
+          message:
+            error instanceof Error
+              ? error.message
+              : "Could not record your entry. Please try again.",
         };
       }
+    },
+    [
+      settings.luckyDrawEnabled,
+      user,
+      continueAsGuest,
+    ],
+  );
 
-      if (!ELIGIBLE_ORDER_TYPES.includes(order.type)) {
-        return {
-          success: false,
-          message: "This order type is not eligible.",
-        };
-      }
+  // =======================================================
+// ADMIN-ONLY WEIGHTED WINNER DRAW
+// =======================================================
 
-      if (order.status !== "completed") {
-        return {
-          success: false,
-          message: "Your order must be completed before entering.",
-        };
-      }
-
-      // Build today's local date in YYYY-MM-DD format.
-      const now = new Date();
-
-      const today = [
-        now.getFullYear(),
-        String(now.getMonth() + 1).padStart(2, "0"),
-        String(now.getDate()).padStart(2, "0"),
-      ].join("-");
-
-      if (config.startDate && today < config.startDate) {
-        return {
-          success: false,
-          message: `The Lucky Draw starts on ${config.startDate}.`,
-        };
-      }
-
-      if (config.endDate && today > config.endDate) {
-        return {
-          success: false,
-          message: "The Lucky Draw campaign has ended.",
-        };
-      }
-
-      const subtotal = Number(order.subtotal);
-
-      if (
-        !Number.isFinite(subtotal) ||
-        subtotal < config.minimumSubtotal ||
-        subtotal > config.maximumSubtotal
-      ) {
-        return {
-          success: false,
-          message: `Order subtotal must be between ₹${config.minimumSubtotal} and ₹${config.maximumSubtotal}.`,
-        };
-      }
-
-      // Use saved order prices, not current menu prices.
-      const hasQualifyingItem = order.items.some(
-        (item) => {
-          const price = Number(item.unitPrice);
-
-          return (
-            Number.isFinite(price) &&
-            price >= config.minimumItemPrice &&
-            price <= config.maximumItemPrice
-          );
-        },
-      );
-
-      if (!hasQualifyingItem) {
-        return {
-          success: false,
-          message: `At least one item must be priced between ₹${config.minimumItemPrice} and ₹${config.maximumItemPrice}.`,
-        };
-      }
-
-      if (
-        entries.some(
-          (entry) => entry.orderId === order.id,
-        )
-      ) {
-        return {
-          success: false,
-          message: "This order has already entered the Lucky Draw.",
-        };
-      }
-
-      const newEntry: LuckyDrawEntry = {
-        id: order.id,
-
-        orderId: order.id,
-
-        orderType: order.type,
-
-        subtotal,
-
-        customerName: order.customer.name,
-
-        enteredAt: new Date().toISOString(),
-
-        tickets: config.ticketsPerEntry,
+const drawWinner = useCallback(
+  async (): Promise<LuckyDrawEntryResult> => {
+    if (role !== "admin" || !user?.uid) {
+      return {
+        success: false,
+        message: "Only an Admin can draw the winner.",
       };
+    }
 
-      const updated = [...entries, newEntry];
+    if (winner) {
+      return {
+        success: false,
+        message: "An official winner has already been announced.",
+      };
+    }
 
-      if (
-        !writeStorage(
-          ENTRIES_STORAGE_KEY,
-          updated,
-        )
-      ) {
-        return {
-          success: false,
-          message: "The entry could not be saved. Please try again.",
-        };
+    if (entries.length === 0) {
+      return {
+        success: false,
+        message: "There are no eligible entries yet.",
+      };
+    }
+
+    // Validate ticket counts before calculating chances.
+    const validEntries = entries.filter(
+      (entry) =>
+        Number.isSafeInteger(entry.tickets) &&
+        entry.tickets > 0,
+    );
+
+    if (validEntries.length !== entries.length) {
+      return {
+        success: false,
+        message: "Invalid ticket data. Please review the entries.",
+      };
+    }
+
+    const totalTickets = validEntries.reduce(
+      (total, entry) => total + entry.tickets,
+      0,
+    );
+
+    if (
+      !Number.isSafeInteger(totalTickets) ||
+      totalTickets <= 0
+    ) {
+      return {
+        success: false,
+        message: "The total ticket count is invalid.",
+      };
+    }
+
+    // Every ticket gets one chance in the draw.
+    let randomTicket = Math.floor(
+      Math.random() * totalTickets,
+    );
+
+    const selectedEntry = validEntries.find((entry) => {
+      if (randomTicket < entry.tickets) {
+        return true;
       }
 
-      setEntries(updated);
+      randomTicket -= entry.tickets;
+      return false;
+    });
+
+    if (!selectedEntry) {
+      return {
+        success: false,
+        message: "Could not select a winner. Please try again.",
+      };
+    }
+
+    try {
+      await saveFirestoreLuckyDrawWinner(
+        selectedEntry.orderId,
+        user.uid,
+      );
 
       return {
         success: true,
-        message: `Entry recorded successfully! You received ${newEntry.tickets} ticket(s).`,
+        message: `Winner selected successfully: ${selectedEntry.orderId}`,
       };
-    },
-    [
-      config,
-      entries,
-      getOrderById,
-      settings.luckyDrawEnabled,
-    ],
-  );
+    } catch (error) {
+      console.error(
+        "[Smart Cafe] Winner draw failed:",
+        error,
+      );
+
+      return {
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Could not save the winner.",
+      };
+    }
+  },
+  [role, user?.uid, winner, entries],
+);
 
   // =======================================================
   // CONTEXT VALUE
   // =======================================================
 
   const value = useMemo(
-    () => ({
-      entries,
-      config,
-      prizes,
-      enterLuckyDraw,
-      hasEntered,
-      updateConfig,
-      addPrize,
-      updatePrize,
-      deletePrize,
-    }),
-    [
-      entries,
-      config,
-      prizes,
-      enterLuckyDraw,
-      hasEntered,
-      updateConfig,
-      addPrize,
-      updatePrize,
-      deletePrize,
-    ],
-  );
+  () => ({
+    entries,
+    config,
+    prizes,
+    winner,
+    enterLuckyDraw,
+    hasEntered,
+    drawWinner,
+    updateConfig,
+    addPrize,
+    updatePrize,
+    deletePrize,
+  }),
+  [
+    entries,
+    config,
+    prizes,
+    winner,
+    enterLuckyDraw,
+    hasEntered,
+    drawWinner,
+    updateConfig,
+    addPrize,
+    updatePrize,
+    deletePrize,
+  ],
+);
 
   // =======================================================
   // PROVIDER OUTPUT
