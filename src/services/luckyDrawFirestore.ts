@@ -180,9 +180,15 @@ export async function createFirestoreLuckyDrawEntry(
 
   return runTransaction(db, async (transaction) => {
     // Read all documents before writing.
+      // Temporary Lucky Draw permission diagnostics.
+
     const orderSnapshot = await transaction.get(orderRef);
+
     const settingsSnapshot = await transaction.get(settingsRef);
+
+
     const campaignSnapshot = await transaction.get(campaignRef);
+
     const entrySnapshot = await transaction.get(entryRef);
 
     if (!orderSnapshot.exists()) {
@@ -384,6 +390,7 @@ if (
     }
 
     const tickets = Number(config.ticketsPerEntry);
+
 
     // Store only the Order ID and eligibility information.
     // Customer names, phone numbers and email addresses

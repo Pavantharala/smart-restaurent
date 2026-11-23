@@ -225,6 +225,15 @@ export default function CheckoutPage() {
     isQrTableLocked,
   } = useTable();
 
+  // A QR URL must never silently fall back to another table.
+const hasQrTableParam = new URLSearchParams(
+  window.location.search,
+).has("table");
+
+// Treat every URL containing a table parameter as a QR flow,
+// even when the QR token is invalid or the table is unavailable.
+const isQrTableFlow = isQrTableLocked || hasQrTableParam;
+
   // In Order More mode, use the original order's table.
   // Do not select or assign another table.
 
@@ -446,12 +455,21 @@ const selectablePaymentMethods = useMemo<PaymentMethod[]>(() => {
 
   // ==========================================================
   // DERIVED SELECTED TABLE
+  // =====================================================
   // ==========================================================
+// DERIVED SELECTED TABLE
+// ==========================================================
 
-  const selectedTableId =
-    suitableTables.some(
-      (table) => table.id === selectedTableIdState,
-    )
+// QR selection always takes priority over manual selection.
+// If a QR URL is invalid or its table is unavailable,
+// do not silently assign a different table.
+const selectedTableId = isQrTableLocked
+  ? selectedTable?.id
+  : hasQrTableParam
+    ? undefined
+    : suitableTables.some(
+          (table) => table.id === selectedTableIdState,
+        )
       ? selectedTableIdState
       : selectedTable &&
           suitableTables.some(
@@ -1290,108 +1308,145 @@ async function handleSubmit(
 
           {/* DINE-IN TABLE SELECTION */}
 
-          {!isAddToOrderMode &&
-            orderType === "dine-in" && (
-              <section className="checkout-card">
-                <div className="checkout-card-heading">
-                  <span className="checkout-step-number">
-                    02
-                  </span>
+{!isAddToOrderMode &&
+  orderType === "dine-in" && (
+    <section className="checkout-card">
+      <div className="checkout-card-heading">
+        <span className="checkout-step-number">
+          02
+        </span>
 
-                  <div>
-                    <h2>Choose your table</h2>
+        <div>
+          <h2>
+            {isQrTableFlow
+  ? "Your assigned table"
+  : "Choose your table"}
+          </h2>
 
-                    <p>
-                      Select an available table for your group.
-                    </p>
-                  </div>
-                </div>
+          <p>
+            {isQrTableFlow
+  ? "Your table was identified automatically from its QR code."
+  : "Select an available table for your group."}
+          </p>
+        </div>
+      </div>
 
-                {suitableTables.length === 0 ? (
-                  <div className="checkout-no-tables">
-                    <div className="checkout-notice-icon">
-                      <Clock3 size={22} />
-                    </div>
+      {isQrTableFlow ? (
+          isQrTableLocked && selectedTable ? (
+          <div className="checkout-table-grid">
+            <div className="checkout-table-card selected">
+              <span className="checkout-table-icon">
+                <MapPin size={20} />
+              </span>
 
-                    <div>
-                      <strong>
-                        No suitable table available
-                      </strong>
+              <span className="checkout-table-details">
+                <strong>
+                  Table {selectedTable.number}
+                </strong>
 
-                      <p>
-                        There are currently no available tables
-                        with enough capacity for your group.
-                        You can join the Waiting Lounge instead.
-                      </p>
+                <small>
+                  Seats {selectedTable.capacity} people
+                </small>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSubmitError("");
-                          setOrderType("waiting-lounge");
-                        }}
-                      >
-                        Join Waiting Lounge
-                        <ArrowRight size={16} />
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="checkout-table-grid">
-                    {suitableTables.map((table) => (
-                      <label
-                        key={table.id}
-                        className={
-                          "checkout-table-card " +
-                          (selectedTableId === table.id
-                            ? "selected"
-                            : "")
-                        }
-                      >
-                        <input
-                          type="radio"
-                          name="selectedTable"
-                          value={table.id}
-                          checked={selectedTableId === table.id}
-                          disabled={
-                            isQrTableLocked &&
-                            selectedTable?.id !== table.id
-                          }
-                          onChange={() => {
-                             if (isQrTableLocked) return;
+                <small className="checkout-qr-label">
+                  Assigned by table QR code
+                </small>
+              </span>
 
-                            setSelectedTableId(table.id);
-                            setSubmitError("");
-                          }}
-                        />
+              <span className="checkout-table-radio" />
+            </div>
+          </div>
+        ) : (
+          <div className="checkout-no-tables">
+            <div className="checkout-notice-icon">
+              <Clock3 size={22} />
+            </div>
 
-                        <span className="checkout-table-icon">
-                          <MapPin size={20} />
-                        </span>
+            <div>
+              <strong>
+                QR table unavailable
+              </strong>
 
-                        <span className="checkout-table-details">
-                          <strong>
-                            Table {table.number}
-                          </strong>
+              <p>
+                We could not verify the table from this QR code.
+                Please contact cafe staff for assistance.
+              </p>
+            </div>
+          </div>
+        )
+      ) : suitableTables.length === 0 ? (
+        <div className="checkout-no-tables">
+          <div className="checkout-notice-icon">
+            <Clock3 size={22} />
+          </div>
 
-                          <small>
-                            Seats {table.capacity} people
-                          </small>
+          <div>
+            <strong>
+              No suitable table available
+            </strong>
 
-                          {selectedTable?.id === table.id && (
-                            <small className="checkout-qr-label">
-                              QR-selected table
-                            </small>
-                          )}
-                        </span>
+            <p>
+              There are currently no available tables
+              with enough capacity for your group.
+              You can join the Waiting Lounge instead.
+            </p>
 
-                        <span className="checkout-table-radio" />
-                      </label>
-                    ))}
-                  </div>
-                )}
-              </section>
-            )}
+            <button
+              type="button"
+              onClick={() => {
+                setSubmitError("");
+                setOrderType("waiting-lounge");
+              }}
+            >
+              Join Waiting Lounge
+              <ArrowRight size={16} />
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="checkout-table-grid">
+          {suitableTables.map((table) => (
+            <label
+              key={table.id}
+              className={
+                "checkout-table-card " +
+                (selectedTableId === table.id
+                  ? "selected"
+                  : "")
+              }
+            >
+              <input
+                type="radio"
+                name="selectedTable"
+                value={table.id}
+                checked={selectedTableId === table.id}
+                onChange={() => {
+                  setSelectedTableId(table.id);
+                  setSubmitError("");
+                }}
+              />
+
+              <span className="checkout-table-icon">
+                <MapPin size={20} />
+              </span>
+
+              <span className="checkout-table-details">
+                <strong>
+                  Table {table.number}
+                </strong>
+
+                <small>
+                  Seats {table.capacity} people
+                </small>
+              </span>
+
+              <span className="checkout-table-radio" />
+            </label>
+          ))}
+        </div>
+      )}
+    </section>
+  )}
 
           {/* TAKEAWAY CUSTOMER DETAILS */}
 

@@ -169,16 +169,19 @@ export function AuthProvider({
   // Each new authentication event invalidates older role lookups.
   const authRequestRef = useRef(0);
 
+  // Prevent simultaneous guest requests from creating separate Firebase accounts.
+const guestSignInPromiseRef = useRef<Promise<string> | null>(null);
   // =======================================================
   // RESTORE AND MONITOR FIREBASE AUTHENTICATION
   // =======================================================
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(
+
       auth,
       async (firebaseUser) => {
-        const requestId = ++authRequestRef.current;
 
+  const requestId = ++authRequestRef.current;
         // Local development login takes priority in DEV mode.
         const localUser = readLocalUser();
 
@@ -247,12 +250,14 @@ export function AuthProvider({
       },
     );
 
+
     return () => {
       // Invalidate outstanding asynchronous role checks.
       authRequestRef.current += 1;
       unsubscribe();
     };
   }, []);
+
 
   // =======================================================
   // LOCAL DEVELOPMENT LOGIN
@@ -399,31 +404,45 @@ export function AuthProvider({
   // =======================================================
 
   async function continueAsGuest(): Promise<string> {
-    // Do not replace a local development admin/staff session.
-    if (readLocalUser()) {
-      throw new Error(
-        "A local development account is already active.",
-      );
-    }
+  // Do not replace a local development admin/staff session.
+  if (readLocalUser()) {
+    throw new Error(
+      "A local development account is already active.",
+    );
+  }
 
-    // Reuse an existing anonymous guest session.
-    const currentUser = auth.currentUser;
+  // Reuse an ongoing guest sign-in request.
+  if (guestSignInPromiseRef.current) {
+    return guestSignInPromiseRef.current;
+  }
 
-    if (currentUser?.isAnonymous) {
-      return currentUser.uid;
-    }
+  // Wait until Firebase has restored its saved authentication session.
+  await auth.authStateReady();
 
-    // Never replace an existing staff/admin account.
-    if (currentUser) {
-      throw new Error(
-        "Please sign out of the existing account before continuing as a guest.",
-      );
-    }
+  // Another request may have started while Firebase was initializing.
+  if (guestSignInPromiseRef.current) {
+    return guestSignInPromiseRef.current;
+  }
 
+  // Reuse the existing anonymous guest session.
+  const currentUser = auth.currentUser;
+
+  if (currentUser?.isAnonymous) {
+    return currentUser.uid;
+  }
+
+  // Never replace an existing staff/admin/customer account.
+  if (currentUser) {
+    throw new Error(
+      "Please sign out of the existing account before continuing as a guest.",
+    );
+  }
+
+  // Start one shared Firebase guest sign-in request.
+  const signInPromise = (async (): Promise<string> => {
     setLoading(true);
 
     try {
-      // Create a Firebase anonymous account.
       const credential = await signInAnonymously(auth);
 
       console.log(
@@ -431,7 +450,6 @@ export function AuthProvider({
         credential.user.uid,
       );
 
-      // Return the Firebase UID for customer-profile association.
       return credential.user.uid;
     } catch (error) {
       console.error(
@@ -445,7 +463,19 @@ export function AuthProvider({
 
       throw error;
     }
+  })();
+
+  guestSignInPromiseRef.current = signInPromise;
+
+  try {
+    return await signInPromise;
+  } finally {
+    // Clear only the request that this function started.
+    if (guestSignInPromiseRef.current === signInPromise) {
+      guestSignInPromiseRef.current = null;
+    }
   }
+}
 
   // =======================================================
   // LOGOUT

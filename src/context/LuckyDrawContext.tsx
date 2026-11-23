@@ -12,6 +12,7 @@ import {
 import { useSettings } from "./SettingsContext";
 import { useAuth } from "./AuthContext";
 
+
 import {
   createFirestoreLuckyDrawEntry,
   subscribeToAdminLuckyDrawEntries,
@@ -234,7 +235,7 @@ export function LuckyDrawProvider({
 }: {
   children: ReactNode;
 }) {
-  const { user, role, continueAsGuest } = useAuth();
+  const { user, role, loading, continueAsGuest } = useAuth();
 
   const { settings } = useSettings();
 
@@ -272,9 +273,9 @@ export function LuckyDrawProvider({
 
     // Subscribe to the active Lucky Draw campaign.
   useEffect(() => {
-    if (!user?.uid) {
-      return;
-    }
+    if (loading || !user?.uid) {
+  return;
+}
 
     const handleCampaignError = (error: Error) => {
       console.error(
@@ -288,14 +289,14 @@ export function LuckyDrawProvider({
       () => setConfig(DEFAULT_LUCKY_DRAW_CONFIG),
       handleCampaignError,
     );
-  }, [user?.uid]);
+  }, [user?.uid, loading]);
 
   // Subscribe to the correct shared entry list.
   useEffect(() => {
-    if (!user?.uid) {
-      setEntries([]);
-      return;
-    }
+    if (loading || !user?.uid) {
+  setEntries([]);
+  return;
+}
 
     const handleEntries = (
       records: FirestoreLuckyDrawEntry[],
@@ -330,14 +331,14 @@ export function LuckyDrawProvider({
           : new Error("Unable to load Lucky Draw entries."),
       );
     }
-  }, [user?.uid, role, mapFirestoreEntries]);
+  }, [user?.uid, role, loading, mapFirestoreEntries]);
 
   // Subscribe to the official public winner announcement.
 useEffect(() => {
-  if (!user?.uid) {
-    setWinner(null);
-    return;
-  }
+  if (loading || !user?.uid) {
+  setWinner(null);
+  return;
+}
 
   return subscribeToLuckyDrawWinner(
     setWinner,
@@ -348,7 +349,7 @@ useEffect(() => {
       );
     },
   );
-}, [user?.uid]);
+}, [user?.uid, loading]);
   // =======================================================
   // CHECK EXISTING LEGACY ENTRY
   // =======================================================
@@ -597,6 +598,13 @@ useEffect(() => {
     async (
       orderId: string,
     ): Promise<LuckyDrawEntryResult> => {
+      if (loading) {
+  return {
+    success: false,
+    message:
+      "Authentication is still loading. Please wait a moment and try again.",
+  };
+}
       if (!settings.luckyDrawEnabled) {
         return {
           success: false,
@@ -625,7 +633,8 @@ useEffect(() => {
 
         // Firestore checks the real order and its owner.
         // New official entries do not store customer names.
-        const tickets = await createFirestoreLuckyDrawEntry(
+
+const tickets = await createFirestoreLuckyDrawEntry(
   normalizedId,
   ownerUid,
 );
@@ -653,6 +662,7 @@ return {
     [
       settings.luckyDrawEnabled,
       user,
+      loading,
       continueAsGuest,
     ],
   );
