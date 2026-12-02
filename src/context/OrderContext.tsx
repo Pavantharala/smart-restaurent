@@ -46,6 +46,64 @@ import {
 } from "../firebase";
 
 const ORDERS_STORAGE_KEY = "smart-cafe-orders";
+const CUSTOMER_ORDER_SESSION_KEY = "smart-cafe-customer-order-session";
+const CUSTOMER_ORDER_SESSION_TTL_MS = 60 * 60 * 1000; // 1 hour
+
+interface StoredCustomerOrderSession {
+  uid: string;
+  expiresAt: number;
+  orders: FirestoreOrder[];
+}
+
+function loadCustomerOrderSession(): StoredCustomerOrderSession | null {
+  try {
+    const raw = localStorage.getItem(CUSTOMER_ORDER_SESSION_KEY);
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw) as Partial<StoredCustomerOrderSession>;
+    if (
+      !parsed ||
+      typeof parsed.uid !== "string" ||
+      typeof parsed.expiresAt !== "number" ||
+      Date.now() > parsed.expiresAt ||
+      !Array.isArray(parsed.orders)
+    ) {
+      localStorage.removeItem(CUSTOMER_ORDER_SESSION_KEY);
+      return null;
+    }
+
+    return {
+      uid: parsed.uid,
+      expiresAt: parsed.expiresAt,
+      orders: parsed.orders,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveCustomerOrderSession(
+  uid: string,
+  orders: FirestoreOrder[],
+  expiresAt: number,
+): void {
+  try {
+    localStorage.setItem(
+      CUSTOMER_ORDER_SESSION_KEY,
+      JSON.stringify({ uid, expiresAt, orders }),
+    );
+  } catch (error) {
+    console.warn("Smart Cafe: Unable to cache customer orders:", error);
+  }
+}
+
+function clearCustomerOrderSession(): void {
+  try {
+    localStorage.removeItem(CUSTOMER_ORDER_SESSION_KEY);
+  } catch {
+    // Ignore storage cleanup errors.
+  }
+}
 
 export const ORDER_LIFECYCLE_EVENT = "smart-cafe-order-lifecycle";
 
@@ -488,23 +546,32 @@ export function OrderProvider({
   // Historical localStorage orders are read-only.
   const [legacyOrders] = useState<Order[]>(loadOrders);
 
+  // Restore any active 1-hour customer guest order session across page reloads.
+  const [restoredCustomerSession] = useState<StoredCustomerOrderSession | null>(
+    loadCustomerOrderSession,
+  );
+
   // New orders are stored in Firestore.
   // Primary database: Staff, Admin and Kitchen orders.
-const [firestoreOrders, setFirestoreOrders] =
-  useState<FirestoreOrder[]>([]);
+  const [firestoreOrders, setFirestoreOrders] =
+    useState<FirestoreOrder[]>([]);
 
-// Customer database: customer-owned orders only.
-const [customerFirestoreOrders, setCustomerFirestoreOrders] =
-  useState<FirestoreOrder[]>([]);
+  // Customer database: customer-owned orders only.
+  const [customerFirestoreOrders, setCustomerFirestoreOrders] =
+    useState<FirestoreOrder[]>(() => restoredCustomerSession?.orders ?? []);
 
-// Customer identity is monitored independently.
-const [customerUid, setCustomerUid] =
-  useState<string | null>(null);
+  // Customer identity is monitored independently.
+  const [customerUid, setCustomerUid] =
+    useState<string | null>(
+      () => customerAuth.currentUser?.uid ?? restoredCustomerSession?.uid ?? null,
+    );
 
-// Customer history is activated only after checkout
-// is explicitly used during the current app session.
-const [customerOrdersEnabled, setCustomerOrdersEnabled] =
-  useState(false);
+  // Customer history stays active across refreshes for 1 hour without login.
+  const [customerOrdersEnabled, setCustomerOrdersEnabled] =
+    useState<boolean>(() => Boolean(restoredCustomerSession));
+
+  const [customerSessionExpiresAt, setCustomerSessionExpiresAt] =
+    useState<number | null>(() => restoredCustomerSession?.expiresAt ?? null);
 
   // Never use local development identities as Firebase UIDs.
   const firebaseUid =
@@ -610,9 +677,23 @@ async function persistFirestoreOrder(
 // ==========================================================
 
 useEffect(() => {
-  return onAuthStateChanged(customerAuth, (customerUser) => {
-    setCustomerUid(customerUser?.uid ?? null);
+  let active = true;
+  let unsubscribe: (() => void) | undefined;
+
+  void customerAuth.authStateReady().then(() => {
+    if (!active) return;
+
+    unsubscribe = onAuthStateChanged(customerAuth, (customerUser) => {
+      setCustomerUid(customerUser?.uid ?? null);
+    });
   });
+
+  return () => {
+    active = false;
+    if (unsubscribe) {
+      unsubscribe();
+    }
+  };
 }, []);
 
 // ==========================================================
@@ -651,6 +732,30 @@ useEffect(() => {
 // CUSTOMER FIRESTORE SUBSCRIPTION
 // ==========================================================
 
+// Enforce 1-hour expiry for guest customer orders.
+useEffect(() => {
+  if (!customerOrdersEnabled || !customerSessionExpiresAt) {
+    return;
+  }
+
+  const remainingMs = customerSessionExpiresAt - Date.now();
+
+  const expireSession = () => {
+    clearCustomerOrderSession();
+    setCustomerOrdersEnabled(false);
+    setCustomerSessionExpiresAt(null);
+    setCustomerFirestoreOrders([]);
+  };
+
+  if (remainingMs <= 0) {
+    const timer = window.setTimeout(expireSession, 0);
+    return () => window.clearTimeout(timer);
+  }
+
+  const timer = window.setTimeout(expireSession, remainingMs);
+  return () => window.clearTimeout(timer);
+}, [customerOrdersEnabled, customerSessionExpiresAt]);
+
 useEffect(() => {
   if (
     !customerOrdersEnabled ||
@@ -663,8 +768,18 @@ useEffect(() => {
     return;
   }
 
+  let active = true;
+  let unsubscribe: (() => void) | undefined;
+
   const handleOrders = (loadedOrders: FirestoreOrder[]) => {
     setCustomerFirestoreOrders(loadedOrders);
+
+    const activeExpiry =
+      customerSessionExpiresAt && customerSessionExpiresAt > Date.now()
+        ? customerSessionExpiresAt
+        : Date.now() + CUSTOMER_ORDER_SESSION_TTL_MS;
+
+    saveCustomerOrderSession(customerUid, loadedOrders, activeExpiry);
   };
 
   const handleError = (error: Error) => {
@@ -674,13 +789,26 @@ useEffect(() => {
     );
   };
 
-  return subscribeToCustomerOrders(
-    customerUid,
-    handleOrders,
-    handleError,
-    customerDb,
-  );
-}, [customerOrdersEnabled, customerUid, role]);
+  void customerAuth.authStateReady().then(() => {
+    if (!active || customerAuth.currentUser?.uid !== customerUid) {
+      return;
+    }
+
+    unsubscribe = subscribeToCustomerOrders(
+      customerUid,
+      handleOrders,
+      handleError,
+      customerDb,
+    );
+  });
+
+  return () => {
+    active = false;
+    if (unsubscribe) {
+      unsubscribe();
+    }
+  };
+}, [customerOrdersEnabled, customerUid, role, customerSessionExpiresAt]);
 
   // ==========================================================
   // CREATE NEW ORDER
@@ -1077,13 +1205,17 @@ if (isStaffOrder) {
     firestoreOrder,
   ]);
 } else {
+  const nextExpiresAt = Date.now() + CUSTOMER_ORDER_SESSION_TTL_MS;
+
   setCustomerUid(orderOwnerUid);
   setCustomerOrdersEnabled(true);
+  setCustomerSessionExpiresAt(nextExpiresAt);
 
-  setCustomerFirestoreOrders((previousOrders) => [
-    ...previousOrders,
-    firestoreOrder,
-  ]);
+  setCustomerFirestoreOrders((previousOrders) => {
+    const nextOrders = [...previousOrders, firestoreOrder];
+    saveCustomerOrderSession(orderOwnerUid, nextOrders, nextExpiresAt);
+    return nextOrders;
+  });
 }
     } catch (error) {
       if (reservationLinked && input.reservationId) {
@@ -1210,9 +1342,13 @@ if (isStaffOrder) {
     orderId: string,
     input: AddOrderItemsInput,
   ): Promise<OrderAdditionBatch | null> {
-    if (role !== "staff" && role !== "admin") {
+    const isStaffOrAdmin = role === "staff" || role === "admin";
+    const activeCustomerUid =
+      customerAuth.currentUser?.uid ?? customerUid;
+
+    if (!isStaffOrAdmin && !activeCustomerUid) {
       throw new Error(
-        "Customer additional-item ordering is temporarily unavailable while secure price validation is being implemented.",
+        "Your customer session is still initializing. Please try again.",
       );
     }
 
@@ -1229,6 +1365,12 @@ if (isStaffOrder) {
     if (!currentOrder) {
       throw new Error(
         "The original order could not be found.",
+      );
+    }
+
+    if (!isStaffOrAdmin && currentOrder.ownerUid !== activeCustomerUid) {
+      throw new Error(
+        "You can only add items to your own active order.",
       );
     }
 
@@ -1250,12 +1392,16 @@ if (isStaffOrder) {
       );
     }
 
+    if (input.paymentMethod === "card") {
+      throw new Error(
+        "Card payments are currently unavailable. Please select UPI or counter payment.",
+      );
+    }
+
     const paymentMethodEnabled =
       input.paymentMethod === "upi"
         ? settings.upiPaymentsEnabled
-        : input.paymentMethod === "card"
-          ? settings.cardPaymentsEnabled
-          : settings.counterPaymentsEnabled;
+        : settings.counterPaymentsEnabled;
 
     if (!paymentMethodEnabled) {
       throw new Error(
@@ -1338,6 +1484,8 @@ if (!ownerUid) {
 }
 
 // Read the latest order and append the new batch transactionally.
+const targetDb = isStaffOrAdmin ? db : customerDb;
+
 const savedOrder = await updateFirestoreOrderTransaction(
   orderId,
   ownerUid,
@@ -1374,16 +1522,32 @@ const savedOrder = await updateFirestoreOrderTransaction(
       updatedAt: now,
     };
   },
+  targetDb,
 );
 
 // Update this tab's React state after Firestore succeeds.
-setFirestoreOrders((previousOrders) =>
+const updateOrderState = (previousOrders: FirestoreOrder[]) =>
   previousOrders.map((existingOrder) =>
     existingOrder.id === orderId
       ? savedOrder
       : existingOrder,
-  ),
-);
+  );
+
+if (isStaffOrAdmin) {
+  setFirestoreOrders(updateOrderState);
+} else {
+  const nextExpiresAt = Date.now() + CUSTOMER_ORDER_SESSION_TTL_MS;
+  setCustomerOrdersEnabled(true);
+  setCustomerSessionExpiresAt(nextExpiresAt);
+
+  setCustomerFirestoreOrders((previousOrders) => {
+    const nextOrders = updateOrderState(previousOrders);
+    if (activeCustomerUid) {
+      saveCustomerOrderSession(activeCustomerUid, nextOrders, nextExpiresAt);
+    }
+    return nextOrders;
+  });
+}
 
     recordStaffHistoryEvent({
       dedupeKey: `order-addition-created-${batchId}`,

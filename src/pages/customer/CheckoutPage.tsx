@@ -689,13 +689,15 @@ async function handleSubmit(
   // ========================================================
 
   // This does not create another order or queue entry.
-  // Firebase guest authentication is not needed here.
+  // Ensure guest authentication is active so Firestore permits updating the customer's order.
 
   if (isAddToOrderMode && existingOrder) {
     setIsSubmitting(true);
 
     try {
-      const batch = addItemsToOrder(existingOrder.id, {
+      await continueAsGuest();
+
+      const batch = await addItemsToOrder(existingOrder.id, {
         items: items.map((item) => ({
           cartItemId: item.cartItemId,
           menuItemId: item.menuItemId,

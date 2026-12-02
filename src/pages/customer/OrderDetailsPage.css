@@ -348,6 +348,57 @@
   color: #111827;
 }
 
+.order-batches-list {
+  display: grid;
+  gap: 16px;
+}
+
+.order-batch-card {
+  padding: 16px;
+  border-radius: 14px;
+  background: #f9fafb;
+  border: 1px solid #e5e7eb;
+  display: grid;
+  gap: 12px;
+}
+
+.order-batch-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.order-batch-header > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.order-batch-header strong {
+  font-size: 15px;
+  font-weight: 800;
+  color: #111827;
+}
+
+.order-batch-date {
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.order-batch-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid #e5e7eb;
+  font-size: 14px;
+  color: #374151;
+}
+
 /* =========================================================
    BILL SUMMARY CARD
    ========================================================= */

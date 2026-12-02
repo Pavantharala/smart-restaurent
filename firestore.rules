@@ -228,6 +228,36 @@ service cloud.firestore {
             && request.resource.data.status == "served"
           )
         )
+      ) || (
+        accountNotDisabled()
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.type == resource.data.type
+        && resource.data.type in ["dine-in", "waiting-lounge"]
+        && !(resource.data.status in ["completed", "cancelled"])
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.paymentStatus == resource.data.paymentStatus
+        && request.resource.data.paymentMethod == resource.data.paymentMethod
+        && request.resource.data.subtotal == resource.data.subtotal
+        && request.resource.data.taxAmount == resource.data.taxAmount
+        && request.resource.data.totalAmount == resource.data.totalAmount
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          "additionalItems",
+          "additionalBatches",
+          "updatedAt"
+        ])
+        && request.resource.data.additionalItems is list
+        && request.resource.data.additionalItems.size() > resource.data.get("additionalItems", []).size()
+        && request.resource.data.additionalBatches is list
+        && request.resource.data.additionalBatches.size() == resource.data.get("additionalBatches", []).size() + 1
+        && request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].paymentStatus == "pending"
+        && request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].status == "payment-pending"
+        && request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].paymentMethod in ["upi", "counter"]
+        && request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].totalAmount is number
+        && request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].totalAmount > 0
+        && request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].items is list
+        && request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].items.size() > 0
       );
 
       allow delete: if false;

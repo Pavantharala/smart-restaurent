@@ -202,6 +202,41 @@ export default function OrderDetailsPage() {
     0,
   );
 
+  const additionalBatches = order.additionalBatches ?? [];
+
+  const activeAdditionalBatches = additionalBatches.filter(
+    (batch) => batch.status !== "cancelled",
+  );
+
+  const additionalSubtotal = activeAdditionalBatches.reduce(
+    (sum, batch) => sum + (Number(batch.subtotal) || 0),
+    0,
+  );
+
+  const additionalTaxAmount = activeAdditionalBatches.reduce(
+    (sum, batch) => sum + (Number(batch.taxAmount) || 0),
+    0,
+  );
+
+  const additionalTotalAmount = activeAdditionalBatches.reduce(
+    (sum, batch) => sum + (Number(batch.totalAmount) || 0),
+    0,
+  );
+
+  const combinedGrandTotal =
+    (Number(order.totalAmount) || 0) + additionalTotalAmount;
+
+  const getBatchUpiUri = (batchId: string, amount: number) =>
+    settings.upiPaymentsEnabled && isValidUpiId && amount > 0
+      ? `upi://pay?${new URLSearchParams({
+          pa: settings.upiId.trim(),
+          pn: settings.upiPayeeName?.trim() || settings.restaurantName,
+          am: amount.toFixed(2),
+          cu: "INR",
+          tn: `Additional items ${order.id} (${batchId})`,
+        }).toString()}`
+      : "";
+
   return (
     <div className="page-container">
       <section className="order-details-page">
@@ -448,23 +483,176 @@ export default function OrderDetailsPage() {
             </div>
           </section>
 
+          {/* ADDITIONAL ITEMS & BATCHES */}
+          {(additionalBatches.length > 0 ||
+            order.additionalItems.length > 0) && (
+            <section className="order-details-card">
+              <div className="section-heading">
+                <h2>Additional Items Added</h2>
+                <span className="order-items-count">
+                  {additionalBatches.length > 0
+                    ? `${additionalBatches.length} ${
+                        additionalBatches.length === 1 ? "batch" : "batches"
+                      }`
+                    : `${order.additionalItems.length} ${
+                        order.additionalItems.length === 1 ? "item" : "items"
+                      }`}
+                </span>
+              </div>
+
+              {additionalBatches.length > 0 ? (
+                <div className="order-batches-list">
+                  {additionalBatches.map((batch, batchIndex) => {
+                    const batchStatusText = batch.status
+                      .replace(/-/g, " ")
+                      .replace(/\b\w/g, (letter) => letter.toUpperCase());
+
+                    const batchPaymentText =
+                      batch.paymentStatus === "paid" ? "Paid" : "Pending";
+
+                    const batchUpiUri =
+                      batch.paymentStatus === "pending" &&
+                      batch.status !== "cancelled"
+                        ? getBatchUpiUri(batch.id, batch.totalAmount)
+                        : "";
+
+                    return (
+                      <div key={batch.id} className="order-batch-card">
+                        <div className="order-batch-header">
+                          <div>
+                            <strong>Additional Batch {batchIndex + 1}</strong>
+                            <span className="order-batch-date">
+                              {formatGamingDate(batch.createdAt)} •{" "}
+                              {batch.paymentMethod.toUpperCase()}
+                            </span>
+                          </div>
+
+                          <div className="order-details-badges">
+                            <span
+                              className={`order-detail-pill status-${batch.status}`}
+                            >
+                              {batchStatusText}
+                            </span>
+
+                            <span
+                              className={`order-detail-pill payment-${batch.paymentStatus}`}
+                            >
+                              Payment: {batchPaymentText}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="order-items">
+                          {batch.items.map((item, itemIndex) => (
+                            <div
+                              key={`${batch.id}-${item.menuItemId}-${itemIndex}`}
+                              className="order-item-row"
+                            >
+                              <div className="order-item-main">
+                                <strong>{item.name}</strong>
+
+                                <div className="order-item-meta">
+                                  <span>Qty: {item.quantity}</span>
+                                  <span>
+                                    Unit Price: {formatCurrency(item.unitPrice)}
+                                  </span>
+                                  {item.customizations.length > 0 && (
+                                    <span>
+                                      Customizations:{" "}
+                                      {item.customizations
+                                        .map((c) => c.name)
+                                        .join(", ")}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <strong className="order-item-price">
+                                {formatCurrency(item.unitPrice * item.quantity)}
+                              </strong>
+                            </div>
+                          ))}
+                        </div>
+
+                        <div className="order-batch-footer">
+                          <span>
+                            Batch Total (incl. tax):{" "}
+                            <strong>{formatCurrency(batch.totalAmount)}</strong>
+                          </span>
+
+                          {batchUpiUri && (
+                            <a href={batchUpiUri} className="primary-button">
+                              <CreditCard size={15} />
+                              Pay Batch via UPI
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="order-items">
+                  {order.additionalItems.map((item, index) => (
+                    <div
+                      key={`legacy-add-${item.menuItemId}-${index}`}
+                      className="order-item-row"
+                    >
+                      <div className="order-item-main">
+                        <strong>{item.name}</strong>
+                        <div className="order-item-meta">
+                          <span>Qty: {item.quantity}</span>
+                          <span>
+                            Unit Price: {formatCurrency(item.unitPrice)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <strong className="order-item-price">
+                        {formatCurrency(item.unitPrice * item.quantity)}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          )}
+
           {/* BILL SUMMARY */}
           <section className="order-summary-card">
             <h2>Bill Summary</h2>
 
             <div className="order-summary-row">
-              <span>Subtotal</span>
+              <span>Original Subtotal</span>
               <strong>{formatCurrency(order.subtotal)}</strong>
             </div>
 
             <div className="order-summary-row">
-              <span>Tax</span>
+              <span>Original Tax</span>
               <strong>{formatCurrency(order.taxAmount)}</strong>
             </div>
 
+            {activeAdditionalBatches.length > 0 && (
+              <>
+                <div className="order-summary-row">
+                  <span>Additional Items Subtotal</span>
+                  <strong>{formatCurrency(additionalSubtotal)}</strong>
+                </div>
+
+                <div className="order-summary-row">
+                  <span>Additional Items Tax</span>
+                  <strong>{formatCurrency(additionalTaxAmount)}</strong>
+                </div>
+              </>
+            )}
+
             <div className="order-total">
-              <span>Total</span>
-              <strong>{formatCurrency(order.totalAmount)}</strong>
+              <span>
+                {activeAdditionalBatches.length > 0
+                  ? "Combined Grand Total"
+                  : "Total"}
+              </span>
+              <strong>{formatCurrency(combinedGrandTotal)}</strong>
             </div>
 
             {order.paymentStatus === "pending" &&

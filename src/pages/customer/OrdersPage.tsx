@@ -330,6 +330,25 @@ function OrderCard({
             </strong>
           </div>
         ))}
+
+        {(order.additionalBatches ?? []).flatMap((batch) =>
+          batch.items.map((item, idx) => (
+            <div
+              key={`${batch.id}-${item.menuItemId}-${idx}`}
+              className="customer-order-item"
+            >
+              <span className="customer-order-item-name">
+                {item.name} × {item.quantity} (Added)
+              </span>
+
+              <strong className="customer-order-item-price">
+                {formatCurrency(
+                  item.unitPrice * item.quantity,
+                )}
+              </strong>
+            </div>
+          )),
+        )}
       </div>
 
       {/* ORDER TOTAL */}
@@ -337,7 +356,15 @@ function OrderCard({
         <span>Total Amount</span>
 
         <strong>
-          {formatCurrency(order.totalAmount)}
+          {formatCurrency(
+            order.totalAmount +
+              (order.additionalBatches ?? [])
+                .filter((batch) => batch.status !== "cancelled")
+                .reduce(
+                  (sum, batch) => sum + (Number(batch.totalAmount) || 0),
+                  0,
+                ),
+          )}
         </strong>
       </div>
 

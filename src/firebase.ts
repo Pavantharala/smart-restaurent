@@ -5,6 +5,7 @@ import {
 } from "firebase/app";
 
 import {
+  browserLocalPersistence,
   browserSessionPersistence,
   initializeAuth,
   connectAuthEmulator,
@@ -65,7 +66,7 @@ export const customerApp =
   initializeApp(firebaseConfig, CUSTOMER_APP_NAME);
 
 export const customerAuth = initializeAuth(customerApp, {
-  persistence: browserSessionPersistence,
+  persistence: browserLocalPersistence,
 });
 
 export const customerDb = getFirestore(customerApp);

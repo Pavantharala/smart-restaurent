@@ -1,55 +1,46 @@
-
 //
 // SMART CAFE - ORDER SUCCESS PAGE
 //
-// Displays order confirmation and payment options.
-//
-// Payment safety:
-// - Customers can open their UPI app or scan the QR code.
-// - Customers cannot mark their own payment as successful.
-// - Staff/Admin must verify payment before payment status changes.
+// Displays order confirmation, compact order ID reference,
+// payment instructions, and live status tracking.
 //
 
-import {
-  useMemo,
-  useState,
-} from "react";
-
-import {
-  Link,
-  useParams,
-} from "react-router-dom";
-
+import { useMemo, useState } from "react";
+import { Link, useParams } from "react-router-dom";
 import { QRCodeSVG } from "qrcode.react";
+import {
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Copy,
+  CreditCard,
+  FileText,
+  Gamepad2,
+  ListOrdered,
+  Plus,
+  UtensilsCrossed,
+} from "lucide-react";
 
 import { useOrder } from "../../context/OrderContext";
 import { useTable } from "../../context/TableContext";
 import { useSettings } from "../../context/SettingsContext";
-
 import { formatCurrency } from "../../utils/formatCurrency";
-
 import OrderStatusTracker from "../../components/orders/OrderStatusTracker";
 
+import "./OrderSuccessPage.css";
+
 export default function OrderSuccessPage() {
-  // ORDER ID FROM URL
-  const { orderId } = useParams<{
-    orderId: string;
-  }>();
+  const { orderId } = useParams<{ orderId: string }>();
 
-  // PAGE STATE
   const [showPayment, setShowPayment] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
 
-  // CONTEXTS
   const { getOrderById } = useOrder();
   const { getTableById } = useTable();
   const { settings } = useSettings();
 
-  // GET ORDER
-  const order = orderId
-    ? getOrderById(orderId)
-    : undefined;
+  const order = orderId ? getOrderById(orderId) : undefined;
 
-  // CREATE ORDER-SPECIFIC UPI PAYMENT LINK
   const upiPaymentUri = useMemo(() => {
     if (!order) {
       return "";
@@ -71,7 +62,7 @@ export default function OrderSuccessPage() {
 
     const parameters = new URLSearchParams({
       pa: settings.upiId.trim(),
-      pn: settings.upiPayeeName.trim(),
+      pn: settings.upiPayeeName.trim() || settings.restaurantName,
       am: order.totalAmount.toFixed(2),
       cu: "INR",
       tn: `Smart Cafe ${order.id}`,
@@ -83,38 +74,51 @@ export default function OrderSuccessPage() {
     settings.upiPaymentsEnabled,
     settings.upiId,
     settings.upiPayeeName,
+    settings.restaurantName,
   ]);
 
-  // ORDER NOT FOUND
+  const handleCopyOrderId = async (id: string) => {
+    try {
+      await navigator.clipboard.writeText(id);
+      setCopiedId(true);
+      window.setTimeout(() => setCopiedId(false), 2000);
+    } catch {
+      setCopiedId(false);
+    }
+  };
+
   if (!order) {
     return (
-      <main className="page-container">
-        <div className="empty-state">
+      <div className="order-success-empty-wrap">
+        <section className="order-success-empty-card">
           <h1>Order Not Found</h1>
 
           <p>
-            We could not find this order
-            in the current browser.
+            We could not find this order in your current browser session.
+            Check your recent orders or browse the menu to place a new order.
           </p>
 
-          <Link
-            to="/orders"
-            className="primary-button"
-          >
-            View Orders
-          </Link>
-        </div>
-      </main>
+          <div className="order-success-empty-actions">
+            <Link to="/orders" className="success-btn-primary">
+              <ListOrdered size={16} />
+              View My Orders
+            </Link>
+
+            <Link to="/menu" className="success-btn-secondary">
+              <UtensilsCrossed size={16} />
+              Browse Menu
+            </Link>
+          </div>
+        </section>
+      </div>
     );
   }
 
-  // PAYMENT TEXT
   const paymentText =
     order.paymentStatus === "paid"
       ? "Payment Successful"
       : "Payment Pending";
 
-  // ORDER TYPE
   const orderTypeText =
     order.type === "dine-in"
       ? "Dine In"
@@ -122,29 +126,29 @@ export default function OrderSuccessPage() {
         ? "Waiting Lounge"
         : "Takeaway";
 
-  // FIND TABLE
-  const table = order.tableId
-    ? getTableById(order.tableId)
-    : undefined;
+  const formattedStatus = order.status
+    .replace(/-/g, " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
 
-  // CHECK WHETHER CUSTOMER CAN PAY THROUGH UPI
+  const table = order.tableId ? getTableById(order.tableId) : undefined;
+
   const canPayWithUpi =
     order.paymentStatus !== "paid" &&
     order.paymentMethod === "upi" &&
     settings.upiPaymentsEnabled;
 
-  // CHECK WHETHER CUSTOMER MUST PAY AT COUNTER
   const needsCounterPayment =
-    order.paymentStatus !== "paid" &&
-    order.paymentMethod === "counter";
+    order.paymentStatus !== "paid" && order.paymentMethod === "counter";
 
-  // GAMING ELIGIBILITY
+  const canOrderMore =
+    (order.type === "dine-in" || order.type === "waiting-lounge") &&
+    order.status !== "completed" &&
+    order.status !== "cancelled";
+
   const canAccessGames =
-    (order.type === "dine-in" ||
-      order.type === "waiting-lounge") &&
+    (order.type === "dine-in" || order.type === "waiting-lounge") &&
     order.status === "confirmed";
 
-  // GAMING PAGE URL
   const gamingUrl =
     `/games?order=${encodeURIComponent(order.id)}` +
     (order.gamingSessionId
@@ -152,249 +156,259 @@ export default function OrderSuccessPage() {
       : "");
 
   return (
-    <main className="page-container order-success-page">
-      <section className="order-success-card">
-
-        {/* LIVE ORDER TRACKER */}
-        <OrderStatusTracker order={order} />
-
-        {/* SUCCESS ICON */}
-        <div className="order-success-icon">
-          ✓
-        </div>
-
-        {/* TITLE */}
-        <h1>Order Confirmed!</h1>
-
-        <p className="order-success-message">
-          Your order has been successfully created.
-        </p>
-
-        {/* ORDER ID */}
-        <div className="order-success-id">
-          <span>Order ID</span>
-          <strong>{order.id}</strong>
-        </div>
-
-        {/* ORDER DETAILS */}
-        <div className="order-success-details">
-
-          {/* CUSTOMER */}
-          <div>
-            <span>Customer</span>
-            <strong>{order.customer.name}</strong>
-          </div>
-
-          {/* ORDER TYPE */}
-          <div>
-            <span>Order Type</span>
-            <strong>{orderTypeText}</strong>
-          </div>
-
-          {/* TABLE */}
-          {order.type === "dine-in" && (
-            <div>
-              <span>Table</span>
-
-              <strong>
-                {table
-                  ? `Table ${table.number}`
-                  : order.tableId || "Table not assigned"}
-              </strong>
+    <div className="order-success-page">
+      <div className="order-success-shell">
+        {/* HERO CONFIRMATION BANNER */}
+        <header className="order-success-hero">
+          <div className="order-success-hero-main">
+            <div className="order-success-badge-icon">
+              <CheckCircle2 size={28} />
             </div>
-          )}
 
-          {/* PAYMENT */}
-          <div>
-            <span>Payment</span>
-            <strong>{paymentText}</strong>
+            <div className="order-success-hero-text">
+              <p className="order-success-hero-eyebrow">
+                {settings.restaurantName.toUpperCase()} • CONFIRMATION
+              </p>
+              <h1>Order Confirmed!</h1>
+              <p className="order-success-subtitle">
+                Your order has been received and sent to our team.
+              </p>
+            </div>
           </div>
 
-          {/* TOTAL */}
-          <div>
-            <span>Total</span>
-
-            <strong>
-              {formatCurrency(order.totalAmount)}
-            </strong>
+          <div className="order-success-ref-box">
+            <span className="order-success-ref-label">Order Reference</span>
+            <div className="order-success-ref-row">
+              <strong className="order-success-ref-code">{order.id}</strong>
+              <button
+                type="button"
+                className={`order-success-copy-btn${copiedId ? " is-copied" : ""}`}
+                onClick={() => void handleCopyOrderId(order.id)}
+              >
+                {copiedId ? <Check size={14} /> : <Copy size={14} />}
+                {copiedId ? "Copied" : "Copy"}
+              </button>
+            </div>
           </div>
+        </header>
 
-          {/* STATUS */}
-          <div>
-            <span>Status</span>
-            <strong>{order.status}</strong>
-          </div>
-        </div>
-
-        {/* UPI PAYMENT */}
-        {canPayWithUpi && (
-          <div className="order-success-payment checkout-page-v2">
-
-            <button
-              type="button"
-              className="primary-button"
-              onClick={() => setShowPayment((current) => !current)}
-            >
-              {showPayment ? "Hide Payment Details" : "Pay Now"}
-            </button>
-
-            {showPayment && (
-              <div className="checkout-upi-panel">
-
-                <h3>{settings.paymentDisplayName}</h3>
-
-                <p>
-                  {settings.paymentInstructions}
-                </p>
-
-                {/* AMOUNT */}
-                <div className="checkout-upi-amount">
-                  <span>Amount to pay</span>
-
-                  <strong>
-                    {formatCurrency(order.totalAmount)}
-                  </strong>
-                </div>
-
-                {/* QR CODE */}
-                <div className="checkout-upi-qr">
-
-                  {settings.upiQrImage ? (
-                    <img
-                      src={settings.upiQrImage}
-                      alt="Restaurant UPI payment QR"
-                    />
-                  ) : upiPaymentUri ? (
-                    <QRCodeSVG
-                      value={upiPaymentUri}
-                      size={130}
-                      level="M"
-                      includeMargin
-                    />
-                  ) : (
-                    <p>
-                      UPI payment details are not configured correctly.
-                      Please contact cafe staff.
-                    </p>
-                  )}
-
-                </div>
-
-                {/* UPLOADED QR INSTRUCTIONS */}
-                {settings.upiQrImage && (
-                  <p className="checkout-upi-warning">
-                    Enter the exact order amount displayed above
-                    if the uploaded QR does not automatically
-                    fill the payment amount.
-                  </p>
-                )}
-
-                {/* RECIPIENT */}
-                <p className="checkout-upi-recipient">
-                  Pay to:{" "}
-                  <strong>{settings.upiPayeeName}</strong>
-                </p>
-
-                {/* UPI ID */}
-                {settings.upiId && (
-                  <p className="checkout-upi-id">
-                    UPI ID: {settings.upiId}
-                  </p>
-                )}
-
-                {/* OPEN UPI APP */}
-                {upiPaymentUri && (
-                  <a
-                    className="checkout-upi-open"
-                    href={upiPaymentUri}
-                  >
-                    Open UPI App
-                  </a>
-                )}
-
-                <p className="checkout-upi-warning">
-                  After paying, show your payment receipt to cafe staff.
-                  Your payment will remain pending until staff verifies it.
-                </p>
-
+        {/* TWO-COLUMN WORKSPACE */}
+        <div className="order-success-grid">
+          {/* LEFT COLUMN: SUMMARY, PAYMENT, GAMING */}
+          <div className="order-success-col">
+            <section className="order-success-panel">
+              <div className="order-success-panel-head">
+                <h2>Order Summary</h2>
+                <span
+                  className={`order-success-status-pill ${
+                    order.paymentStatus === "paid" ? "is-paid" : "is-pending"
+                  }`}
+                >
+                  {paymentText}
+                </span>
               </div>
+
+              <div className="order-success-meta-grid">
+                <div className="order-success-meta-tile">
+                  <span>Customer</span>
+                  <strong>{order.customer.name}</strong>
+                </div>
+
+                <div className="order-success-meta-tile">
+                  <span>Order Type</span>
+                  <strong>{orderTypeText}</strong>
+                </div>
+
+                {order.type === "dine-in" && (
+                  <div className="order-success-meta-tile">
+                    <span>Table</span>
+                    <strong>
+                      {table
+                        ? `Table ${table.number}`
+                        : order.tableId || "Table not assigned"}
+                    </strong>
+                  </div>
+                )}
+
+                <div className="order-success-meta-tile">
+                  <span>Payment Method</span>
+                  <strong>{order.paymentMethod.toUpperCase()}</strong>
+                </div>
+
+                <div className="order-success-meta-tile">
+                  <span>Current Status</span>
+                  <strong>{formattedStatus}</strong>
+                </div>
+              </div>
+
+              <div className="order-success-items">
+                <h3>Items Ordered ({order.items.length})</h3>
+
+                {order.items.map((item, idx) => (
+                  <div
+                    key={`${item.menuItemId}-${idx}`}
+                    className="order-success-item-row"
+                  >
+                    <span>
+                      {item.name} × {item.quantity}
+                    </span>
+                    <strong>
+                      {formatCurrency(item.unitPrice * item.quantity)}
+                    </strong>
+                  </div>
+                ))}
+              </div>
+
+              <div className="order-success-total-bar">
+                <span>Total Amount</span>
+                <strong>{formatCurrency(order.totalAmount)}</strong>
+              </div>
+            </section>
+
+            {/* UPI PAYMENT */}
+            {canPayWithUpi && (
+              <section className="order-success-payment-box">
+                <h3>Complete UPI Payment</h3>
+                <p>
+                  Pay directly using UPI and show the confirmation to cafe
+                  staff.
+                </p>
+
+                <div>
+                  <button
+                    type="button"
+                    className="success-btn-primary"
+                    onClick={() => setShowPayment((current) => !current)}
+                  >
+                    <CreditCard size={16} />
+                    {showPayment ? "Hide UPI QR Code" : "Pay Now via UPI"}
+                  </button>
+                </div>
+
+                {showPayment && (
+                  <div className="order-success-upi-card">
+                    <strong>{settings.paymentDisplayName}</strong>
+                    <p>{settings.paymentInstructions}</p>
+
+                    <div className="order-success-upi-qr">
+                      {settings.upiQrImage ? (
+                        <img
+                          src={settings.upiQrImage}
+                          alt="Restaurant UPI payment QR"
+                        />
+                      ) : upiPaymentUri ? (
+                        <QRCodeSVG
+                          value={upiPaymentUri}
+                          size={148}
+                          level="M"
+                          includeMargin
+                        />
+                      ) : (
+                        <p>
+                          UPI details are unavailable. Please pay at counter.
+                        </p>
+                      )}
+                    </div>
+
+                    <p>
+                      Pay to: <strong>{settings.upiPayeeName}</strong>
+                      {settings.upiId ? ` (${settings.upiId})` : ""}
+                    </p>
+
+                    {upiPaymentUri && (
+                      <div>
+                        <a href={upiPaymentUri} className="success-btn-primary">
+                          Open UPI App
+                          <ArrowRight size={15} />
+                        </a>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
             )}
 
+            {/* COUNTER PAYMENT MESSAGE */}
+            {needsCounterPayment && (
+              <section className="order-success-payment-box">
+                <h3>Payment at Counter</h3>
+                <p>
+                  Please settle {formatCurrency(order.totalAmount)} at the cafe
+                  counter. Staff will verify and confirm your payment.
+                </p>
+              </section>
+            )}
+
+            {/* UPI DISABLED MESSAGE */}
+            {order.paymentStatus !== "paid" &&
+              order.paymentMethod === "upi" &&
+              !settings.upiPaymentsEnabled && (
+                <section className="order-success-payment-box">
+                  <h3>UPI Payment Unavailable</h3>
+                  <p>Please contact cafe staff for payment assistance.</p>
+                </section>
+              )}
+
+            {/* GAMING ACCESS */}
+            {canAccessGames && (
+              <section className="order-success-gaming-card">
+                <div className="order-success-gaming-info">
+                  <div className="order-success-gaming-icon">
+                    <Gamepad2 size={24} />
+                  </div>
+                  <div>
+                    <h3>Ready for some fun?</h3>
+                    <p>
+                      Enjoy Smart Cafe games while your order is being prepared.
+                    </p>
+                  </div>
+                </div>
+
+                <Link to={gamingUrl} className="order-success-gaming-cta">
+                  Explore Games
+                  <ArrowRight size={15} />
+                </Link>
+              </section>
+            )}
           </div>
-        )}
 
-        {/* COUNTER PAYMENT MESSAGE */}
-        {needsCounterPayment && (
-          <div className="order-success-payment-message">
-            <h3>Payment at Counter</h3>
+          {/* RIGHT COLUMN: LIVE TRACKER & ACTIONS */}
+          <div className="order-success-col">
+            <OrderStatusTracker order={order} />
 
-            <p>
-              Please pay at the cafe counter.
-              Staff will verify and confirm your payment.
-            </p>
+            <section className="order-success-panel">
+              <div className="order-success-panel-head">
+                <h2>Next Steps</h2>
+              </div>
+
+              <div className="order-success-actions-panel">
+                <Link
+                  to={`/orders/${encodeURIComponent(order.id)}`}
+                  className="success-btn-primary"
+                >
+                  <FileText size={16} />
+                  View Full Order Details
+                </Link>
+
+                {canOrderMore && (
+                  <Link
+                    to={`/menu?addToOrder=${encodeURIComponent(order.id)}`}
+                    className="success-btn-secondary"
+                  >
+                    <Plus size={16} />
+                    Add More Items to This Order
+                  </Link>
+                )}
+
+                <Link to="/orders" className="success-btn-secondary">
+                  <ListOrdered size={16} />
+                  View All My Orders
+                </Link>
+              </div>
+            </section>
           </div>
-        )}
-
-        {/* UPI DISABLED MESSAGE */}
-        {order.paymentStatus !== "paid" &&
-          order.paymentMethod === "upi" &&
-          !settings.upiPaymentsEnabled && (
-            <div className="order-success-payment-message">
-              <h3>UPI Payment Unavailable</h3>
-
-              <p>
-                Please contact cafe staff for payment assistance.
-              </p>
-            </div>
-          )}
-
-        {/* GAMING ACCESS */}
-        {canAccessGames && (
-          <div className="order-success-gaming">
-
-            <div className="order-success-gaming-icon">
-              🎮
-            </div>
-
-            <div className="order-success-gaming-content">
-              <h2>Ready for some fun?</h2>
-
-              <p>
-                Explore our cafe games and enjoy
-                the gaming experience while you visit us.
-              </p>
-            </div>
-
-            <Link
-              to={gamingUrl}
-              className="primary-button order-success-gaming-button"
-            >
-              Explore Games →
-            </Link>
-
-          </div>
-        )}
-
-        {/* ACTIONS */}
-        <div className="order-success-actions">
-
-          <Link
-            to="/orders"
-            className="primary-button"
-          >
-            View My Orders
-          </Link>
-
-          <Link
-            to={`/menu?addToOrder=${encodeURIComponent(order.id)}`}
-            className="secondary-button"
-          >
-            Order More
-          </Link>
-
         </div>
-
-      </section>
-    </main>
+      </div>
+    </div>
   );
 }
