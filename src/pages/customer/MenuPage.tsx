@@ -4,7 +4,6 @@
 
 import {
   Search,
-  ShoppingCart,
   ArrowUpRight,
 } from "lucide-react";
 
@@ -74,6 +73,10 @@ export default function MenuPage() {
     setSelectedFoodType,
   ] = useState<FoodTypeFilter>("all");
 
+  const [sortBy, setSortBy] = useState<
+    "default" | "price-asc" | "price-desc"
+  >("default");
+
   const showFoodTypeFilter =
   selectedCategory === "all" ||
   selectedCategory === "food" ||
@@ -83,7 +86,7 @@ export default function MenuPage() {
   const filteredItems = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
 
-    return menuItems.filter((item) => {
+    const matching = menuItems.filter((item) => {
       if (!item.isAvailable) return false;
 
       const matchesCategory =
@@ -111,12 +114,23 @@ export default function MenuPage() {
 
       return true;
     });
+
+    if (sortBy === "price-asc") {
+      return [...matching].sort((a, b) => a.price - b.price);
+    }
+
+    if (sortBy === "price-desc") {
+      return [...matching].sort((a, b) => b.price - a.price);
+    }
+
+    return matching;
   }, [
     menuItems,
     search,
     selectedCategory,
     selectedFoodType,
     showFoodTypeFilter,
+    sortBy,
   ]);
 
   // Search suggestions use all available menu items,
@@ -238,7 +252,9 @@ export default function MenuPage() {
   }
 
   return (
-    <section className="customer-page menu-page menu-v2">
+    <section
+      className={`customer-page menu-page menu-v2${itemCount > 0 ? " has-sticky-cart" : ""}`}
+    >
 
       {/* PAGE HEADER */}
       <div className="menu-page-header">
@@ -261,17 +277,6 @@ export default function MenuPage() {
             </p>
           )}
         </div>
-
-        <Link to={cartUrl} className="menu-cart-button">
-          <ShoppingCart size={20} />
-          <span>Cart</span>
-
-          {itemCount > 0 && (
-            <span className="cart-count">
-              {itemCount}
-            </span>
-          )}
-        </Link>
       </div>
 
       {/* SEARCH WITH LIVE SUGGESTIONS */}
@@ -413,13 +418,33 @@ export default function MenuPage() {
         </div>
       )}
 
-      {/* RESULTS COUNT */}
+      {/* RESULTS COUNT & SORT */}
       <div className="menu-results-header">
         <p>
           Showing{" "}
           <strong>{filteredItems.length}</strong>{" "}
           item{filteredItems.length !== 1 ? "s" : ""}
         </p>
+
+        <div className="menu-sort-control">
+          <label htmlFor="menu-sort-select">Sort by</label>
+          <select
+            id="menu-sort-select"
+            value={sortBy}
+            onChange={(event) =>
+              setSortBy(
+                event.target.value as
+                  | "default"
+                  | "price-asc"
+                  | "price-desc",
+              )
+            }
+          >
+            <option value="default">Featured</option>
+            <option value="price-asc">Price: Low to High</option>
+            <option value="price-desc">Price: High to Low</option>
+          </select>
+        </div>
       </div>
 
       {/* MENU CARDS */}

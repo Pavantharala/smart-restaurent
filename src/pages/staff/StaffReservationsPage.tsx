@@ -410,7 +410,7 @@ export default function StaffReservationsPage() {
   // CANCEL RESERVATION
   // ----------------------------------------------------------
 
-  const handleCancel = (reservationId: string) => {
+  const handleCancel = async (reservationId: string) => {
   const reservation = reservations.find(
     (item) => item.id === reservationId,
   );
@@ -442,7 +442,7 @@ export default function StaffReservationsPage() {
 
   // QueueContext already synchronizes the linked queue entry
   // through the reservation cancellation coordinator.
-  const success = cancelReservation(reservation.id);
+  const success = await cancelReservation(reservation.id);
 
   if (!success) {
     window.alert(

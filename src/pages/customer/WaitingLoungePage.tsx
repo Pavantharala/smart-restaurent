@@ -76,9 +76,14 @@ export default function WaitingLoungePage() {
     CURRENT_QUEUE_ENTRY_KEY,
   );
 
-  const queueEntry = queue.find(
-    (entry) => entry.id === queueEntryId,
-  );
+  const queueEntry =
+    queue.find((entry) => entry.id === queueEntryId) ??
+    queue.find(
+      (entry) =>
+        entry.status === "waiting" ||
+        entry.status === "table-ready" ||
+        entry.status === "seated",
+    );
 
   // -------------------------------------------------------
   // PRESERVE EXISTING ORDER ID
@@ -122,19 +127,35 @@ export default function WaitingLoungePage() {
             <Clock size={40} />
           </div>
 
-          <h1>No Active Waiting Queue</h1>
+          <h1>Waiting Lounge</h1>
 
           <p>
-            You currently don't have an active
-            waiting lounge entry.
+            You don&apos;t have an active Waiting Lounge queue token right now.
+            When tables are busy—or if you want to relax and play games before
+            being seated—choose <strong>Waiting Lounge</strong> at Checkout to
+            receive a live queue token and table updates here.
           </p>
 
-          <Link
-            to="/menu"
-            className="waiting-lounge-button"
-          >
-            Browse Menu
-          </Link>
+          <div style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: "12px" }}>
+            <Link
+              to="/menu"
+              className="waiting-lounge-button"
+            >
+              Browse Menu
+            </Link>
+
+            <Link
+              to="/orders"
+              className="waiting-lounge-button"
+              style={{
+                background: "#ffffff",
+                color: "#493322",
+                border: "1px solid #dfd4c8",
+              }}
+            >
+              View My Orders
+            </Link>
+          </div>
         </section>
       </main>
     );

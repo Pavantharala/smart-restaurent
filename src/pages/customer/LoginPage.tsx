@@ -7,6 +7,8 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 
+import "./AuthPages.css";
+
 export default function LoginPage() {
   const {
     loginLocal,
@@ -103,29 +105,33 @@ export default function LoginPage() {
         </p>
 
         <form onSubmit={handleSubmit}>
-          <label htmlFor="login-email">Email address</label>
+          <div className="form-group">
+            <label htmlFor="login-email">Email address</label>
 
-          <input
-            id="login-email"
-            type="email"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            placeholder="Enter your email"
-            autoComplete="username"
-            required
-          />
+            <input
+              id="login-email"
+              type="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="Enter your email"
+              autoComplete="username"
+              required
+            />
+          </div>
 
-          <label htmlFor="login-password">Password</label>
+          <div className="form-group">
+            <label htmlFor="login-password">Password</label>
 
-          <input
-            id="login-password"
-            type="password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            placeholder="Enter your password"
-            autoComplete="current-password"
-            required
-          />
+            <input
+              id="login-password"
+              type="password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder="Enter your password"
+              autoComplete="current-password"
+              required
+            />
+          </div>
 
           {error && (
             <p className="login-error" role="alert">
@@ -142,11 +148,12 @@ export default function LoginPage() {
         </form>
 
         {import.meta.env.DEV && (
-          <div>
+          <div className="login-dev-panel">
             <p>Local development testing</p>
 
             <button
               type="button"
+              className="login-dev-button"
               onClick={() => handleLocalLogin("admin")}
             >
               Continue as Admin (Local)
@@ -154,6 +161,7 @@ export default function LoginPage() {
 
             <button
               type="button"
+              className="login-dev-button"
               onClick={() => handleLocalLogin("staff")}
             >
               Continue as Staff (Local)
@@ -161,6 +169,7 @@ export default function LoginPage() {
 
             <button
               type="button"
+              className="login-dev-button"
               onClick={() => handleLocalLogin("kitchen")}
             >
               Continue as Kitchen (Local)
@@ -168,7 +177,7 @@ export default function LoginPage() {
           </div>
         )}
 
-        <p>
+        <p className="login-register">
           <Link to="/">Return to Customer Home</Link>
         </p>
       </section>

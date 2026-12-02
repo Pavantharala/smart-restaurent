@@ -20,6 +20,10 @@
   color: var(--menu-text);
 }
 
+.menu-v2.has-sticky-cart {
+  padding-bottom: 136px;
+}
+
 /* HEADER */
 
 .menu-v2 .menu-page-header {
@@ -185,6 +189,30 @@
   margin: 0;
   color: var(--menu-muted);
   font-size: 13px;
+}
+
+.menu-v2 .menu-sort-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.menu-v2 .menu-sort-control label {
+  color: var(--menu-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.menu-v2 .menu-sort-control select {
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--menu-border);
+  border-radius: 10px;
+  background: var(--menu-surface);
+  color: var(--menu-primary);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
 }
 
 /* MENU GRID */
@@ -374,8 +402,15 @@
 }
 
 .menu-v2 .menu-card-original-price {
-  color: #a49a90;
-  font-size: 12px;
+  margin-left: 8px;
+  color: #8f8479;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: line-through;
+}
+
+.menu-v2 .add-to-cart-button.is-added {
+  background: #207443;
 }
 
 .menu-v2 .add-to-cart-button {

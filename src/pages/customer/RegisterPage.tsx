@@ -5,6 +5,8 @@
 
 import { Link } from "react-router-dom";
 
+import "./AuthPages.css";
+
 export default function RegisterPage() {
   return (
     <main className="login-page">
@@ -23,11 +25,11 @@ export default function RegisterPage() {
           authorized account before signing in.
         </p>
 
-        <Link to="/login">
+        <Link to="/login" className="login-primary-link">
           Staff & Admin Login
         </Link>
 
-        <p>
+        <p className="login-register">
           <Link to="/">
             Return to Customer Home
           </Link>

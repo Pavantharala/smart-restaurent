@@ -12,9 +12,6 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // Allows accounts without a users document (guest sessions).
-    // Blocks accounts explicitly marked as inactive.
-    // Missing active fields remain compatible with older accounts.
     function accountNotDisabled() {
       return signedIn()
         && (
@@ -27,7 +24,6 @@ service cloud.firestore {
         );
     }
 
-    // Verifies the user's role and active status.
     function hasUserRole(roleName) {
       return signedIn()
         && exists(
@@ -57,7 +53,6 @@ service cloud.firestore {
       return isStaff() || isAdmin();
     }
 
-    // Checks whether the signed-in user can read an existing order.
     function canReadOrder() {
       return accountNotDisabled()
         && (
@@ -68,16 +63,89 @@ service cloud.firestore {
     }
 
     // =====================================================
+    // TABLE VALIDATION HELPERS
+    // =====================================================
+
+    function validPublicTable(data, tableId) {
+      return data.keys().hasAll([
+          "id",
+          "number",
+          "capacity",
+          "status",
+          "qrToken",
+          "updatedBy",
+          "updatedAt"
+        ])
+        && data.keys().hasOnly([
+          "id",
+          "number",
+          "capacity",
+          "status",
+          "qrToken",
+          "isEnabled",
+          "cleaningStartedAt",
+          "updatedBy",
+          "updatedAt"
+        ])
+        && data.id == tableId
+        && data.number is int
+        && data.number > 0
+        && data.capacity is int
+        && data.capacity > 0
+        && data.qrToken is string
+        && data.qrToken.size() > 0
+        && data.status in [
+          "available",
+          "occupied",
+          "reserved",
+          "cleaning"
+        ]
+        && (
+          !("isEnabled" in data)
+          || data.isEnabled is bool
+        )
+        && (
+          !("cleaningStartedAt" in data)
+          || data.cleaningStartedAt is string
+        )
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    function validPrivateTable(data) {
+      return data.keys().hasAll([
+          "updatedBy",
+          "updatedAt"
+        ])
+        && data.keys().hasOnly([
+          "orderId",
+          "gamingStationId",
+          "updatedBy",
+          "updatedAt"
+        ])
+        && (
+          !("orderId" in data)
+          || (
+            data.orderId is string
+            && data.orderId.size() > 0
+          )
+        )
+        && (
+          !("gamingStationId" in data)
+          || data.gamingStationId is string
+        )
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    // =====================================================
     // USER DOCUMENTS
     // =====================================================
 
     match /users/{userId} {
-
-      // Users can read only their own account document.
       allow read: if signedIn()
         && request.auth.uid == userId;
 
-      // User documents cannot be changed through the app.
       allow write: if false;
     }
 
@@ -87,9 +155,6 @@ service cloud.firestore {
 
     match /orders/{orderId} {
 
-      // Allows the transaction to check a new order ID.
-      // Existing orders are readable only by their owner
-      // or authorized Staff, Admin and Kitchen accounts.
       allow get: if accountNotDisabled()
         && (
           !exists(
@@ -98,8 +163,6 @@ service cloud.firestore {
           || canReadOrder()
         );
 
-      // Customers can query their own orders only.
-      // Staff, Admin and Kitchen can query all orders.
       allow list: if accountNotDisabled()
         && (
           isStaffOrAdmin()
@@ -107,7 +170,6 @@ service cloud.firestore {
           || resource.data.ownerUid == request.auth.uid
         );
 
-      // Customer order creation.
       allow create: if accountNotDisabled()
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.id == orderId
@@ -135,9 +197,6 @@ service cloud.firestore {
         && request.resource.data.additionalItems.size() == 0
         && request.resource.data.additionalBatches.size() == 0;
 
-      // Staff/Admin can update complete order records.
-      // Kitchen can update only the main status of orders.
-      // Customers cannot update existing orders.
       allow update: if (
         isStaffOrAdmin()
         && request.resource.data.id == resource.data.id
@@ -171,194 +230,258 @@ service cloud.firestore {
         )
       );
 
-      // Orders cannot be deleted through the app.
       allow delete: if false;
     }
 
     // =====================================================
-// LUCKY DRAW OFFICIAL WINNER
-// =====================================================
+    // PUBLIC TABLES
+    // =====================================================
 
-match /luckyDrawWinners/{winnerId} {
+    match /tables/{tableId} {
 
-  // Customers and guests can read the official winner.
-  allow get: if accountNotDisabled()
-    && winnerId == "current";
+      // Customers can read public table information.
+      // This collection must never contain orderId or
+      // gamingStationId fields.
+      allow get, list: if request.auth == null || accountNotDisabled();
 
-  // Collection listing is not allowed.
-  allow list: if false;
+      // Metadata document used by safe initialization.
+      allow create, update: if tableId == "_meta"
+        && isStaffOrAdmin()
+        && request.resource.data.keys().hasOnly([
+          "initialized",
+          "updatedBy",
+          "updatedAt"
+        ])
+        && request.resource.data.initialized == true
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
 
-  // Only an active Admin can create the first winner.
-  // The winner must reference an existing eligible entry.
-  allow create: if isAdmin()
-    && winnerId == "current"
-    && request.resource.data.keys().hasAll([
-      "orderId",
-      "drawnAt"
-    ])
-    && request.resource.data.keys().hasOnly([
-      "orderId",
-      "drawnAt"
-    ])
-    && request.resource.data.orderId is string
-    && request.resource.data.orderId.size() > 0
-    && exists(
-      /databases/$(database)/documents/luckyDrawEntries/$(request.resource.data.orderId)
-    )
-    && request.resource.data.drawnAt == request.time;
+      // Only Staff/Admin can create valid public tables.
+      allow create: if tableId != "_meta"
+        && isStaffOrAdmin()
+        && validPublicTable(request.resource.data, tableId);
 
-  // The official winner can never be replaced or deleted.
-  allow update, delete: if false;
-}
+      // Staff/Admin can update any valid public table data.
+      // Customers can transition an enabled available table to occupied.
+      // Identity, table number and QR token cannot change.
+      allow update: if tableId != "_meta"
+        && validPublicTable(request.resource.data, tableId)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.number == resource.data.number
+        && request.resource.data.qrToken == resource.data.qrToken
+        && (
+          isStaffOrAdmin()
+          || (
+            accountNotDisabled()
+            && resource.data.get("isEnabled", true) == true
+            && resource.data.status == "available"
+            && request.resource.data.status == "occupied"
+            && request.resource.data.capacity == resource.data.capacity
+            && request.resource.data.get("isEnabled", true) == resource.data.get("isEnabled", true)
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // =====================================================
+    // PRIVATE TABLE OWNERSHIP
+    // =====================================================
+
+    match /tablePrivate/{tableId} {
+
+      // Only Staff/Admin can read ownership information.
+      allow get, list: if accountNotDisabled()
+        && isStaffOrAdmin();
+
+      // Staff/Admin can create or update assignments.
+      // Customers can assign an orderId when occupying an available table.
+      allow create, update: if validPrivateTable(request.resource.data)
+        && (
+          isStaffOrAdmin()
+          || (
+            accountNotDisabled()
+            && "orderId" in request.resource.data
+            && get(
+              /databases/$(database)/documents/tables/$(tableId)
+            ).data.status == "available"
+            && getAfter(
+              /databases/$(database)/documents/tables/$(tableId)
+            ).data.status == "occupied"
+            && getAfter(
+              /databases/$(database)/documents/tables/$(tableId)
+            ).data.updatedBy == request.auth.uid
+          )
+        );
+
+      // Prevent accidental deletion of ownership records.
+      allow delete: if false;
+    }
+
+    // =====================================================
+    // LUCKY DRAW OFFICIAL WINNER
+    // =====================================================
+
+    match /luckyDrawWinners/{winnerId} {
+
+      allow get: if (request.auth == null || accountNotDisabled())
+        && winnerId == "current";
+
+      allow list: if false;
+
+      allow create: if isAdmin()
+        && winnerId == "current"
+        && request.resource.data.keys().hasAll([
+          "orderId",
+          "drawnAt"
+        ])
+        && request.resource.data.keys().hasOnly([
+          "orderId",
+          "drawnAt"
+        ])
+        && request.resource.data.orderId is string
+        && request.resource.data.orderId.size() > 0
+        && exists(
+          /databases/$(database)/documents/luckyDrawEntries/$(request.resource.data.orderId)
+        )
+        && request.resource.data.drawnAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // =====================================================
+    // LUCKY DRAW ENTRY VALIDATION
+    // =====================================================
+
+    function validLuckyDrawEntry(entryId) {
+      let orderPath =
+        /databases/$(database)/documents/orders/$(entryId);
+
+      let settingsPath =
+        /databases/$(database)/documents/settings/public;
+
+      let campaignPath =
+        /databases/$(database)/documents/luckyDrawCampaigns/active;
+
+      return accountNotDisabled()
+        && request.resource.data.orderId == entryId
+        && request.resource.data.ownerUid == request.auth.uid
+
+        && request.resource.data.keys().hasAll([
+          "orderId",
+          "ownerUid",
+          "orderType",
+          "subtotal",
+          "tickets",
+          "enteredAt"
+        ])
+
+        && request.resource.data.keys().hasOnly([
+          "orderId",
+          "ownerUid",
+          "orderType",
+          "subtotal",
+          "tickets",
+          "enteredAt"
+        ])
+
+        && exists(orderPath)
+        && get(orderPath).data.ownerUid == request.auth.uid
+
+        && get(orderPath).data.type in [
+          "dine-in",
+          "waiting-lounge",
+          "takeaway"
+        ]
+
+        && request.resource.data.orderType
+          == get(orderPath).data.type
+
+        && get(orderPath).data.status == "completed"
+        && get(orderPath).data.paymentStatus == "paid"
+
+        && get(orderPath).data.get(
+          "luckyDrawEligibleSubtotal",
+          get(orderPath).data.subtotal
+        ) is number
+
+        && request.resource.data.subtotal
+          == get(orderPath).data.get(
+            "luckyDrawEligibleSubtotal",
+            get(orderPath).data.subtotal
+          )
+
+        && exists(campaignPath)
+        && get(campaignPath).data.config is map
+
+        && get(campaignPath).data.config.ticketsPerEntry is int
+        && get(campaignPath).data.config.ticketsPerEntry > 0
+        && request.resource.data.tickets
+          == get(campaignPath).data.config.ticketsPerEntry
+
+        && request.resource.data.enteredAt == request.time
+
+        && exists(settingsPath)
+        && get(settingsPath).data.settings.luckyDrawEnabled == true;
+    }
+
+    // =====================================================
+    // LUCKY DRAW CAMPAIGN
+    // =====================================================
+
+    match /luckyDrawCampaigns/{campaignId} {
+
+      allow get: if (request.auth == null || accountNotDisabled())
+        && campaignId == "active";
+
+      allow list: if false;
+
+      allow create, update: if isAdmin()
+        && campaignId == "active"
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.config is map
+        && request.resource.data.config.keys().hasAll([
+          "ticketsPerEntry",
+          "minimumSubtotal",
+          "maximumSubtotal",
+          "minimumItemPrice",
+          "maximumItemPrice",
+          "startDate",
+          "endDate"
+        ])
+        && request.resource.data.config.keys().hasOnly([
+          "ticketsPerEntry",
+          "minimumSubtotal",
+          "maximumSubtotal",
+          "minimumItemPrice",
+          "maximumItemPrice",
+          "startDate",
+          "endDate"
+        ])
+        && request.resource.data.config.ticketsPerEntry is int
+        && request.resource.data.config.ticketsPerEntry > 0
+        && request.resource.data.config.minimumSubtotal is number
+        && request.resource.data.config.maximumSubtotal is number
+        && request.resource.data.config.minimumItemPrice is number
+        && request.resource.data.config.maximumItemPrice is number
+        && request.resource.data.config.minimumSubtotal >= 0
+        && request.resource.data.config.maximumSubtotal
+          >= request.resource.data.config.minimumSubtotal
+        && request.resource.data.config.minimumItemPrice >= 0
+        && request.resource.data.config.maximumItemPrice
+          >= request.resource.data.config.minimumItemPrice
+        && request.resource.data.config.startDate is string
+        && request.resource.data.config.endDate is string;
+
+      allow delete: if false;
+    }
 
     // =====================================================
     // LUCKY DRAW ENTRIES
     // =====================================================
 
-  function validLuckyDrawEntry(entryId) {
-  let orderPath =
-    /databases/$(database)/documents/orders/$(entryId);
-
-  let settingsPath =
-    /databases/$(database)/documents/settings/public;
-
-  let campaignPath =
-    /databases/$(database)/documents/luckyDrawCampaigns/active;
-
-  return accountNotDisabled()
-
-    // The document ID must match the order ID.
-    && request.resource.data.orderId == entryId
-
-    // The entry must belong to the signed-in customer.
-    && request.resource.data.ownerUid == request.auth.uid
-
-    // Accept only the approved entry fields.
-    && request.resource.data.keys().hasAll([
-      "orderId",
-      "ownerUid",
-      "orderType",
-      "subtotal",
-      "tickets",
-      "enteredAt"
-    ])
-
-    && request.resource.data.keys().hasOnly([
-      "orderId",
-      "ownerUid",
-      "orderType",
-      "subtotal",
-      "tickets",
-      "enteredAt"
-    ])
-
-    // The original order must exist and belong to this customer.
-    && exists(orderPath)
-    && get(orderPath).data.ownerUid == request.auth.uid
-
-    // Only supported order types are eligible.
-    && get(orderPath).data.type in [
-      "dine-in",
-      "waiting-lounge",
-      "takeaway"
-    ]
-
-    && request.resource.data.orderType
-      == get(orderPath).data.type
-
-    // The original order must be completed and paid.
-    && get(orderPath).data.status == "completed"
-    && get(orderPath).data.paymentStatus == "paid"
-
-    // The eligible subtotal must be a valid number.
-    && get(orderPath).data.get(
-      "luckyDrawEligibleSubtotal",
-      get(orderPath).data.subtotal
-    ) is number
-
-    && request.resource.data.subtotal
-      == get(orderPath).data.get(
-        "luckyDrawEligibleSubtotal",
-        get(orderPath).data.subtotal
-      )
-
-    // The active campaign must exist.
-    && exists(campaignPath)
-    && get(campaignPath).data.config is map
-
-    // Tickets must match the Admin-configured amount.
-    && get(campaignPath).data.config.ticketsPerEntry is int
-    && get(campaignPath).data.config.ticketsPerEntry > 0
-    && request.resource.data.tickets
-      == get(campaignPath).data.config.ticketsPerEntry
-
-    // Timestamp must be generated by Firestore.
-    && request.resource.data.enteredAt == request.time
-
-    // Lucky Draw must be enabled in public settings.
-    && exists(settingsPath)
-    && get(settingsPath).data.settings.luckyDrawEnabled == true;
-}
-
-// =====================================================
-// LUCKY DRAW CAMPAIGN
-// =====================================================
-
-match /luckyDrawCampaigns/{campaignId} {
-
-  // Customers and guests can read only the active campaign.
-  allow get: if accountNotDisabled()
-    && campaignId == "active";
-
-  // Campaign collection queries are not allowed.
-  allow list: if false;
-
-  // Only Admins can create or update the active campaign.
-  allow create, update: if isAdmin()
-    && campaignId == "active"
-    && request.resource.data.updatedBy == request.auth.uid
-    && request.resource.data.config is map
-    && request.resource.data.config.keys().hasAll([
-      "ticketsPerEntry",
-      "minimumSubtotal",
-      "maximumSubtotal",
-      "minimumItemPrice",
-      "maximumItemPrice",
-      "startDate",
-      "endDate"
-    ])
-    && request.resource.data.config.keys().hasOnly([
-      "ticketsPerEntry",
-      "minimumSubtotal",
-      "maximumSubtotal",
-      "minimumItemPrice",
-      "maximumItemPrice",
-      "startDate",
-      "endDate"
-    ])
-    && request.resource.data.config.ticketsPerEntry is int
-    && request.resource.data.config.ticketsPerEntry > 0
-    && request.resource.data.config.minimumSubtotal is number
-    && request.resource.data.config.maximumSubtotal is number
-    && request.resource.data.config.minimumItemPrice is number
-    && request.resource.data.config.maximumItemPrice is number
-    && request.resource.data.config.minimumSubtotal >= 0
-    && request.resource.data.config.maximumSubtotal
-      >= request.resource.data.config.minimumSubtotal
-    && request.resource.data.config.minimumItemPrice >= 0
-    && request.resource.data.config.maximumItemPrice
-      >= request.resource.data.config.minimumItemPrice
-    && request.resource.data.config.startDate is string
-    && request.resource.data.config.endDate is string;
-
-  // Campaign documents cannot be deleted through the app.
-  allow delete: if false;
-}
-
     match /luckyDrawEntries/{entryId} {
 
-      // Customers can read their own entries.
-      // Admin can read all entries.
       allow get: if accountNotDisabled()
         && (
           !exists(
@@ -368,18 +491,14 @@ match /luckyDrawCampaigns/{campaignId} {
           || isAdmin()
         );
 
-      // Customers can query their own entries.
-      // Admin can query all entries.
       allow list: if accountNotDisabled()
         && (
           isAdmin()
           || resource.data.ownerUid == request.auth.uid
         );
 
-      // Only valid customer entries can be created.
       allow create: if validLuckyDrawEntry(entryId);
 
-      // Entries cannot be edited or deleted.
       allow update, delete: if false;
     }
 
@@ -389,14 +508,11 @@ match /luckyDrawCampaigns/{campaignId} {
 
     match /menu/{itemId} {
 
-      // Customers and guest sessions can read menu items.
-      allow read: if accountNotDisabled();
+      allow read: if true;
 
-      // Only an active Admin can create or update menu items.
-allow create, update: if isAdmin()
-  && request.resource.data.updatedBy == request.auth.uid;
+      allow create, update: if isAdmin()
+        && request.resource.data.updatedBy == request.auth.uid;
 
-      // Only an active Admin can delete menu items.
       allow delete: if isAdmin();
     }
 
@@ -406,21 +522,304 @@ allow create, update: if isAdmin()
 
     match /settings/{settingsId} {
 
-      // Signed-in customers, including guest sessions,
-      // can read public cafe settings.
-      allow get: if accountNotDisabled()
+      allow get: if (request.auth == null || accountNotDisabled())
         && settingsId == "public";
 
-      // No settings collection queries.
       allow list: if false;
 
-      // Only an active Firebase Admin can create or update settings.
       allow create, update: if isAdmin()
         && settingsId == "public"
         && request.resource.data.updatedBy == request.auth.uid
         && request.resource.data.settings is map;
 
-      // Settings cannot be deleted through the app.
+      allow delete: if false;
+    }
+
+    // =====================================================
+    // RESERVATIONS — PRIVATE CUSTOMER RECORDS
+    // =====================================================
+
+    match /reservations/{reservationId} {
+
+      // Customers can access only their own reservations.
+      // Staff and admins can access all reservations.
+      allow get, list: if accountNotDisabled()
+        && (
+          isStaffOrAdmin()
+          || resource.data.ownerUid == request.auth.uid
+        );
+
+      // Customers can create only their own pending reservation.
+      // The matching availability record must be created
+      // in the same Firestore transaction.
+      allow create: if accountNotDisabled()
+        && request.resource.data.keys().hasOnly([
+          "id",
+          "ownerUid",
+          "tableId",
+          "customerId",
+          "customerName",
+          "customerPhone",
+          "partySize",
+          "slot",
+          "status",
+          "payment",
+          "orderId",
+          "createdAt"
+        ])
+        && request.resource.data.keys().hasAll([
+          "id",
+          "ownerUid",
+          "tableId",
+          "customerName",
+          "customerPhone",
+          "partySize",
+          "slot",
+          "status",
+          "payment",
+          "createdAt"
+        ])
+        && request.resource.data.id == reservationId
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.tableId is string
+        && request.resource.data.customerName is string
+        && request.resource.data.customerPhone is string
+        && request.resource.data.partySize is int
+        && request.resource.data.partySize > 0
+        && request.resource.data.status == "pending"
+        && request.resource.data.createdAt is string
+
+        && request.resource.data.slot is map
+        && request.resource.data.slot.keys().hasOnly([
+          "date",
+          "startTime",
+          "endTime"
+        ])
+        && request.resource.data.slot.keys().hasAll([
+          "date",
+          "startTime",
+          "endTime"
+        ])
+        && request.resource.data.slot.date is string
+        && request.resource.data.slot.startTime is string
+        && request.resource.data.slot.endTime is string
+
+        && request.resource.data.payment is map
+        && request.resource.data.payment.keys().hasOnly([
+          "amountDue",
+          "amountPaid",
+          "status",
+          "method",
+          "transactionId",
+          "paidAt"
+        ])
+        && request.resource.data.payment.keys().hasAll([
+          "amountDue",
+          "amountPaid",
+          "status",
+          "method"
+        ])
+        && request.resource.data.payment.amountDue is number
+        && request.resource.data.payment.amountPaid is number
+        && request.resource.data.payment.status in [
+          "not-paid",
+          "partially-paid",
+          "fully-paid",
+          "refunded"
+        ]
+        && request.resource.data.payment.method in [
+          "no-payment",
+          "upi",
+          "card",
+          "cash"
+        ]
+
+        // Matching public availability record.
+        && getAfter(
+          /databases/$(database)/documents/reservationAvailability/$(reservationId)
+        ).data.id == reservationId
+        && getAfter(
+          /databases/$(database)/documents/reservationAvailability/$(reservationId)
+        ).data.tableId == request.resource.data.tableId
+        && getAfter(
+          /databases/$(database)/documents/reservationAvailability/$(reservationId)
+        ).data.date == request.resource.data.slot.date
+        && getAfter(
+          /databases/$(database)/documents/reservationAvailability/$(reservationId)
+        ).data.startTime == request.resource.data.slot.startTime
+        && getAfter(
+          /databases/$(database)/documents/reservationAvailability/$(reservationId)
+        ).data.endTime == request.resource.data.slot.endTime
+        && getAfter(
+          /databases/$(database)/documents/reservationAvailability/$(reservationId)
+        ).data.status == "pending";
+
+      // Only staff/admin can update reservation records.
+      // Owner identity cannot be changed.
+      // Availability status must be updated in the same transaction.
+      allow update: if accountNotDisabled()
+        && isStaffOrAdmin()
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.ownerUid is string
+        && getAfter(
+          /databases/$(database)/documents/reservationAvailability/$(reservationId)
+        ).data.status == request.resource.data.status;
+
+      allow delete: if false;
+    }
+
+    // =====================================================
+    // RESERVATION AVAILABILITY — PUBLIC SCHEDULE METADATA
+    // No customer name, phone number, or owner UID is stored.
+    // =====================================================
+
+    match /reservationAvailability/{reservationId} {
+
+      // Authenticated, non-disabled users can read availability.
+      allow get, list: if accountNotDisabled();
+
+      // Must be created together with its matching reservation.
+      allow create: if accountNotDisabled()
+        && request.resource.data.keys().hasOnly([
+          "id",
+          "tableId",
+          "date",
+          "startTime",
+          "endTime",
+          "status",
+          "createdAt"
+        ])
+        && request.resource.data.keys().hasAll([
+          "id",
+          "tableId",
+          "date",
+          "startTime",
+          "endTime",
+          "status",
+          "createdAt"
+        ])
+        && request.resource.data.id == reservationId
+        && request.resource.data.tableId is string
+        && request.resource.data.date is string
+        && request.resource.data.startTime is string
+        && request.resource.data.endTime is string
+        && request.resource.data.status == "pending"
+        && request.resource.data.createdAt is string
+
+        // Verify the paired private reservation belongs
+        // to the authenticated customer.
+        && getAfter(
+          /databases/$(database)/documents/reservations/$(reservationId)
+        ).data.ownerUid == request.auth.uid
+        && getAfter(
+          /databases/$(database)/documents/reservations/$(reservationId)
+        ).data.tableId == request.resource.data.tableId
+        && getAfter(
+          /databases/$(database)/documents/reservations/$(reservationId)
+        ).data.slot.date == request.resource.data.date
+        && getAfter(
+          /databases/$(database)/documents/reservations/$(reservationId)
+        ).data.slot.startTime == request.resource.data.startTime
+        && getAfter(
+          /databases/$(database)/documents/reservations/$(reservationId)
+        ).data.slot.endTime == request.resource.data.endTime
+        && getAfter(
+          /databases/$(database)/documents/reservations/$(reservationId)
+        ).data.status == "pending";
+
+      // Staff/admin can update only the status.
+      // The paired reservation must receive the same status.
+      allow update: if accountNotDisabled()
+        && isStaffOrAdmin()
+        && request.resource.data.diff(resource.data)
+          .affectedKeys().hasOnly(["status"])
+        && request.resource.data.status
+          == getAfter(
+            /databases/$(database)/documents/reservations/$(reservationId)
+          ).data.status;
+
+      allow delete: if false;
+    }
+
+    // =====================================================
+    // LUCKY DRAW PRIZES
+    // =====================================================
+
+    match /luckyDrawPrizes/{prizeId} {
+      allow get, list: if request.auth == null || accountNotDisabled();
+
+      allow create, update: if isAdmin()
+        && request.resource.data.id == prizeId
+        && request.resource.data.updatedBy == request.auth.uid;
+
+      allow delete: if isAdmin();
+    }
+
+    // =====================================================
+    // WAITING LOUNGE QUEUE
+    // =====================================================
+
+    match /queue/{queueId} {
+      allow get, list: if accountNotDisabled()
+        && (
+          isStaffOrAdmin()
+          || resource.data.ownerUid == request.auth.uid
+        );
+
+      allow create: if accountNotDisabled()
+        && request.resource.data.id == queueId
+        && request.resource.data.status == "waiting"
+        && request.resource.data.partySize is int
+        && request.resource.data.partySize > 0
+        && (
+          isStaffOrAdmin()
+          || request.resource.data.ownerUid == request.auth.uid
+        );
+
+      allow update: if accountNotDisabled()
+        && request.resource.data.id == resource.data.id
+        && (
+          isStaffOrAdmin()
+          || (
+            resource.data.ownerUid == request.auth.uid
+            && request.resource.data.ownerUid == resource.data.ownerUid
+            && request.resource.data.status == "cancelled"
+            && resource.data.status in ["waiting", "table-ready"]
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // =====================================================
+    // GAMING SESSIONS
+    // =====================================================
+
+    match /gamingSessions/{sessionId} {
+      allow get, list: if accountNotDisabled()
+        && (
+          isStaffOrAdmin()
+          || resource.data.ownerUid == request.auth.uid
+        );
+
+      allow create: if accountNotDisabled()
+        && request.resource.data.id == sessionId
+        && (
+          isStaffOrAdmin()
+          || request.resource.data.ownerUid == request.auth.uid
+        );
+
+      allow update: if accountNotDisabled()
+        && request.resource.data.id == resource.data.id
+        && (
+          isStaffOrAdmin()
+          || (
+            resource.data.ownerUid == request.auth.uid
+            && request.resource.data.ownerUid == resource.data.ownerUid
+          )
+        );
+
       allow delete: if false;
     }
 
@@ -428,8 +827,6 @@ allow create, update: if isAdmin()
     // DEFAULT DENY
     // =====================================================
 
-    // All other database access is denied.
-    // This includes old Ludo and Carrom room documents.
     match /{document=**} {
       allow read, write: if false;
     }

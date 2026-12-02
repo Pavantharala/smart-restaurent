@@ -4,6 +4,7 @@ import {
   onSnapshot,
   serverTimestamp,
   setDoc,
+  type Firestore,
   type Unsubscribe,
 } from "firebase/firestore";
 
@@ -23,9 +24,10 @@ export function subscribeToPublicSettings(
   onSettings: (settings: CafeSettings) => void,
   onMissing: () => void,
   onError: (error: Error) => void,
+  firestore: Firestore = db,
 ): Unsubscribe {
   const settingsRef = doc(
-    db,
+    firestore,
     SETTINGS_COLLECTION,
     SETTINGS_DOCUMENT,
   );

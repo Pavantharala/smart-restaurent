@@ -2,6 +2,7 @@
 // SMART CAFE - STAFF LAYOUT
 // ============================================================
 
+import { Suspense } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { useSettings } from "../context/SettingsContext";
 import { useAuth } from "../context/AuthContext";
@@ -71,7 +72,9 @@ export default function StaffLayout() {
 
       {/* STAFF PAGE CONTENT */}
       <main className="staff-content">
-        <Outlet />
+        <Suspense fallback={<div style={{ padding: "24px" }}>Loading...</div>}>
+          <Outlet />
+        </Suspense>
       </main>
     </div>
   );

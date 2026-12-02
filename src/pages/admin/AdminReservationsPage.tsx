@@ -133,7 +133,7 @@ export default function AdminReservationsPage() {
   // DO NOT CANCEL THE LINKED QUEUE ENTRY AGAIN HERE.
   // =======================================================
 
-  function handleCancel(reservationId: string) {
+  async function handleCancel(reservationId: string) {
     const reservation = reservations.find(
       (item) => item.id === reservationId,
     );
@@ -174,7 +174,7 @@ export default function AdminReservationsPage() {
       // ReservationContext dispatches the cancellation event.
       // QueueContext coordinates queue and table changes.
       const reservationCancelled =
-        cancelReservation(reservationId);
+        await cancelReservation(reservationId);
 
       if (reservationCancelled === false) {
         alert(

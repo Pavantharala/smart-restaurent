@@ -8,10 +8,12 @@ import {
   runTransaction,
   updateDoc,
   where,
+  type Firestore,
   type Unsubscribe,
 } from "firebase/firestore";
 
 import { db } from "../firebase";
+
 import type {
   Order,
   OrderItem,
@@ -20,20 +22,22 @@ import type {
 
 const ORDERS_COLLECTION = "orders";
 
-// Only newly created Firebase-owned orders belong in this collection.
-// Historical orders without ownerUid remain legacy records.
 export type FirestoreOrder = Order & {
   ownerUid: string;
 };
 
-// Remove undefined values because Firestore does not accept them.
-// Also avoid storing large Base64 images in order documents.
+// ============================================================
+// CLEAN ORDER DATA
+// ============================================================
+
 function cleanOrderItem(item: OrderItem): OrderItem {
   const { image, ...itemWithoutImage } = item;
 
   return {
     ...itemWithoutImage,
-    ...(image && !image.startsWith("data:") ? { image } : {}),
+    ...(image && !image.startsWith("data:")
+      ? { image }
+      : {}),
   };
 }
 
@@ -59,22 +63,32 @@ function removeUndefined(value: unknown): unknown {
 
 function prepareOrder(order: FirestoreOrder): FirestoreOrder {
   if (!order.ownerUid || !order.id) {
-    throw new Error("Order ID and Firebase owner UID are required.");
+    throw new Error(
+      "Order ID and Firebase owner UID are required.",
+    );
   }
 
   const prepared = {
     ...order,
+
     items: order.items.map(cleanOrderItem),
-    additionalItems: (order.additionalItems ?? []).map(cleanOrderItem),
-    additionalBatches: (order.additionalBatches ?? []).map((batch) => ({
+
+    additionalItems: (
+      order.additionalItems ?? []
+    ).map(cleanOrderItem),
+
+    additionalBatches: (
+      order.additionalBatches ?? []
+    ).map((batch) => ({
       ...batch,
       items: batch.items.map(cleanOrderItem),
     })),
   };
 
-  const cleaned = removeUndefined(prepared) as FirestoreOrder;
+  const cleaned = removeUndefined(
+    prepared,
+  ) as FirestoreOrder;
 
-  // Leave room below Firestore's 1 MiB document limit.
   const documentSize = new TextEncoder().encode(
     JSON.stringify(cleaned),
   ).length;
@@ -88,14 +102,26 @@ function prepareOrder(order: FirestoreOrder): FirestoreOrder {
   return cleaned;
 }
 
-// Create only. Never overwrite an existing order with the same ID.
+// ============================================================
+// CREATE ORDER
+// ============================================================
+
+// Default: primary Staff/Admin Firestore.
+// Customer checkout will explicitly pass customerDb.
+
 export async function createFirestoreOrder(
   order: FirestoreOrder,
+  firestore: Firestore = db,
 ): Promise<void> {
   const prepared = prepareOrder(order);
-  const orderRef = doc(db, ORDERS_COLLECTION, prepared.id);
 
-  await runTransaction(db, async (transaction) => {
+  const orderRef = doc(
+    firestore,
+    ORDERS_COLLECTION,
+    prepared.id,
+  );
+
+  await runTransaction(firestore, async (transaction) => {
     const existingOrder = await transaction.get(orderRef);
 
     if (existingOrder.exists()) {
@@ -106,45 +132,140 @@ export async function createFirestoreOrder(
   });
 }
 
-// Update an existing order without changing its original ID or owner.
+// ============================================================
+// UPDATE COMPLETE ORDER
+// ============================================================
+
 export async function updateFirestoreOrder(
   order: FirestoreOrder,
+  firestore: Firestore = db,
 ): Promise<void> {
   const prepared = prepareOrder(order);
-  const orderRef = doc(db, ORDERS_COLLECTION, prepared.id);
 
-  const { id, ownerUid, ...orderFields } = prepared;
+  const orderRef = doc(
+    firestore,
+    ORDERS_COLLECTION,
+    prepared.id,
+  );
+
+  const {
+    id: _id,
+    ownerUid,
+    ...orderFields
+  } = prepared;
 
   const existingOrder = await getDoc(orderRef);
 
   if (!existingOrder.exists()) {
-    throw new Error("The order does not exist in Firestore.");
+    throw new Error(
+      "The order does not exist in Firestore.",
+    );
   }
 
   if (existingOrder.data().ownerUid !== ownerUid) {
-    throw new Error("The order owner does not match.");
+    throw new Error(
+      "The order owner does not match.",
+    );
   }
 
   await updateDoc(orderRef, orderFields);
 }
 
-// Kitchen can update only the main order status and timestamp.
-// Payment, customer, item and pricing fields are never written here.
+// ============================================================
+// TRANSACTIONAL ORDER UPDATE
+// ============================================================
+
+// Used by Staff/Admin order management and payment workflows.
+// Database defaults to the primary Staff/Admin connection.
+
+export async function updateFirestoreOrderTransaction(
+  orderId: string,
+  ownerUid: string,
+  updateOrder: (
+    currentOrder: FirestoreOrder,
+  ) => FirestoreOrder,
+  firestore: Firestore = db,
+): Promise<FirestoreOrder> {
+  const orderRef = doc(
+    firestore,
+    ORDERS_COLLECTION,
+    orderId,
+  );
+
+  return runTransaction(firestore, async (transaction) => {
+    const snapshot = await transaction.get(orderRef);
+
+    if (!snapshot.exists()) {
+      throw new Error(
+        "The order does not exist in Firestore.",
+      );
+    }
+
+    const currentOrder = snapshot.data() as FirestoreOrder;
+
+    if (currentOrder.ownerUid !== ownerUid) {
+      throw new Error(
+        "The order owner does not match.",
+      );
+    }
+
+    const updatedOrder = prepareOrder(
+      updateOrder(currentOrder),
+    );
+
+    if (
+      updatedOrder.id !== orderId ||
+      updatedOrder.ownerUid !== ownerUid
+    ) {
+      throw new Error(
+        "An order update cannot change its ID or owner.",
+      );
+    }
+
+    const {
+      id: _id,
+      ownerUid: _savedOwnerUid,
+      ...orderFields
+    } = updatedOrder;
+
+    transaction.update(orderRef, orderFields);
+
+    return updatedOrder;
+  });
+}
+
+// ============================================================
+// UPDATE ORDER STATUS
+// ============================================================
+
+// Used by the restricted Kitchen status workflow.
+// Defaults to the primary database.
+
 export async function updateFirestoreOrderStatus(
   orderId: string,
   ownerUid: string,
   status: OrderStatus,
   updatedAt: string,
+  firestore: Firestore = db,
 ): Promise<void> {
-  const orderRef = doc(db, ORDERS_COLLECTION, orderId);
+  const orderRef = doc(
+    firestore,
+    ORDERS_COLLECTION,
+    orderId,
+  );
+
   const existingOrder = await getDoc(orderRef);
 
   if (!existingOrder.exists()) {
-    throw new Error("The order does not exist in Firestore.");
+    throw new Error(
+      "The order does not exist in Firestore.",
+    );
   }
 
   if (existingOrder.data().ownerUid !== ownerUid) {
-    throw new Error("The order owner does not match.");
+    throw new Error(
+      "The order owner does not match.",
+    );
   }
 
   await updateDoc(orderRef, {
@@ -153,15 +274,21 @@ export async function updateFirestoreOrderStatus(
   });
 }
 
-// Customers can subscribe only to orders matching their Firebase UID.
-// Firestore rules must enforce this restriction too.
+// ============================================================
+// CUSTOMER ORDER SUBSCRIPTION
+// ============================================================
+
+// Customer UID must be used with customerDb.
+// The database defaults to primary db until explicitly passed.
+
 export function subscribeToCustomerOrders(
   ownerUid: string,
   onOrders: (orders: FirestoreOrder[]) => void,
   onError: (error: Error) => void,
+  firestore: Firestore = db,
 ): Unsubscribe {
   const ordersQuery = query(
-    collection(db, ORDERS_COLLECTION),
+    collection(firestore, ORDERS_COLLECTION),
     where("ownerUid", "==", ownerUid),
   );
 
@@ -170,7 +297,8 @@ export function subscribeToCustomerOrders(
     (snapshot) => {
       onOrders(
         snapshot.docs.map(
-          (orderDocument) => orderDocument.data() as FirestoreOrder,
+          (orderDocument) =>
+            orderDocument.data() as FirestoreOrder,
         ),
       );
     },
@@ -178,18 +306,24 @@ export function subscribeToCustomerOrders(
   );
 }
 
-// Staff/admin subscription.
-// Actual authorization must be enforced by Firestore security rules.
+// ============================================================
+// STAFF / ADMIN / KITCHEN ORDER SUBSCRIPTION
+// ============================================================
+
+// Staff roles continue using the primary database.
+
 export function subscribeToStaffOrders(
   onOrders: (orders: FirestoreOrder[]) => void,
   onError: (error: Error) => void,
+  firestore: Firestore = db,
 ): Unsubscribe {
   return onSnapshot(
-    collection(db, ORDERS_COLLECTION),
+    collection(firestore, ORDERS_COLLECTION),
     (snapshot) => {
       onOrders(
         snapshot.docs.map(
-          (orderDocument) => orderDocument.data() as FirestoreOrder,
+          (orderDocument) =>
+            orderDocument.data() as FirestoreOrder,
         ),
       );
     },

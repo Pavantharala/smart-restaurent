@@ -1259,7 +1259,7 @@ async function handleSubmit(
                   <span className="checkout-choice-copy">
                     <strong>Waiting Lounge</strong>
                     <small>
-                      Join the queue while you wait
+                      Join the table queue &amp; play games while you wait
                     </small>
                   </span>
 
@@ -1595,7 +1595,7 @@ async function handleSubmit(
                 <h2>Payment method</h2>
 
                 <p>
-                  Choose an available payment option.
+                  Choose an available payment option (dine-in &amp; takeaway are paid at counter or via UPI when enabled).
                 </p>
               </div>
             </div>

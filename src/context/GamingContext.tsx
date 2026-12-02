@@ -16,7 +16,15 @@ import type {
   GamingSessionStatus,
 } from "../types/Gaming";
 
+import { onAuthStateChanged } from "firebase/auth";
+import { customerAuth, customerDb, db } from "../firebase";
+import { useAuth } from "./AuthContext";
 import { useSettings } from "./SettingsContext";
+import {
+  saveFirestoreGamingSession,
+  subscribeToCustomerGamingSessions,
+  subscribeToStaffGamingSessions,
+} from "../services/gamingFirestore";
 
 // =========================================================
 // SMART CAFE - GAMING CONTEXT
@@ -223,6 +231,7 @@ export function GamingProvider({
 }: {
   children: ReactNode;
 }) {
+  const { user, role, loading: authLoading } = useAuth();
   const { settings } = useSettings();
 
   const [sessions, setSessions] =
@@ -276,10 +285,131 @@ export function GamingProvider({
       sessionsRef.current = nextSessions;
       setSessions(nextSessions);
 
+      const changedSessions = nextSessions.filter((session) => {
+        const prev = currentSessions.find((item) => item.id === session.id);
+        return !prev || JSON.stringify(prev) !== JSON.stringify(session);
+      });
+
+      if (changedSessions.length > 0 && !user?.uid.startsWith("local-")) {
+        const isStaffOrAdmin =
+          Boolean(user?.uid) &&
+          (role === "admin" || role === "staff");
+        const targetDb = isStaffOrAdmin ? db : customerDb;
+        const ownerUid = isStaffOrAdmin
+          ? user?.uid
+          : customerAuth.currentUser?.uid;
+
+        if (isStaffOrAdmin || ownerUid) {
+          changedSessions.forEach((session) => {
+            void saveFirestoreGamingSession(
+              session,
+              ownerUid,
+              targetDb,
+            ).catch((error) => {
+              console.error(
+                "Smart Cafe: Failed to sync gaming session to Firestore:",
+                error,
+              );
+            });
+          });
+        }
+      }
+
       return true;
     },
-    [],
+    [user?.uid, role],
   );
+
+  // Subscribe to shared Firestore gaming sessions.
+  useEffect(() => {
+    if (authLoading || user?.uid.startsWith("local-")) {
+      return;
+    }
+
+    if ((role === "admin" || role === "staff") && user?.uid) {
+      return subscribeToStaffGamingSessions(
+        (remoteSessions) => {
+          if (remoteSessions.length === 0) return;
+
+          try {
+            localStorage.setItem(
+              GAMING_STORAGE_KEY,
+              JSON.stringify(remoteSessions),
+            );
+          } catch {
+            // Ignore local cache failures.
+          }
+
+          sessionsRef.current = remoteSessions;
+          setSessions(remoteSessions);
+        },
+        (error) => {
+          console.error(
+            "Smart Cafe: Staff gaming sync failed:",
+            error,
+          );
+        },
+        db,
+      );
+    }
+
+    let unsubscribeGaming: (() => void) | undefined;
+
+    const unsubscribeAuth = onAuthStateChanged(
+      customerAuth,
+      (customerUser) => {
+        unsubscribeGaming?.();
+        unsubscribeGaming = undefined;
+
+        if (!customerUser) {
+          return;
+        }
+
+        unsubscribeGaming = subscribeToCustomerGamingSessions(
+          customerUser.uid,
+          (remoteSessions) => {
+            if (remoteSessions.length === 0) return;
+
+            const merged = [...sessionsRef.current];
+            remoteSessions.forEach((remoteSession) => {
+              const idx = merged.findIndex(
+                (item) => item.id === remoteSession.id,
+              );
+              if (idx >= 0) {
+                merged[idx] = remoteSession;
+              } else {
+                merged.push(remoteSession);
+              }
+            });
+
+            try {
+              localStorage.setItem(
+                GAMING_STORAGE_KEY,
+                JSON.stringify(merged),
+              );
+            } catch {
+              // Ignore local cache failures.
+            }
+
+            sessionsRef.current = merged;
+            setSessions(merged);
+          },
+          (error) => {
+            console.error(
+              "Smart Cafe: Customer gaming sync failed:",
+              error,
+            );
+          },
+          customerDb,
+        );
+      },
+    );
+
+    return () => {
+      unsubscribeAuth();
+      unsubscribeGaming?.();
+    };
+  }, [authLoading, user?.uid, role]);
 
   // =======================================================
   // SYNCHRONIZE OTHER TABS

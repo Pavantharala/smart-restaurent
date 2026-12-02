@@ -15,7 +15,7 @@
 // =========================================================
 
 import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useSettings } from "../../context/SettingsContext";
 
 import {
@@ -43,6 +43,7 @@ export default function GamingPage() {
     useSearchParams();
 
   const {
+    sessions,
     getGamingSessionById,
     getGamingSessionByOrderId,
     getRemainingSeconds,
@@ -66,12 +67,19 @@ export default function GamingPage() {
   // FIND SESSION
   // =========================================================
 
+  const fallbackActiveSession = !sessionId && !orderId
+    ? sessions.find(
+        (session) =>
+          session.status === "active" || session.status === "closing",
+      )
+    : undefined;
+
   const gamingSession =
     sessionId
       ? getGamingSessionById(sessionId)
       : orderId
         ? getGamingSessionByOrderId(orderId)
-        : undefined;
+        : fallbackActiveSession;
 
   // =========================================================
   // FIND ORDER
@@ -164,53 +172,115 @@ export default function GamingPage() {
     return (
       <div
         style={{
-          minHeight: "100vh",
+          minHeight: "70vh",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          padding: "24px",
-          background: "#f5f5f5",
+          padding: "32px 20px",
+          background: "#f7f4ef",
         }}
       >
         <div
           style={{
             width: "100%",
-            maxWidth: "500px",
-            padding: "32px",
-            borderRadius: "16px",
+            maxWidth: "680px",
+            padding: "36px 28px",
+            borderRadius: "20px",
             background: "#fff",
-            border: "1px solid #ddd",
+            border: "1px solid #e8dfd3",
+            boxShadow: "0 10px 28px rgba(56, 39, 25, 0.06)",
             textAlign: "center",
           }}
         >
-          <h1>
-            Gaming Unavailable
+          <p
+            style={{
+              margin: "0 0 8px",
+              color: "#bd8b50",
+              fontSize: "11px",
+              fontWeight: 800,
+              letterSpacing: "0.14em",
+              textTransform: "uppercase",
+            }}
+          >
+            {settings.restaurantName} Gaming Zone
+          </p>
+
+          <h1 style={{ margin: "0 0 12px", color: "#493322" }}>
+            {!gamingSession ? "Start a Gaming Session" : "Gaming Unavailable"}
           </h1>
 
           <p
             style={{
-              marginTop: "12px",
-              color: "#666",
+              margin: "0 auto 20px",
+              maxWidth: "520px",
+              color: "#6b5f54",
+              lineHeight: 1.65,
             }}
           >
-            {error}
+            {!gamingSession
+              ? "Games are unlocked automatically when you place a Dine-In or Waiting Lounge order. Once your order is confirmed and paid, open Play Games from your Order Confirmation or My Orders page."
+              : error}
           </p>
 
-          <button
-            type="button"
-            onClick={() =>
-              navigate("/")
-            }
+          <div
             style={{
-              marginTop: "20px",
-              padding: "10px 18px",
-              border: "none",
-              borderRadius: "8px",
-              cursor: "pointer",
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
+              gap: "12px",
+              margin: "22px 0 26px",
+              textAlign: "left",
             }}
           >
-            Back
-          </button>
+            {[...singlePlayerGames, ...multiplayerGames].map((game) => (
+              <div
+                key={game.id}
+                style={{
+                  padding: "14px",
+                  borderRadius: "12px",
+                  background: "#faf8f5",
+                  border: "1px solid #eee6dd",
+                }}
+              >
+                <strong style={{ display: "block", color: "#30251e", fontSize: "14px" }}>
+                  {game.name}
+                </strong>
+                <small style={{ color: "#82766d", fontSize: "12px" }}>
+                  {game.category === "single-player" ? "Single Player" : "Multiplayer"} — {game.description}
+                </small>
+              </div>
+            ))}
+          </div>
+
+          <div style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: "12px" }}>
+            <Link
+              to="/menu"
+              style={{
+                padding: "11px 20px",
+                borderRadius: "10px",
+                background: "#493322",
+                color: "#fff",
+                fontWeight: 700,
+                textDecoration: "none",
+              }}
+            >
+              Order Food to Play
+            </Link>
+
+            <Link
+              to="/orders"
+              style={{
+                padding: "11px 20px",
+                borderRadius: "10px",
+                background: "#fff",
+                color: "#493322",
+                border: "1px solid #dfd4c8",
+                fontWeight: 700,
+                textDecoration: "none",
+              }}
+            >
+              View My Orders
+            </Link>
+          </div>
         </div>
       </div>
     );

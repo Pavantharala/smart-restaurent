@@ -89,6 +89,9 @@ export interface QueueEntry {
 
   id: string;
 
+    // Firebase account associated with this queue entry.
+  // Older entries may not have this field.
+  ownerUid?: string;
 
   // -------------------------------------------------------
   // CUSTOMER / GUEST ID

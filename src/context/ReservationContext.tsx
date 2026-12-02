@@ -20,11 +20,28 @@ import { useTable } from "./TableContext";
 import { useSettings } from "./SettingsContext";
 import { recordStaffHistoryEvent } from "../utils/staffHistory";
 
+import { onAuthStateChanged } from "firebase/auth";
+
 import {
   createDefaultPayment,
   normalizePayment,
   normalizeReservations,
 } from "../utils/reservationUtils";
+
+import {
+  db,
+  customerAuth,
+  customerDb,
+} from "../firebase";
+
+import { useAuth } from "./AuthContext";
+
+import {
+  createFirestoreReservation,
+  subscribeToCustomerReservations,
+  subscribeToStaffReservations,
+  updateFirestoreReservation,
+} from "../services/reservationFirestore";
 
 const RESERVATION_STORAGE_KEY = "smart-cafe-table-reservations";
 
@@ -42,6 +59,7 @@ export interface CreateReservationInput {
   tableId: string;
   customerName: string;
   customerId?: string;
+  ownerUid?: string;
   customerPhone: string;
   partySize: number;
   slot: TableReservationSlot;
@@ -58,10 +76,10 @@ interface ReservationContextValue {
   reservations: TableReservation[];
 
   createReservation: (
-    input: CreateReservationInput,
-  ) => TableReservation | null;
+  input: CreateReservationInput,
+) => Promise<TableReservation | null>;
 
-  cancelReservation: (reservationId: string) => boolean;
+  cancelReservation: (reservationId: string) => Promise<boolean>;
   confirmReservation: (reservationId: string) => boolean;
 
   checkInReservation: (reservationId: string) => boolean;
@@ -489,6 +507,7 @@ export function ReservationProvider({
 }) {
   const { tables } = useTable();
   const { settings } = useSettings();
+  const { user, role } = useAuth();
 
   const [reservations, setReservations] =
     useState<TableReservation[]>(() => {
@@ -515,6 +534,68 @@ export function ReservationProvider({
   useEffect(() => {
     reservationsRef.current = reservations;
   }, [reservations]);
+
+  useEffect(() => {
+  let unsubscribeReservations: (() => void) | undefined;
+
+  if (
+    (role === "admin" || role === "staff") &&
+    user &&
+    !user.uid.startsWith("local-")
+  ) {
+    unsubscribeReservations = subscribeToStaffReservations(
+      (nextReservations) => {
+        reservationsRef.current = nextReservations;
+        setReservations(nextReservations);
+      },
+      (error) => {
+        console.error(
+          "Failed to sync staff reservations:",
+          error,
+        );
+      },
+      db,
+    );
+
+    return () => {
+      unsubscribeReservations?.();
+    };
+  }
+
+  const unsubscribeAuth = onAuthStateChanged(
+    customerAuth,
+    (customerUser) => {
+      unsubscribeReservations?.();
+      unsubscribeReservations = undefined;
+
+      if (!customerUser) {
+        reservationsRef.current = [];
+        setReservations([]);
+        return;
+      }
+
+      unsubscribeReservations = subscribeToCustomerReservations(
+        customerUser.uid,
+        (nextReservations) => {
+          reservationsRef.current = nextReservations;
+          setReservations(nextReservations);
+        },
+        (error) => {
+          console.error(
+            "Failed to sync customer reservations:",
+            error,
+          );
+        },
+        customerDb,
+      );
+    },
+  );
+
+  return () => {
+    unsubscribeAuth();
+    unsubscribeReservations?.();
+  };
+}, [role, user]);
 
   // =======================================================
   // CENTRALIZED PERSISTENCE
@@ -664,9 +745,9 @@ export function ReservationProvider({
   // CREATE RESERVATION
   // =======================================================
 
-  const createReservation = (
-    input: CreateReservationInput,
-  ): TableReservation | null => {
+  const createReservation = async (
+  input: CreateReservationInput,
+): Promise<TableReservation | null> => {
     if (!input || typeof input !== "object") {
       return null;
     }
@@ -816,6 +897,12 @@ export function ReservationProvider({
       id: `RES-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
       tableId: input.tableId,
 
+      ownerUid:
+    typeof input.ownerUid === "string" &&
+    input.ownerUid.trim()
+      ? input.ownerUid.trim()
+      : undefined,
+      
       customerId:
         typeof input.customerId === "string" &&
         input.customerId.trim()
@@ -834,19 +921,31 @@ export function ReservationProvider({
       createdAt: new Date().toISOString(),
     };
 
-    const nextReservations = [
-      ...reservationsRef.current,
-      reservation,
-    ];
+    try {
+  await createFirestoreReservation(
+    reservation,
+    customerDb,
+    settings.reservationTurnoverBufferMinutes,
+  );
+} catch (error) {
+  console.error(
+    "Firestore reservation creation failed:",
+    error,
+  );
+  return null;
+}
 
-    if (
-      !persistReservations(
-        nextReservations,
-        "reservation creation",
-      )
-    ) {
-      return null;
-    }
+const nextReservations = [
+  ...reservationsRef.current,
+  reservation,
+];
+
+// Local storage is only a cache.
+// Firestore is the primary reservation record.
+persistReservations(
+  nextReservations,
+  "reservation creation",
+);
 
     reservationsRef.current = nextReservations;
     setReservations(nextReservations);
@@ -896,67 +995,98 @@ export function ReservationProvider({
   // PERSISTENT STATUS UPDATE
   // =======================================================
 
-  const updateReservationStatus = (
-    reservationId: string,
-    nextStatus: TableReservationStatus,
-  ): boolean => {
-    const currentReservations = reservationsRef.current;
+  const updateReservationStatus = async (
+  reservationId: string,
+  nextStatus: TableReservationStatus,
+): Promise<boolean> => {
+  const currentReservations = reservationsRef.current;
 
-    const reservation = currentReservations.find(
-      (item) => item.id === reservationId,
-    );
-
-    if (!reservation) {
-  return false;
-}
-
-// Never cancel a reservation while an order is still linked.
-if (reservation.orderId) {
-  console.warn(
-    "Reservation cancellation blocked because an order is still linked.",
-    { reservationId },
+  const reservation = currentReservations.find(
+    (item) => item.id === reservationId,
   );
-  return false;
-}
 
-    const allowedTransitions =
-      ALLOWED_RESERVATION_TRANSITIONS[reservation.status];
+  if (!reservation) {
+    return false;
+  }
 
-    if (!allowedTransitions.includes(nextStatus)) {
-      console.warn(
-        `Invalid reservation transition: ${reservation.status} -> ${nextStatus}`,
-      );
-
-      return false;
-    }
-
-    const nextReservations = currentReservations.map(
-      (item) =>
-        item.id === reservationId
-          ? { ...item, status: nextStatus }
-          : item,
+  // Never change a reservation while an order is linked,
+  // except when completing its matching checked-in order.
+  if (reservation.orderId && nextStatus !== "completed") {
+    console.warn(
+      "Reservation status update blocked because an order is still linked.",
+      { reservationId, nextStatus },
     );
+    return false;
+  }
 
-    if (
-      !persistReservations(
-        nextReservations,
-        `status update to ${nextStatus}`,
-      )
-    ) {
-      return false;
-    }
+  if (
+    reservation.orderId &&
+    (reservation.status !== "checked-in" ||
+      nextStatus !== "completed")
+  ) {
+    return false;
+  }
 
-    reservationsRef.current = nextReservations;
-    setReservations(nextReservations);
+  const allowedTransitions =
+    ALLOWED_RESERVATION_TRANSITIONS[reservation.status];
 
-    return true;
+  if (!allowedTransitions.includes(nextStatus)) {
+    console.warn(
+      `Invalid reservation transition: ${reservation.status} -> ${nextStatus}`,
+    );
+    return false;
+  }
+
+  const updatedReservation = {
+    ...reservation,
+    status: nextStatus,
   };
 
+  // Real staff/admin sessions must save to Firestore first.
+  const isLocalSession = user?.uid.startsWith("local-") === true;
+  const isStaffSession =
+    (role === "admin" || role === "staff") && !!user;
+
+  if (isStaffSession && !isLocalSession) {
+    try {
+      await updateFirestoreReservation(updatedReservation, db);
+    } catch (error) {
+      console.error(
+        "Failed to save reservation status to Firestore:",
+        error,
+      );
+      return false;
+    }
+  } else if (!isLocalSession) {
+    // Customer cancellation will get its own restricted
+    // Firestore operation in the next step.
+    return false;
+  }
+
+  const nextReservations = currentReservations.map((item) =>
+    item.id === reservationId ? updatedReservation : item,
+  );
+
+  if (
+    !persistReservations(
+      nextReservations,
+      `status update to ${nextStatus}`,
+    )
+  ) {
+    return false;
+  }
+
+  reservationsRef.current = nextReservations;
+  setReservations(nextReservations);
+
+  return true;
+};
+ 
   // =======================================================
   // AUTOMATIC RESERVATION EXPIRY
   // =======================================================
 
-  const processAutomaticReservationExpiry = () => {
+  const processAutomaticReservationExpiry = async () => {
     if (settings.reservationAutoExpiryEnabled !== true) {
       return;
     }
@@ -1008,7 +1138,7 @@ if (reservation.orderId) {
         return now >= expiryTime;
       });
 
-    expiredReservations.forEach((expiredReservation) => {
+    for (const expiredReservation of expiredReservations) {
       const currentReservation =
         reservationsRef.current.find(
           (item) => item.id === expiredReservation.id,
@@ -1021,7 +1151,7 @@ if (reservation.orderId) {
         ) ||
         currentReservation.orderId
       ) {
-        return;
+        continue;
       }
 
       const detail: {
@@ -1030,7 +1160,8 @@ if (reservation.orderId) {
         handled: boolean;
         success: boolean;
         reason?: string;
-        commitReservation: () => boolean;
+        completion?: Promise<boolean>;
+        commitReservation: () => Promise<boolean>;
       } = {
         reservationId: currentReservation.id,
         tableId: currentReservation.tableId,
@@ -1049,7 +1180,7 @@ if (reservation.orderId) {
             ) ||
             latest.orderId
           ) {
-            return false;
+            return Promise.resolve(false);
           }
 
           return updateReservationStatus(
@@ -1066,6 +1197,10 @@ if (reservation.orderId) {
         ),
       );
 
+      if (detail.completion) {
+        await detail.completion;
+      }
+
       if (!detail.handled || !detail.success) {
         console.warn(
           "Automatic reservation expiry skipped because coordinated queue/table/reservation persistence failed.",
@@ -1075,7 +1210,7 @@ if (reservation.orderId) {
           },
         );
 
-        return;
+        continue;
       }
 
       recordReservationEvent(
@@ -1084,7 +1219,7 @@ if (reservation.orderId) {
         "Reservation Automatically Expired",
         `Reservation ${currentReservation.id} expired after its scheduled end time and the configured ${graceMinutes}-minute grace period.`,
       );
-    });
+    }
   };
 
   // =======================================================
@@ -1317,9 +1452,9 @@ if (reservation.orderId) {
   // CANCEL RESERVATION
   // =======================================================
 
-  const cancelReservation = (
+  const cancelReservation = async (
     reservationId: string,
-  ): boolean => {
+  ): Promise<boolean> => {
     const reservation = reservationsRef.current.find(
       (item) => item.id === reservationId,
     );
@@ -1345,7 +1480,8 @@ if (reservation.orderId) {
       handled: boolean;
       success: boolean;
       reason?: string;
-      commitReservation: () => boolean;
+      completion?: Promise<boolean>;
+      commitReservation: () => Promise<boolean>;
     } = {
       reservationId,
       tableId: reservation.tableId,
@@ -1364,7 +1500,7 @@ if (reservation.orderId) {
           latest.status
         ].includes("cancelled")
       ) {
-          return false;
+          return Promise.resolve(false);
         }
 
         return updateReservationStatus(
@@ -1380,6 +1516,10 @@ if (reservation.orderId) {
         { detail },
       ),
     );
+
+    if (detail.completion) {
+      await detail.completion;
+    }
 
     if (!detail.handled || !detail.success) {
       console.warn(

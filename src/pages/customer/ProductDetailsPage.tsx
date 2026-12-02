@@ -24,7 +24,7 @@ import {
   X,
 } from "lucide-react";
 
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   Link,
@@ -79,7 +79,9 @@ export default function ProductDetailsPage() {
     setSpecialInstructions,
   ] = useState("");
 
-  const [imageFailed, setImageFailed] = useState(false);
+  const [failedImageSrc, setFailedImageSrc] = useState<string | null>(null);
+  const [addedToCart, setAddedToCart] = useState(false);
+  const addedTimerRef = useRef<number | null>(null);
 
   // Find the currently selected product.
   const product = menuItems.find(
@@ -87,6 +89,7 @@ export default function ProductDetailsPage() {
   );
 
   const image = product?.image || "";
+  const imageFailed = Boolean(image) && failedImageSrc === image;
 
   // Related product IDs for the burger page.
   // Product details are taken from the current menu data.
@@ -96,11 +99,6 @@ export default function ProductDetailsPage() {
     "drink-milkshake-001",
     "dessert-icecream-001",
   ];
-
-  // Reset image fallback when navigating to another product.
-  useEffect(() => {
-    setImageFailed(false);
-  }, [image]);
 
   if (!product) {
     return (
@@ -206,19 +204,27 @@ export default function ProductDetailsPage() {
   }
 
   function handleAddToCart() {
-  if (!product || !product.isAvailable) {
-    return;
+    if (!product || !product.isAvailable) {
+      return;
+    }
+
+    addItem(
+      product,
+      quantity,
+      selectedCustomizations,
+      specialInstructions,
+    );
+
+    setAddedToCart(true);
+
+    if (addedTimerRef.current !== null) {
+      window.clearTimeout(addedTimerRef.current);
+    }
+
+    addedTimerRef.current = window.setTimeout(() => {
+      setAddedToCart(false);
+    }, 2000);
   }
-
-  addItem(
-    product,
-    quantity,
-    selectedCustomizations,
-    specialInstructions,
-  );
-
-  window.alert(`${product.name} added to cart.`);
-}
 
   // Add one related product without removing the burger.
   function handleAddRelatedProduct(
@@ -245,7 +251,7 @@ export default function ProductDetailsPage() {
         </Link>
 
         <span className="product-details-topbar-label">
-          SMART CAFE
+          {(settings.restaurantName || "Smart Cafe").toUpperCase()}
         </span>
       </div>
 
@@ -271,7 +277,7 @@ export default function ProductDetailsPage() {
                 src={image}
                 alt={product.name}
                 className="product-details-image"
-                onError={() => setImageFailed(true)}
+                onError={() => setFailedImageSrc(image)}
               />
             ) : (
               <div className="product-details-image-placeholder">
@@ -558,11 +564,13 @@ export default function ProductDetailsPage() {
             onClick={handleAddToCart}
             disabled={!product.isAvailable}
           >
-            <ShoppingCart size={20} />
+            {addedToCart ? <Check size={20} /> : <ShoppingCart size={20} />}
 
-            {product.isAvailable
-              ? "Add to Cart"
-              : "Currently Unavailable"}
+            {!product.isAvailable
+              ? "Currently Unavailable"
+              : addedToCart
+                ? "Added to Cart"
+                : "Add to Cart"}
           </button>
 
           <Link

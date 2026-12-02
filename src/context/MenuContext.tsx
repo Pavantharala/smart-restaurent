@@ -748,6 +748,23 @@ function getDefaultMenu(): MenuItem[] {
 }
 
 // ============================================================
+// CREATE A SMALLER MENU COPY FOR LOCAL STORAGE
+// Keep full images in live React state and Firestore.
+// Skip only Base64 image data in the browser cache.
+// ============================================================
+
+function getMenuForLocalCache(
+  menu: MenuItem[],
+): MenuItem[] {
+  return menu.map((item) => ({
+    ...item,
+    image: item.image?.startsWith("data:image/")
+      ? undefined
+      : item.image,
+  }));
+}
+
+// ============================================================
 // MENU PROVIDER
 // ============================================================
 
@@ -776,7 +793,7 @@ export function MenuProvider({
 
           localStorage.setItem(
             MENU_STORAGE_KEY,
-            JSON.stringify(defaultMenu),
+            JSON.stringify(getMenuForLocalCache(defaultMenu)),
           );
 
           localStorage.setItem(
@@ -794,7 +811,7 @@ export function MenuProvider({
 
           localStorage.setItem(
             MENU_STORAGE_KEY,
-            JSON.stringify(defaultMenu),
+            JSON.stringify(getMenuForLocalCache(defaultMenu)),
           );
 
           localStorage.setItem(
@@ -822,7 +839,7 @@ export function MenuProvider({
 
         localStorage.setItem(
           MENU_STORAGE_KEY,
-          JSON.stringify(migratedMenu),
+          JSON.stringify(getMenuForLocalCache(migratedMenu)),
         );
 
         localStorage.setItem(
@@ -849,7 +866,7 @@ export function MenuProvider({
     try {
       localStorage.setItem(
         MENU_STORAGE_KEY,
-        JSON.stringify(updatedMenu),
+        JSON.stringify(getMenuForLocalCache(updatedMenu)),
       );
 
       localStorage.setItem(

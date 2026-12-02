@@ -9,6 +9,8 @@ import {
   type ReactNode,
 } from "react";
 
+import { onAuthStateChanged } from "firebase/auth";
+import { customerAuth, customerDb, db } from "../firebase";
 import { useSettings } from "./SettingsContext";
 import { useAuth } from "./AuthContext";
 
@@ -31,6 +33,12 @@ import {
   saveFirestoreLuckyDrawWinner,
   subscribeToLuckyDrawWinner,
 } from "../services/luckyDrawWinnerFirestore";
+
+import {
+  deleteLuckyDrawPrizeFromFirestore,
+  saveLuckyDrawPrizeToFirestore,
+  subscribeToLuckyDrawPrizes,
+} from "../services/luckyDrawPrizeFirestore";
 
 import type {
   LuckyDrawConfig,
@@ -246,6 +254,10 @@ export function LuckyDrawProvider({
   const [entries, setEntries] =
     useState<LuckyDrawEntry[]>([]);
 
+  const [customerUid, setCustomerUid] = useState<string | null>(
+    () => customerAuth.currentUser?.uid ?? null,
+  );
+
   const [config, setConfig] =
   useState<LuckyDrawConfig>(DEFAULT_LUCKY_DRAW_CONFIG);
 
@@ -254,6 +266,13 @@ export function LuckyDrawProvider({
 
   const [winner, setWinner] =
   useState<LuckyDrawWinner | null>(null);
+
+  // Monitor the separate customer Firebase session.
+  useEffect(() => {
+    return onAuthStateChanged(customerAuth, (customerUser) => {
+      setCustomerUid(customerUser?.uid ?? null);
+    });
+  }, []);
 
   // Convert shared Firestore records to the existing UI type.
   const mapFirestoreEntries = useCallback(
@@ -273,9 +292,15 @@ export function LuckyDrawProvider({
 
     // Subscribe to the active Lucky Draw campaign.
   useEffect(() => {
-    if (loading || !user?.uid) {
-  return;
-}
+    if (loading || user?.uid.startsWith("local-")) {
+      return;
+    }
+
+    if (!user && !customerUid) {
+      return;
+    }
+
+    const targetDb = user ? db : customerDb;
 
     const handleCampaignError = (error: Error) => {
       console.error(
@@ -288,15 +313,15 @@ export function LuckyDrawProvider({
       setConfig,
       () => setConfig(DEFAULT_LUCKY_DRAW_CONFIG),
       handleCampaignError,
+      targetDb,
     );
-  }, [user?.uid, loading]);
+  }, [user, customerUid, loading]);
 
   // Subscribe to the correct shared entry list.
   useEffect(() => {
-    if (loading || !user?.uid) {
-  setEntries([]);
-  return;
-}
+    if (loading || user?.uid.startsWith("local-")) {
+      return;
+    }
 
     const handleEntries = (
       records: FirestoreLuckyDrawEntry[],
@@ -312,17 +337,22 @@ export function LuckyDrawProvider({
     };
 
     try {
-      if (role === "admin") {
+      if (role === "admin" && user?.uid) {
         return subscribeToAdminLuckyDrawEntries(
           handleEntries,
           handleError,
         );
       }
 
+      if (!customerUid) {
+        return;
+      }
+
       return subscribeToCustomerLuckyDrawEntries(
-        user.uid,
+        customerUid,
         handleEntries,
         handleError,
+        customerDb,
       );
     } catch (error) {
       handleError(
@@ -331,14 +361,19 @@ export function LuckyDrawProvider({
           : new Error("Unable to load Lucky Draw entries."),
       );
     }
-  }, [user?.uid, role, loading, mapFirestoreEntries]);
+  }, [user, customerUid, role, loading, mapFirestoreEntries]);
 
   // Subscribe to the official public winner announcement.
 useEffect(() => {
-  if (loading || !user?.uid) {
-  setWinner(null);
-  return;
-}
+  if (loading || user?.uid.startsWith("local-")) {
+    return;
+  }
+
+  if (!user && !customerUid) {
+    return;
+  }
+
+  const targetDb = user ? db : customerDb;
 
   return subscribeToLuckyDrawWinner(
     setWinner,
@@ -348,8 +383,38 @@ useEffect(() => {
         error,
       );
     },
+    targetDb,
   );
-}, [user?.uid, loading]);
+}, [user, customerUid, loading]);
+
+  // Subscribe to shared Lucky Draw prizes.
+  useEffect(() => {
+    if (loading || user?.uid.startsWith("local-")) {
+      return;
+    }
+
+    if (!user && !customerUid) {
+      return;
+    }
+
+    const targetDb = user ? db : customerDb;
+
+    return subscribeToLuckyDrawPrizes(
+      (remotePrizes) => {
+        if (remotePrizes.length === 0) return;
+
+        writeStorage(PRIZES_STORAGE_KEY, remotePrizes);
+        setPrizes(remotePrizes);
+      },
+      (error) => {
+        console.error(
+          "[Smart Cafe] Lucky Draw prizes subscription failed:",
+          error,
+        );
+      },
+      targetDb,
+    );
+  }, [user, customerUid, loading]);
   // =======================================================
   // CHECK EXISTING LEGACY ENTRY
   // =======================================================
@@ -437,7 +502,7 @@ useEffect(() => {
       return false;
     }
   },
-  [role, user?.uid],
+  [role, user],
 );
 
   // =======================================================
@@ -494,9 +559,20 @@ useEffect(() => {
 
       setPrizes(updated);
 
+      if (role === "admin" && user?.uid && !user.uid.startsWith("local-")) {
+        void saveLuckyDrawPrizeToFirestore(newPrize, user.uid).catch(
+          (error) => {
+            console.error(
+              "[Smart Cafe] Failed to save Lucky Draw prize to Firestore:",
+              error,
+            );
+          },
+        );
+      }
+
       return true;
     },
-    [prizes],
+    [prizes, role, user],
   );
 
   // =======================================================
@@ -553,11 +629,29 @@ useEffect(() => {
         return false;
       }
 
+      const updatedPrize = updated.find((item) => item.id === prize.id);
+
       setPrizes(updated);
+
+      if (
+        updatedPrize &&
+        role === "admin" &&
+        user?.uid &&
+        !user.uid.startsWith("local-")
+      ) {
+        void saveLuckyDrawPrizeToFirestore(updatedPrize, user.uid).catch(
+          (error) => {
+            console.error(
+              "[Smart Cafe] Failed to update Lucky Draw prize in Firestore:",
+              error,
+            );
+          },
+        );
+      }
 
       return true;
     },
-    [prizes],
+    [prizes, role, user],
   );
 
   // =======================================================
@@ -585,9 +679,20 @@ useEffect(() => {
 
       setPrizes(updated);
 
+      if (role === "admin" && user?.uid && !user.uid.startsWith("local-")) {
+        void deleteLuckyDrawPrizeFromFirestore(prizeId, user.uid).catch(
+          (error) => {
+            console.error(
+              "[Smart Cafe] Failed to delete Lucky Draw prize from Firestore:",
+              error,
+            );
+          },
+        );
+      }
+
       return true;
     },
-    [prizes],
+    [prizes, role, user],
   );
 
   // =======================================================
@@ -622,22 +727,30 @@ useEffect(() => {
       }
 
       try {
-        // Reuse the current Firebase account.
-        // If no account exists, create an anonymous
-        // Firebase customer account.
-        let ownerUid = user?.uid;
+        // Use the separate customer Firebase session for customer enrollment,
+        // or the admin session only if an admin is testing their own order.
+        const isStaffOrAdmin =
+          role === "admin" || role === "staff" || role === "kitchen";
+
+        let ownerUid = isStaffOrAdmin
+          ? user?.uid
+          : customerUid ?? customerAuth.currentUser?.uid;
+
+        let targetDb = isStaffOrAdmin ? db : customerDb;
 
         if (!ownerUid) {
           ownerUid = await continueAsGuest();
+          targetDb = customerDb;
         }
 
         // Firestore checks the real order and its owner.
         // New official entries do not store customer names.
 
-const tickets = await createFirestoreLuckyDrawEntry(
-  normalizedId,
-  ownerUid,
-);
+        const tickets = await createFirestoreLuckyDrawEntry(
+          normalizedId,
+          ownerUid,
+          targetDb,
+        );
 
 return {
   success: true,
@@ -661,7 +774,9 @@ return {
     },
     [
       settings.luckyDrawEnabled,
+      role,
       user,
+      customerUid,
       loading,
       continueAsGuest,
     ],
@@ -769,7 +884,7 @@ const drawWinner = useCallback(
       };
     }
   },
-  [role, user?.uid, winner, entries],
+  [role, user, winner, entries],
 );
 
   // =======================================================

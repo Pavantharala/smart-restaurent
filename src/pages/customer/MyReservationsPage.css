@@ -1,0 +1,218 @@
+/* =========================================================
+   SMART CAFE - MY RESERVATIONS PAGE
+   ========================================================= */
+
+.my-reservations-page {
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 36px 22px 64px;
+  color: #1d1a17;
+}
+
+.my-reservations-page .page-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 28px;
+}
+
+.my-reservations-page .page-header h1 {
+  margin: 0;
+  color: #493322;
+  font-size: clamp(28px, 4vw, 36px);
+  font-weight: 800;
+  letter-spacing: -0.7px;
+}
+
+.my-reservations-page .page-header p {
+  margin: 8px 0 0;
+  color: #776b5d;
+  font-size: 15px;
+}
+
+.my-reservations-page .button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 18px;
+  border: 1px solid #493322;
+  border-radius: 12px;
+  background: #493322;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.my-reservations-page .button:hover {
+  background: #67472f;
+  transform: translateY(-1px);
+}
+
+.my-reservations-page .secondary-button {
+  background: #ffffff;
+  color: #493322;
+  border-color: #dfd4c8;
+}
+
+.my-reservations-page .secondary-button:hover {
+  background: #f8f1e8;
+  border-color: #bd8b50;
+}
+
+.my-reservations-page .danger-button {
+  background: #fff5f5;
+  color: #b42318;
+  border-color: #f3c4c0;
+}
+
+.my-reservations-page .danger-button:hover {
+  background: #fee4e2;
+  border-color: #e69b95;
+}
+
+.my-reservations-page .card {
+  padding: 24px;
+  border: 1px solid #e8dfd3;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 8px 24px rgba(56, 39, 25, 0.05);
+}
+
+.my-reservations-page .empty-state {
+  max-width: 560px;
+  margin: 24px auto;
+  padding: 44px 28px;
+  text-align: center;
+}
+
+.my-reservations-page .empty-state h1 {
+  margin: 0 0 10px;
+  color: #493322;
+  font-size: 28px;
+}
+
+.my-reservations-page .empty-state p {
+  margin: 0 0 22px;
+  color: #776b5d;
+  font-size: 15px;
+  line-height: 1.6;
+}
+
+.my-reservations-page .reservation-list {
+  display: grid;
+  gap: 18px;
+}
+
+.my-reservations-page .reservation-card-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #efe7dc;
+}
+
+.my-reservations-page .reservation-card-header h2 {
+  margin: 0 0 4px;
+  color: #30251e;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.my-reservations-page .reservation-card-header span {
+  color: #82766d;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.my-reservations-page .reservation-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 13px;
+  border-radius: 999px;
+  background: #f5eee6;
+  color: #493322;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.my-reservations-page .reservation-status.status-confirmed,
+.my-reservations-page .reservation-status.status-checked-in,
+.my-reservations-page .reservation-status.status-completed {
+  background: #e7f6ec;
+  color: #207443;
+}
+
+.my-reservations-page .reservation-status.status-cancelled,
+.my-reservations-page .reservation-status.status-no-show {
+  background: #fdeaea;
+  color: #b42318;
+}
+
+.my-reservations-page .reservation-status.status-waiting,
+.my-reservations-page .reservation-status.status-pending {
+  background: #fff4e0;
+  color: #925b08;
+}
+
+.my-reservations-page .details-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  padding: 18px 0;
+}
+
+.my-reservations-page .detail-item {
+  padding: 12px 14px;
+  border: 1px solid #f0e8de;
+  border-radius: 12px;
+  background: #faf8f5;
+}
+
+.my-reservations-page .detail-item span {
+  display: block;
+  margin-bottom: 4px;
+  color: #82766d;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.my-reservations-page .detail-item strong {
+  color: #30251e;
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.my-reservations-page .reservation-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 6px;
+}
+
+@media (max-width: 700px) {
+  .my-reservations-page {
+    padding: 24px 14px 48px;
+  }
+
+  .my-reservations-page .details-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 460px) {
+  .my-reservations-page .details-grid {
+    grid-template-columns: 1fr;
+  }
+}

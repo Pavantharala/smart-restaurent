@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { Outlet } from "react-router-dom";
 import { useSettings } from "../context/SettingsContext";
 import { useAuth } from "../context/AuthContext";
@@ -29,7 +30,9 @@ export default function KitchenLayout() {
       </header>
 
       <main className="staff-content">
-        <Outlet />
+        <Suspense fallback={<div style={{ padding: "24px" }}>Loading...</div>}>
+          <Outlet />
+        </Suspense>
       </main>
     </div>
   );

@@ -9,7 +9,9 @@ import {
   type ReactNode,
 } from "react";
 
+import { onAuthStateChanged } from "firebase/auth";
 import { useAuth } from "./AuthContext";
+import { customerAuth, customerDb, db } from "../firebase";
 
 import {
   savePublicSettings,
@@ -496,7 +498,7 @@ export function SettingsProvider({
     loadSettings,
   );
 
-  const { user, role, loading } = useAuth();
+  const { user, role, loading, continueAsGuest } = useAuth();
 
   // =======================================================
   // CROSS-TAB SETTINGS SYNCHRONIZATION
@@ -554,38 +556,70 @@ export function SettingsProvider({
   useEffect(() => {
     if (
       loading ||
-      !user ||
-      user.uid.startsWith("local-")
+      user?.uid.startsWith("local-")
     ) {
       return;
     }
 
-    const unsubscribe = subscribeToPublicSettings(
-      (remoteSettings) => {
-        const normalizedSettings = normalizeSettings(
-          remoteSettings,
-        );
+    const startSubscription = (targetDb: typeof db) =>
+      subscribeToPublicSettings(
+        (remoteSettings) => {
+          const normalizedSettings = normalizeSettings(
+            remoteSettings,
+          );
 
-        persistSettings(normalizedSettings);
-        setSettings(normalizedSettings);
-      },
-      () => {
-        // No cloud settings document exists yet.
-        // Preserve the existing local settings.
-        console.info(
-          "[Smart Cafe] Firestore settings document not created yet.",
-        );
-      },
-      (error) => {
-        console.error(
-          "[Smart Cafe] Firestore settings sync failed:",
-          error,
-        );
+          persistSettings(normalizedSettings);
+          setSettings(normalizedSettings);
+        },
+        () => {
+          // No cloud settings document exists yet.
+          // Preserve the existing local settings.
+          console.info(
+            "[Smart Cafe] Firestore settings document not created yet.",
+          );
+        },
+        (error) => {
+          console.error(
+            "[Smart Cafe] Firestore settings sync failed:",
+            error,
+          );
+        },
+        targetDb,
+      );
+
+    if (user) {
+      return startSubscription(db);
+    }
+
+    let cancelled = false;
+    let unsubscribeSettings: (() => void) | undefined;
+
+    const unsubscribeAuth = onAuthStateChanged(
+      customerAuth,
+      (customerUser) => {
+        if (cancelled) return;
+
+        if (!customerUser) {
+          void continueAsGuest().catch((error) => {
+            console.error(
+              "[Smart Cafe] Customer settings guest auth failed:",
+              error,
+            );
+          });
+          return;
+        }
+
+        unsubscribeSettings?.();
+        unsubscribeSettings = startSubscription(customerDb);
       },
     );
 
-    return unsubscribe;
-  }, [user, loading]);
+    return () => {
+      cancelled = true;
+      unsubscribeAuth();
+      unsubscribeSettings?.();
+    };
+  }, [user, loading, continueAsGuest]);
 
   // =======================================================
   // CHECK LOCAL DEVELOPMENT ADMIN

@@ -4,6 +4,7 @@ import {
   onSnapshot,
   serverTimestamp,
   setDoc,
+  type Firestore,
   type Unsubscribe,
 } from "firebase/firestore";
 
@@ -24,9 +25,10 @@ export function subscribeToLuckyDrawCampaign(
   onCampaign: (config: LuckyDrawConfig) => void,
   onMissing: () => void,
   onError: (error: Error) => void,
+  firestore: Firestore = db,
 ): Unsubscribe {
   const campaignRef = doc(
-    db,
+    firestore,
     CAMPAIGNS_COLLECTION,
     CAMPAIGN_DOCUMENT,
   );

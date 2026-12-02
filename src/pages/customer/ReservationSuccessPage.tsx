@@ -80,14 +80,19 @@ export default function ReservationSuccessPage() {
   // CANCEL RESERVATION
   // -------------------------------------------------------
 
-  const handleCancel = () => {
+  const handleCancel = async () => {
     const confirmed = window.confirm(
       "Are you sure you want to cancel this reservation?",
     );
 
     if (!confirmed) return;
 
-    cancelReservation(reservation.id);
+    const cancelled = await cancelReservation(reservation.id);
+
+    if (!cancelled) {
+      alert("This reservation could not be cancelled right now.");
+      return;
+    }
 
     alert("Reservation cancelled successfully.");
 

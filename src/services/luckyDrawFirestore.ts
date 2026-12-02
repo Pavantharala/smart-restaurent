@@ -7,11 +7,12 @@ import {
   runTransaction,
   serverTimestamp,
   where,
+  type Firestore,
   type Timestamp,
   type Unsubscribe,
 } from "firebase/firestore";
 
-import { auth, db } from "../firebase";
+import { auth, customerAuth, customerDb, db } from "../firebase";
 import type { OrderType } from "../types/Order";
 import type { LuckyDrawConfig } from "../types/LuckyDraw";
 
@@ -138,6 +139,7 @@ function validateCampaignDates(config: LuckyDrawConfig): void {
 export async function createFirestoreLuckyDrawEntry(
   orderId: string,
   ownerUid: string,
+  firestore: Firestore = customerDb,
 ): Promise<number> {
   const normalizedOrderId = orderId.trim();
 
@@ -145,27 +147,32 @@ export async function createFirestoreLuckyDrawEntry(
     throw new Error("Order ID and account are required.");
   }
 
+  const activeUser =
+    firestore === customerDb
+      ? customerAuth.currentUser
+      : auth.currentUser;
+
   if (
-    !auth.currentUser ||
-    auth.currentUser.uid !== ownerUid
+    !activeUser ||
+    activeUser.uid !== ownerUid
   ) {
     throw new Error("Your account could not be verified.");
   }
 
   const orderRef = doc(
-    db,
+    firestore,
     ORDERS_COLLECTION,
     normalizedOrderId,
   );
 
   const settingsRef = doc(
-    db,
+    firestore,
     SETTINGS_COLLECTION,
     "public",
   );
 
   const campaignRef = doc(
-    db,
+    firestore,
     CAMPAIGNS_COLLECTION,
     "active",
   );
@@ -173,12 +180,12 @@ export async function createFirestoreLuckyDrawEntry(
   // The order ID is also the entry ID.
   // This prevents duplicate entries for the same order.
   const entryRef = doc(
-    db,
+    firestore,
     ENTRIES_COLLECTION,
     normalizedOrderId,
   );
 
-  return runTransaction(db, async (transaction) => {
+  return runTransaction(firestore, async (transaction) => {
     // Read all documents before writing.
       // Temporary Lucky Draw permission diagnostics.
 
@@ -416,16 +423,22 @@ export function subscribeToCustomerLuckyDrawEntries(
   ownerUid: string,
   onEntries: (entries: FirestoreLuckyDrawEntry[]) => void,
   onError: (error: Error) => void,
+  firestore: Firestore = customerDb,
 ): Unsubscribe {
+  const activeUser =
+    firestore === customerDb
+      ? customerAuth.currentUser
+      : auth.currentUser;
+
   if (
-    !auth.currentUser ||
-    auth.currentUser.uid !== ownerUid
+    !activeUser ||
+    activeUser.uid !== ownerUid
   ) {
     throw new Error("A verified customer account is required.");
   }
 
   const entriesQuery = query(
-    collection(db, ENTRIES_COLLECTION),
+    collection(firestore, ENTRIES_COLLECTION),
     where("ownerUid", "==", ownerUid),
   );
 

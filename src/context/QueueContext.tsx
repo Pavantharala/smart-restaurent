@@ -12,9 +12,19 @@ import {
 } from "react";
 
 import type { QueueEntry, QueueStatus } from "../types/Queue";
+import { onAuthStateChanged } from "firebase/auth";
+import { customerAuth, customerDb, db } from "../firebase";
+import { useAuth } from "./AuthContext";
 import { useTable } from "./TableContext";
 import { useReservation } from "./ReservationContext";
 import { useSettings } from "./SettingsContext";
+import { useOrder } from "./OrderContext";
+import {
+  saveFirestoreQueueEntry,
+  subscribeToCustomerQueue,
+  subscribeToStaffQueue,
+  syncFirestoreQueueEntries,
+} from "../services/queueFirestore";
 import type { Order } from "../types/Order";
 
 import {
@@ -42,7 +52,8 @@ interface ReservationTerminationDetail {
   handled: boolean;
   success: boolean;
   reason?: string;
-  commitReservation: () => boolean;
+  completion?: Promise<boolean>;
+  commitReservation: () => Promise<boolean> | boolean;
 }
 
 interface StoredOrderOwnershipReference {
@@ -213,7 +224,9 @@ function getQueueStatusForOrderStatus(
 // PART 2 — PROVIDER AND STABLE HELPERS
 
 export function QueueProvider({ children }: { children: ReactNode }) {
+  const { user, role, loading: authLoading } = useAuth();
   const { settings } = useSettings();
+  const { getOrderById } = useOrder();
 
   const {
     updateTableStatus,
@@ -252,8 +265,76 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Subscribe to shared Firestore queue entries.
+  useEffect(() => {
+    if (authLoading || user?.uid.startsWith("local-")) {
+      return;
+    }
+
+    if ((role === "admin" || role === "staff") && user?.uid) {
+      return subscribeToStaffQueue(
+        (sharedQueue) => {
+          if (sharedQueue.length === 0) return;
+          saveQueue(sharedQueue);
+          queueRef.current = sharedQueue;
+          setQueue(sharedQueue);
+        },
+        (error) => {
+          console.error("Smart Cafe: Staff queue sync failed:", error);
+        },
+        db,
+      );
+    }
+
+    let unsubscribeQueue: (() => void) | undefined;
+
+    const unsubscribeAuth = onAuthStateChanged(
+      customerAuth,
+      (customerUser) => {
+        unsubscribeQueue?.();
+        unsubscribeQueue = undefined;
+
+        if (!customerUser) {
+          return;
+        }
+
+        unsubscribeQueue = subscribeToCustomerQueue(
+          customerUser.uid,
+          (customerQueue) => {
+            if (customerQueue.length === 0) return;
+
+            const merged = [...queueRef.current];
+            customerQueue.forEach((remoteEntry) => {
+              const idx = merged.findIndex((item) => item.id === remoteEntry.id);
+              if (idx >= 0) {
+                merged[idx] = remoteEntry;
+              } else {
+                merged.push(remoteEntry);
+              }
+            });
+
+            saveQueue(merged);
+            queueRef.current = merged;
+            setQueue(merged);
+          },
+          (error) => {
+            console.error("Smart Cafe: Customer queue sync failed:", error);
+          },
+          customerDb,
+        );
+      },
+    );
+
+    return () => {
+      unsubscribeAuth();
+      unsubscribeQueue?.();
+    };
+  }, [authLoading, user?.uid, role, saveQueue]);
+
   const commitQueue = useCallback(
     (updatedQueue: QueueEntry[]): boolean => {
+      const previousQueue = queueRef.current;
+
       if (!saveQueue(updatedQueue)) {
         console.warn(
           "Smart Cafe queue update cancelled because persistence failed.",
@@ -264,9 +345,34 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       queueRef.current = updatedQueue;
       setQueue(updatedQueue);
 
+      const changedEntries = updatedQueue.filter((entry) => {
+        const prev = previousQueue.find((item) => item.id === entry.id);
+        return !prev || JSON.stringify(prev) !== JSON.stringify(entry);
+      });
+
+      if (changedEntries.length > 0 && !user?.uid.startsWith("local-")) {
+        if ((role === "admin" || role === "staff") && user?.uid) {
+          void syncFirestoreQueueEntries(changedEntries, db).catch((error) => {
+            console.error("Smart Cafe: Failed to sync queue to Firestore:", error);
+          });
+        } else if (customerAuth.currentUser?.uid) {
+          const customerUid = customerAuth.currentUser.uid;
+          changedEntries
+            .filter((entry) => entry.ownerUid === customerUid)
+            .forEach((entry) => {
+              void saveFirestoreQueueEntry(entry, customerDb).catch((error) => {
+                console.error(
+                  "Smart Cafe: Failed to sync customer queue entry:",
+                  error,
+                );
+              });
+            });
+        }
+      }
+
       return true;
     },
-    [saveQueue],
+    [saveQueue, role, user?.uid],
   );
 
   const recordQueueStatusChange = useCallback(
@@ -852,6 +958,11 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     const newEntry: QueueEntry = {
       id: queueId,
       queueToken: generateQueueToken(input.orderId),
+      ownerUid:
+    linkedReservation?.ownerUid ??
+    input.order?.ownerUid ??
+    customerAuth.currentUser?.uid ??
+    undefined,
       customerId: input.customerId,
       orderId: input.orderId,
       reservationId: input.reservationId,
@@ -1454,12 +1565,12 @@ export function QueueProvider({ children }: { children: ReactNode }) {
 
   // PART 13 — COORDINATED RESERVATION CANCELLATION / EXPIRY
 
-  const coordinateReservationTermination = useCallback((
+  const coordinateReservationTermination = useCallback(async(
     detail: ReservationTerminationDetail,
     options: {
       allowUnlinkedOrderOwnedTable?: boolean;
     } = {},
-  ): boolean => {
+  ): Promise<boolean> => {
     detail.success = false;
 
     if (
@@ -1544,44 +1655,54 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         return false;
       }
 
-      let storedOrders: unknown;
+      const liveOrder = tableBefore.orderId
+        ? getOrderById(tableBefore.orderId)
+        : undefined;
 
-      try {
-        storedOrders = JSON.parse(
-          localStorage.getItem(ORDERS_STORAGE_KEY) || "[]",
-        );
-      } catch {
-        detail.reason =
-          "The owning order could not be verified from stored orders.";
+      let owningOrder: StoredOrderOwnershipReference | undefined = liveOrder
+        ? { id: liveOrder.id, reservationId: liveOrder.reservationId }
+        : undefined;
 
-        return false;
-      }
+      if (!owningOrder) {
+        let storedOrders: unknown;
 
-      if (!Array.isArray(storedOrders)) {
-        detail.reason =
-          "The stored orders data is invalid; table ownership could not be verified.";
-
-        return false;
-      }
-
-      const owningOrder = storedOrders.find(
-        (order: unknown): order is StoredOrderOwnershipReference => {
-          if (
-            !order ||
-            typeof order !== "object" ||
-            Array.isArray(order)
-          ) {
-            return false;
-          }
-
-          const candidate = order as Record<string, unknown>;
-
-          return (
-            typeof candidate.id === "string" &&
-            candidate.id === tableBefore.orderId
+        try {
+          storedOrders = JSON.parse(
+            localStorage.getItem(ORDERS_STORAGE_KEY) || "[]",
           );
-        },
-      );
+        } catch {
+          detail.reason =
+            "The owning order could not be verified from stored orders.";
+
+          return false;
+        }
+
+        if (!Array.isArray(storedOrders)) {
+          detail.reason =
+            "The stored orders data is invalid; table ownership could not be verified.";
+
+          return false;
+        }
+
+        owningOrder = storedOrders.find(
+          (order: unknown): order is StoredOrderOwnershipReference => {
+            if (
+              !order ||
+              typeof order !== "object" ||
+              Array.isArray(order)
+            ) {
+              return false;
+            }
+
+            const candidate = order as Record<string, unknown>;
+
+            return (
+              typeof candidate.id === "string" &&
+              candidate.id === tableBefore.orderId
+            );
+          },
+        );
+      }
 
       if (!owningOrder) {
         detail.reason =
@@ -1681,7 +1802,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
 let reservationCommitThrew = false;
 
 try {
-  reservationCommitted = detail.commitReservation();
+  reservationCommitted = await detail.commitReservation();
 } catch (error) {
   reservationCommitThrew = true;
 
@@ -1736,6 +1857,7 @@ if (!reservationCommitted) {
   }, [
     queue,
     getTableById,
+    getOrderById,
     safelyReleaseQueueTable,
     recalculateQueue,
     commitQueue,
@@ -1757,7 +1879,7 @@ if (!reservationCommitted) {
       detail.success = false;
 
       // Manual cancellation retains the original ownership protection.
-      coordinateReservationTermination(detail);
+      detail.completion = coordinateReservationTermination(detail);
     };
 
     window.addEventListener(
@@ -1786,7 +1908,7 @@ if (!reservationCommitted) {
 
       // Automatic expiry may preserve a table owned by a verified,
       // unrelated order. The order itself is never modified.
-      coordinateReservationTermination(detail, {
+      detail.completion = coordinateReservationTermination(detail, {
         allowUnlinkedOrderOwnedTable: true,
       });
     };

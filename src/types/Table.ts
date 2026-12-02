@@ -74,6 +74,9 @@ export interface ReservationPayment {
 
 export interface TableReservation {
   id: string;
+    // Firebase account that created this reservation.
+  // Older reservations may not have this field.
+  ownerUid?: string;
   tableId: string;
 
   // Optional customer profile association.

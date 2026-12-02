@@ -6,6 +6,8 @@ import { useReservation } from "../../context/ReservationContext";
 import { useTable } from "../../context/TableContext";
 import { useSettings } from "../../context/SettingsContext";
 
+import "./MyReservationsPage.css";
+
 export default function MyReservationsPage() {
   const { reservations, cancelReservation } = useReservation();
   const { getTableById } = useTable();
@@ -20,13 +22,13 @@ export default function MyReservationsPage() {
   });
 
   // Ask for confirmation before cancelling.
-  const handleCancel = (reservationId: string) => {
+  const handleCancel = async (reservationId: string) => {
     const confirmed = window.confirm(
       "Are you sure you want to cancel this reservation?",
     );
 
     if (confirmed) {
-      cancelReservation(reservationId);
+      await cancelReservation(reservationId);
     }
   };
 
@@ -54,7 +56,7 @@ export default function MyReservationsPage() {
 
   if (sortedReservations.length === 0) {
     return (
-      <div className="page-container">
+      <div className="page-container my-reservations-page">
         <div className="card empty-state">
           <h1>My Reservations</h1>
           <p>You do not have any table reservations yet.</p>
@@ -68,7 +70,7 @@ export default function MyReservationsPage() {
   }
 
   return (
-    <div className="page-container">
+    <div className="page-container my-reservations-page">
       <div className="page-header">
         <div>
           <h1>My Reservations</h1>
@@ -138,7 +140,9 @@ export default function MyReservationsPage() {
                   </span>
                 </div>
 
-                <span className="reservation-status">
+                <span
+                  className={`reservation-status status-${reservation.status}`}
+                >
                   {getStatusLabel(reservation.status)}
                 </span>
               </div>

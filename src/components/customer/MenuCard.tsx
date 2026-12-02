@@ -12,7 +12,7 @@ import {
   X,
 } from "lucide-react";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Link,
   useSearchParams,
@@ -50,6 +50,29 @@ export default function MenuCard({ item }: MenuCardProps) {
 
   // Quantity selected before adding this item to the cart.
   const [quantity, setQuantity] = useState(1);
+  const [justAdded, setJustAdded] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
+  const addedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (addedTimerRef.current !== null) {
+        window.clearTimeout(addedTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showAddedFeedback = () => {
+    setJustAdded(true);
+
+    if (addedTimerRef.current !== null) {
+      window.clearTimeout(addedTimerRef.current);
+    }
+
+    addedTimerRef.current = window.setTimeout(() => {
+      setJustAdded(false);
+    }, 1800);
+  };
 
   const customizationGroups = item.customizationGroups ?? [];
 
@@ -140,7 +163,7 @@ export default function MenuCard({ item }: MenuCardProps) {
     // Ordinary items do not need customization validation.
     if (customizationGroups.length === 0) {
       addItem(item, quantity);
-      setQuantity(1);
+      showAddedFeedback();
       return;
     }
 
@@ -205,10 +228,10 @@ export default function MenuCard({ item }: MenuCardProps) {
     // Add the selected quantity with its customization prices.
     addItem(item, quantity, cartCustomizations);
 
-    // Reset the card after a successful add action.
+    // Reset validation and show confirmation while preserving chosen quantity.
     setSelectedOptions({});
     setValidationError("");
-    setQuantity(1);
+    showAddedFeedback();
   }
 
   // Only Food and Snacks display Veg / Non-Veg.
@@ -224,8 +247,12 @@ export default function MenuCard({ item }: MenuCardProps) {
         className="menu-card-image-link"
       >
         <div className="menu-card-image">
-          {item.image ? (
-            <img src={item.image} alt={item.name} />
+          {item.image && !imageFailed ? (
+            <img
+              src={item.image}
+              alt={item.name}
+              onError={() => setImageFailed(true)}
+            />
           ) : (
             <div className="menu-card-image-placeholder">
               🍽️
@@ -257,11 +284,9 @@ export default function MenuCard({ item }: MenuCardProps) {
           )}
         </div>
 
-        {item.description && (
-          <p className="menu-card-description">
-            {item.description}
-          </p>
-        )}
+        <p className="menu-card-description">
+          {item.description?.trim() || "Freshly prepared at Smart Cafe."}
+        </p>
 
         {supportsFoodType && item.foodType && (
           <div className="menu-card-food-type">
@@ -391,14 +416,17 @@ export default function MenuCard({ item }: MenuCardProps) {
 
         {/* PRICE AND QUANTITY CONTROLS */}
         <div className="menu-card-bottom">
-          <div className="menu-card-price">
-            {formatCurrency(item.price)}
+            <div className="menu-card-price">
+            <span>{formatCurrency(item.price)}</span>
 
             {item.originalPrice &&
               item.originalPrice > item.price && (
-                <span className="menu-card-original-price">
-                  {formatCurrency(item.originalPrice)}
-                </span>
+                <>
+                  {" "}
+                  <span className="menu-card-original-price">
+                    {formatCurrency(item.originalPrice)}
+                  </span>
+                </>
               )}
 
             {selectedCustomizationTotal > 0 && (
@@ -442,12 +470,21 @@ export default function MenuCard({ item }: MenuCardProps) {
             {/* Add selected quantity to cart */}
             <button
               type="button"
-              className="add-to-cart-button"
+              className={`add-to-cart-button${justAdded ? " is-added" : ""}`}
               onClick={handleAddToCart}
               disabled={!item.isAvailable}
             >
-              <Plus size={18} />
-              {item.isAvailable ? "Add" : "Unavailable"}
+              {justAdded ? (
+                <>
+                  <Check size={18} />
+                  Added
+                </>
+              ) : (
+                <>
+                  <Plus size={18} />
+                  {item.isAvailable ? "Add" : "Unavailable"}
+                </>
+              )}
             </button>
           </div>
         </div>

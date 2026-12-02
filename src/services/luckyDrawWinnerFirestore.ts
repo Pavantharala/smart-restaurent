@@ -3,6 +3,7 @@ import {
   onSnapshot,
   serverTimestamp,
   setDoc,
+  type Firestore,
   type Timestamp,
   type Unsubscribe,
 } from "firebase/firestore";
@@ -22,9 +23,10 @@ interface FirestoreLuckyDrawWinner {
 export function subscribeToLuckyDrawWinner(
   onWinner: (winner: LuckyDrawWinner | null) => void,
   onError: (error: Error) => void,
+  firestore: Firestore = db,
 ): Unsubscribe {
   const winnerRef = doc(
-    db,
+    firestore,
     WINNERS_COLLECTION,
     WINNER_DOCUMENT,
   );

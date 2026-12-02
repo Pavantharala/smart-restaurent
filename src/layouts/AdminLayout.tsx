@@ -2,6 +2,7 @@
 // SMART CAFE - ADMIN LAYOUT
 // ============================================================
 
+import { Suspense } from "react";
 import { Link, Outlet } from "react-router-dom";
 import { useSettings } from "../context/SettingsContext";
 import { useAuth } from "../context/AuthContext";
@@ -50,7 +51,9 @@ export default function AdminLayout() {
       </aside>
 
       <main className="admin-content">
-        <Outlet />
+        <Suspense fallback={<div style={{ padding: "24px" }}>Loading...</div>}>
+          <Outlet />
+        </Suspense>
       </main>
     </div>
   );

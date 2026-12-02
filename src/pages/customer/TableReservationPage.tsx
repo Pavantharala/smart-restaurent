@@ -15,6 +15,7 @@ import { useSettings } from "../../context/SettingsContext";
 import { useTable } from "../../context/TableContext";
 
 import type { ReservationPayment } from "../../types/Table";
+import { useAuth } from "../../context/AuthContext";
 
 import "./TableReservationPage.css";
 
@@ -113,6 +114,12 @@ export default function TableReservationPage() {
   } = useReservation();
 
   const { tables } = useTable();
+
+  const {
+  loading: authLoading,
+  continueAsGuest,
+} = useAuth();
+
   const { settings } = useSettings();
 
   // =======================================================
@@ -144,6 +151,7 @@ export default function TableReservationPage() {
   );
 
   const minimumDate = getTodayDate();
+  const tomorrowDate = getDateAfterDays(1);
   const maximumDate = getDateAfterDays(bookingWindowDays);
 
   const meals = useMemo<Record<MealPeriod, MealConfiguration>>(
@@ -172,8 +180,8 @@ export default function TableReservationPage() {
   // =======================================================
 
   const [date, setDate] = useState(getTodayDate());
-  const [mealPeriod, setMealPeriod] = useState<MealPeriod>("lunch");
-  const [startTime, setStartTime] = useState("12:00");
+  const [mealPeriod, setMealPeriod] = useState<MealPeriod | null>(null);
+  const [startTime, setStartTime] = useState<string | null>(null);
   const [partySize, setPartySize] = useState(2);
   const [selectedTableId, setSelectedTableId] = useState("");
 
@@ -221,13 +229,73 @@ export default function TableReservationPage() {
     [meals, duration, slotInterval],
   );
 
-  const currentStartTimes = mealStartTimes[mealPeriod];
+  const allSlotAvailability = useMemo(() => {
+    const buildAvailability = (times: string[]) =>
+      times.map((slotStart) => {
+        const slotEnd = minutesToTime(
+          timeToMinutes(slotStart) + duration,
+        );
 
-  // Use a valid time if Admin changes the configured meal hours.
-  // This avoids updating React state directly inside an effect.
-  const effectiveStartTime = currentStartTimes.includes(startTime)
-    ? startTime
-    : currentStartTimes[0] ?? "";
+        const slotTables = getAvailableTablesForReservation(
+          {
+            date,
+            startTime: slotStart,
+            endTime: slotEnd,
+          },
+          partySize,
+        );
+
+        return {
+          startTime: slotStart,
+          endTime: slotEnd,
+          availableCount: slotTables.length,
+        };
+      });
+
+    return {
+      lunch: buildAvailability(mealStartTimes.lunch),
+      dinner: buildAvailability(mealStartTimes.dinner),
+    };
+  }, [
+    mealStartTimes,
+    date,
+    partySize,
+    duration,
+    getAvailableTablesForReservation,
+  ]);
+
+  const firstLunchAvailable = allSlotAvailability.lunch.find(
+    (slot) => slot.availableCount > 0,
+  );
+  const firstDinnerAvailable = allSlotAvailability.dinner.find(
+    (slot) => slot.availableCount > 0,
+  );
+
+  const effectiveMealPeriod: MealPeriod =
+    mealPeriod ??
+    (firstLunchAvailable
+      ? "lunch"
+      : firstDinnerAvailable
+        ? "dinner"
+        : "lunch");
+
+  const slotAvailability = allSlotAvailability[effectiveMealPeriod];
+
+  const firstAvailableInMeal = slotAvailability.find(
+    (slot) => slot.availableCount > 0,
+  );
+
+  const selectedSlotAvailable = startTime
+    ? slotAvailability.find(
+        (slot) => slot.startTime === startTime && slot.availableCount > 0,
+      )
+    : undefined;
+
+  const effectiveStartTime =
+    selectedSlotAvailable?.startTime ??
+    firstAvailableInMeal?.startTime ??
+    slotAvailability[0]?.startTime ??
+    "";
 
   const endTime = useMemo(() => {
     if (!effectiveStartTime) {
@@ -268,34 +336,12 @@ export default function TableReservationPage() {
     getAvailableTablesForReservation,
   ]);
 
-  const slotAvailability = useMemo(() => {
-    return currentStartTimes.map((slotStart) => {
-      const slotEnd = minutesToTime(
-        timeToMinutes(slotStart) + duration,
-      );
+  const noSlotsAvailableInMeal =
+    slotAvailability.length > 0 &&
+    slotAvailability.every((slot) => slot.availableCount === 0);
 
-      const slotTables = getAvailableTablesForReservation(
-        {
-          date,
-          startTime: slotStart,
-          endTime: slotEnd,
-        },
-        partySize,
-      );
-
-      return {
-        startTime: slotStart,
-        endTime: slotEnd,
-        availableCount: slotTables.length,
-      };
-    });
-  }, [
-    currentStartTimes,
-    date,
-    partySize,
-    duration,
-    getAvailableTablesForReservation,
-  ]);
+  const noSlotsAvailableAllDay =
+    !firstLunchAvailable && !firstDinnerAvailable;
 
   // Never treat a table as selected if it is no longer available.
   const effectiveSelectedTableId = availableTables.some(
@@ -313,9 +359,17 @@ export default function TableReservationPage() {
     setSuccessMessage("");
   }
 
+  function handleDateChange(nextDate: string) {
+    setDate(nextDate);
+    setMealPeriod(null);
+    setStartTime(null);
+    setSelectedTableId("");
+    clearFeedback();
+  }
+
   function selectMealPeriod(period: MealPeriod) {
     setMealPeriod(period);
-    setStartTime(mealStartTimes[period][0] ?? "");
+    setStartTime(null);
     setSelectedTableId("");
     clearFeedback();
   }
@@ -395,7 +449,7 @@ export default function TableReservationPage() {
     const startMinutes = timeToMinutes(effectiveStartTime);
     const endMinutes = startMinutes + duration;
     const mealEndMinutes = timeToMinutes(
-      meals[mealPeriod].endTime,
+      meals[effectiveMealPeriod].endTime,
     );
 
     if (endMinutes > mealEndMinutes) {
@@ -438,19 +492,20 @@ export default function TableReservationPage() {
   // CREATE RESERVATION
   // =======================================================
 
-  function handleSubmit() {
-    if (isSubmitting || !validateForm()) {
-      return;
-    }
+  async function handleSubmit() {
+    if (isSubmitting || authLoading || !validateForm()) return;
+    
 
     setIsSubmitting(true);
     setError("");
     setSuccessMessage("");
 
     try {
-      const reservation = createReservation({
-        tableId: effectiveSelectedTableId,
+      const ownerUid = await continueAsGuest();
 
+      const reservation = await createReservation({
+        tableId: effectiveSelectedTableId,
+        ownerUid,
         customerId: profile?.id,
 
         customerName: customerName.trim(),
@@ -527,7 +582,7 @@ export default function TableReservationPage() {
   // =======================================================
 
   return (
-    <main className={`reservation-page reservation-theme-${mealPeriod}`}>
+    <main className={`reservation-page reservation-theme-${effectiveMealPeriod}`}>
       <div className="reservation-container">
         <header className="reservation-header">
           <div className="reservation-eyebrow">
@@ -630,19 +685,34 @@ export default function TableReservationPage() {
               Reservation date
             </label>
 
-            <input
-              id="reservation-date"
-              className="reservation-input"
-              type="date"
-              value={date}
-              min={minimumDate}
-              max={maximumDate}
-              onChange={(event) => {
-                setDate(event.target.value);
-                setSelectedTableId("");
-                clearFeedback();
-              }}
-            />
+            <div className="reservation-date-controls">
+              <input
+                id="reservation-date"
+                className="reservation-input"
+                type="date"
+                value={date}
+                min={minimumDate}
+                max={maximumDate}
+                onChange={(event) => handleDateChange(event.target.value)}
+              />
+
+              <div className="reservation-quick-dates">
+                <button
+                  type="button"
+                  className={`reservation-quick-date-btn${date === minimumDate ? " is-active" : ""}`}
+                  onClick={() => handleDateChange(minimumDate)}
+                >
+                  Today
+                </button>
+                <button
+                  type="button"
+                  className={`reservation-quick-date-btn${date === tomorrowDate ? " is-active" : ""}`}
+                  onClick={() => handleDateChange(tomorrowDate)}
+                >
+                  Tomorrow
+                </button>
+              </div>
+            </div>
 
             <p className="reservation-privacy-note">
               You can book up to {bookingWindowDays} days ahead.
@@ -656,7 +726,7 @@ export default function TableReservationPage() {
           <div className="reservation-meal-grid">
             {(["lunch", "dinner"] as MealPeriod[]).map(
               (period) => {
-                const isSelected = mealPeriod === period;
+                const isSelected = effectiveMealPeriod === period;
                 const meal = meals[period];
 
                 return (
@@ -758,7 +828,7 @@ export default function TableReservationPage() {
               </strong>
 
               <small>
-                {meals[mealPeriod].label} · {duration}-minute reservation
+                {meals[effectiveMealPeriod].label} · {duration}-minute reservation
               </small>
             </div>
 
@@ -766,6 +836,24 @@ export default function TableReservationPage() {
               <span>✓</span> Selected
             </span>
           </div>
+
+          {noSlotsAvailableInMeal && (
+            <div className="reservation-alert reservation-alert-error" role="status" style={{ marginTop: "16px", marginBottom: 0 }}>
+              <span className="reservation-alert-icon">!</span>
+              <div>
+                <strong>
+                  {noSlotsAvailableAllDay
+                    ? "Fully booked or closed for this date"
+                    : `No ${meals[effectiveMealPeriod].label.toLowerCase()} slots available`}
+                </strong>
+                <p>
+                  {noSlotsAvailableAllDay
+                    ? "No tables are available on this date. Try selecting Tomorrow or another upcoming date."
+                    : `All ${meals[effectiveMealPeriod].label.toLowerCase()} slots for this date are unavailable. Try switching to ${effectiveMealPeriod === "lunch" ? "Dinner" : "Lunch"} or choosing Tomorrow.`}
+                </p>
+              </div>
+            </div>
+          )}
         </section>
 
         {/* =================================================
@@ -1080,7 +1168,7 @@ export default function TableReservationPage() {
 
             <div className="reservation-summary-item">
               <span>MEAL</span>
-              <strong>{meals[mealPeriod].label}</strong>
+              <strong>{meals[effectiveMealPeriod].label}</strong>
             </div>
 
             <div className="reservation-summary-item">

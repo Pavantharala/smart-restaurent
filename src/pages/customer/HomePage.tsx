@@ -7,6 +7,7 @@
    Does not modify order, table or gaming business logic.
 ========================================================= */
 
+import { useState } from "react";
 import { Link } from "react-router-dom";
 
 import {
@@ -33,6 +34,7 @@ export default function HomePage() {
   const { menuItems } = useMenu();
   const { selectedTable } = useTable();
   const { settings } = useSettings();
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   // Display up to four available menu items.
   const featuredItems = menuItems
@@ -307,12 +309,17 @@ export default function HomePage() {
 
                 <div className="home-v2-food-image">
 
-                  {item.image ? (
+                  {item.image && !failedImages[item.id] ? (
 
                     <img
                       src={item.image}
                       alt={item.name}
-                      loading="lazy"
+                      onError={() =>
+                        setFailedImages((prev) => ({
+                          ...prev,
+                          [item.id]: true,
+                        }))
+                      }
                     />
 
                   ) : (

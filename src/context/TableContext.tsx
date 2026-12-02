@@ -36,6 +36,19 @@ import { recordStaffHistoryEvent } from "../utils/staffHistory";
 
 import { useSettings } from "./SettingsContext";
 
+import { useAuth } from "./AuthContext";
+
+import { onAuthStateChanged } from "firebase/auth";
+import {
+  createTableInFirestore,
+  initializeTablesIfEmpty,
+  occupyTableForCustomer,
+  subscribeToTables,
+  updateTableInTransaction,
+  type TableUpdater,
+} from "../services/tableFirestore";
+import { customerAuth, customerDb, db } from "../firebase";
+
 // =========================================================
 // STORAGE KEYS
 // =========================================================
@@ -419,7 +432,12 @@ export function TableProvider({
   children: ReactNode;
 }) {
   const { settings } = useSettings();
-
+  const {
+  user: authUser,
+  role: authRole,
+  loading: authLoading,
+  continueAsGuest,
+} = useAuth();
   const [selectedTable, setSelectedTable] =
     useState<CafeTable | null>(null);
 
@@ -433,9 +451,118 @@ export function TableProvider({
   // Keep an immediate copy for safe ownership checks.
   const tablesRef = useRef<CafeTable[]>(tables);
 
+    // =======================================================
+  // REAL-TIME FIRESTORE TABLE SUBSCRIPTION
+  // =======================================================
+
+  useEffect(() => {
+    if (
+      authLoading ||
+      authUser?.uid.startsWith("local-")
+    ) {
+      return;
+    }
+
+    const startSubscription = (
+      targetDb: typeof db,
+      includePrivate: boolean,
+    ) =>
+      subscribeToTables(
+        (sharedTables) => {
+          // Initialize Firestore once from staff/admin if collection is empty.
+          if (sharedTables.length === 0) {
+            if (includePrivate && authUser?.uid) {
+              void initializeTablesIfEmpty(
+                tablesRef.current,
+                authUser.uid,
+              ).catch((error) => {
+                console.error(
+                  "Smart Cafe: Table initialization failed:",
+                  error,
+                );
+              });
+            }
+            return;
+          }
+
+          tablesRef.current = sharedTables;
+          setTables(sharedTables);
+        },
+        (error) => {
+          console.error(
+            "Smart Cafe: Firestore table subscription failed:",
+            error,
+          );
+        },
+        includePrivate,
+        targetDb,
+      );
+
+    if (authUser?.uid) {
+      const isStaffOrAdmin =
+        authRole === "admin" || authRole === "staff";
+
+      return startSubscription(db, isStaffOrAdmin);
+    }
+
+    let cancelled = false;
+    let unsubscribeTables: (() => void) | undefined;
+
+    const unsubscribeAuth = onAuthStateChanged(
+      customerAuth,
+      (customerUser) => {
+        if (cancelled) return;
+
+        if (!customerUser) {
+          void continueAsGuest().catch((error) => {
+            console.error(
+              "Smart Cafe: Guest table auth failed:",
+              error,
+            );
+          });
+          return;
+        }
+
+        unsubscribeTables?.();
+        unsubscribeTables = startSubscription(customerDb, false);
+      },
+    );
+
+    return () => {
+      cancelled = true;
+      unsubscribeAuth();
+      unsubscribeTables?.();
+    };
+  }, [authLoading, authUser?.uid, authRole, continueAsGuest]);
+
   // =======================================================
   // SAVE TABLE CHANGES
   // =======================================================
+
+  const syncStaffTableUpdate = useCallback(
+    (tableId: string, updater: TableUpdater) => {
+      if (
+        !authUser?.uid ||
+        authUser.uid.startsWith("local-") ||
+        (authRole !== "admin" && authRole !== "staff")
+      ) {
+        return;
+      }
+
+      void updateTableInTransaction(
+        tableId,
+        authUser.uid,
+        updater,
+        db,
+      ).catch((error) => {
+        console.error(
+          "Smart Cafe: Failed to sync table update to Firestore:",
+          error,
+        );
+      });
+    },
+    [authUser, authRole],
+  );
 
   const commitTables = useCallback((
     updater: (currentTables: CafeTable[]) => CafeTable[],
@@ -618,6 +745,16 @@ export function TableProvider({
           entityId: oldTable.id,
         });
 
+        syncStaffTableUpdate(oldTable.id, (current) =>
+          current.status === "cleaning" && !current.orderId
+            ? {
+                ...current,
+                status: "available",
+                cleaningStartedAt: undefined,
+              }
+            : current,
+        );
+
         console.log(
           "Smart Cafe: Table automatically released after cleaning.",
           {
@@ -639,7 +776,7 @@ export function TableProvider({
     return () => {
       window.clearInterval(intervalId);
     };
-  }, [settings.cleaningDurationMinutes, commitTables]);
+  }, [settings.cleaningDurationMinutes, commitTables, syncStaffTableUpdate]);
 
   // =======================================================
   // RESTORE AND VALIDATE CUSTOMER TABLE SESSION
@@ -937,6 +1074,12 @@ export function TableProvider({
       description: `Table ${currentTable.number} changed from ${currentTable.status} to ${requestedStatus}.`,
       entityId: tableId,
     });
+
+    syncStaffTableUpdate(tableId, (current) => ({
+      ...current,
+      status: requestedStatus,
+      cleaningStartedAt,
+    }));
   };
 
   // =======================================================
@@ -993,6 +1136,11 @@ export function TableProvider({
     if (updatedTable?.isEnabled !== enabled) {
       return false;
     }
+
+    syncStaffTableUpdate(tableId, (current) => ({
+      ...current,
+      isEnabled: enabled,
+    }));
 
     recordStaffHistoryEvent({
       dedupeKey: `table-enabled-${tableId}-${enabled}-${Date.now()}`,
@@ -1076,6 +1224,21 @@ export function TableProvider({
     ]);
 
     if (!committed) return false;
+
+    if (
+      authUser?.uid &&
+      !authUser.uid.startsWith("local-") &&
+      (authRole === "admin" || authRole === "staff")
+    ) {
+      void createTableInFirestore(newTable, authUser.uid, db).catch(
+        (error) => {
+          console.error(
+            "Smart Cafe: Failed to create table in Firestore:",
+            error,
+          );
+        },
+      );
+    }
 
     recordStaffHistoryEvent({
       dedupeKey: `table-created-${newTable.id}`,
@@ -1207,6 +1370,34 @@ export function TableProvider({
       committedTable.status === "occupied";
 
     if (assigned && committedTable) {
+      if (
+        authUser?.uid &&
+        !authUser.uid.startsWith("local-") &&
+        (authRole === "admin" || authRole === "staff")
+      ) {
+        syncStaffTableUpdate(tableId, (current) => ({
+          ...current,
+          status: "occupied",
+          orderId,
+          cleaningStartedAt: undefined,
+        }));
+      } else if (
+        !authUser?.uid &&
+        customerAuth.currentUser?.uid
+      ) {
+        void occupyTableForCustomer(
+          tableId,
+          orderId,
+          customerAuth.currentUser.uid,
+          customerDb,
+        ).catch((error) => {
+          console.error(
+            "Smart Cafe: Failed to occupy customer table in Firestore:",
+            error,
+          );
+        });
+      }
+
       // Keep the customer's session linked to the order.
       // This allows the same customer to refresh during
       // their active order without losing their table.
@@ -1254,7 +1445,7 @@ export function TableProvider({
     }
 
     return assigned;
-  }, [commitTables, saveTableSession]);
+  }, [commitTables, saveTableSession, syncStaffTableUpdate, authUser, authRole]);
 
   // =======================================================
   // CLEAR TABLE ORDER CONNECTION
@@ -1326,6 +1517,11 @@ export function TableProvider({
       updatedTable.orderId === undefined;
 
     if (cleared) {
+      syncStaffTableUpdate(tableId, (current) => ({
+        ...current,
+        orderId: undefined,
+      }));
+
       recordStaffHistoryEvent({
         dedupeKey: `table-order-cleared-${tableId}-${clearedOrderId}`,
         category: "table",
@@ -1412,6 +1608,17 @@ export function TableProvider({
     );
 
     if (!committed) return false;
+
+    syncStaffTableUpdate(tableId, (current) =>
+      current.orderId === expectedOrderId
+        ? {
+            ...current,
+            orderId: undefined,
+            status: "cleaning",
+            cleaningStartedAt,
+          }
+        : current,
+    );
 
     // Invalidate the saved customer session only when
     // it belongs to the order that just ended.
@@ -1570,6 +1777,17 @@ export function TableProvider({
       releasedTable.status === "available";
 
     if (released) {
+      syncStaffTableUpdate(tableId, (current) =>
+        !current.orderId && current.status === "cleaning"
+          ? {
+              ...current,
+              orderId: undefined,
+              status: "available",
+              cleaningStartedAt: undefined,
+            }
+          : current,
+      );
+
       recordStaffHistoryEvent({
         dedupeKey: `table-released-${tableId}-${Date.now()}`,
         category: "table",

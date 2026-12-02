@@ -20,7 +20,7 @@ import {
   getDoc,
 } from "firebase/firestore";
 
-import { auth, db } from "../firebase";
+import { auth, db, customerAuth, } from "../firebase";
 
 // =========================================================
 // SMART CAFE - FIREBASE AUTHENTICATION
@@ -403,79 +403,71 @@ const guestSignInPromiseRef = useRef<Promise<string> | null>(null);
   // GUEST AUTHENTICATION
   // =======================================================
 
+  
+  // =======================================================
+  // CUSTOMER GUEST AUTHENTICATION
+  // =======================================================
+
   async function continueAsGuest(): Promise<string> {
-  // Do not replace a local development admin/staff session.
-  if (readLocalUser()) {
-    throw new Error(
-      "A local development account is already active.",
-    );
-  }
+    // Reuse an ongoing customer sign-in request.
+    if (guestSignInPromiseRef.current) {
+      return guestSignInPromiseRef.current;
+    }
 
-  // Reuse an ongoing guest sign-in request.
-  if (guestSignInPromiseRef.current) {
-    return guestSignInPromiseRef.current;
-  }
+    // Wait until the separate customer session is restored.
+    await customerAuth.authStateReady();
 
-  // Wait until Firebase has restored its saved authentication session.
-  await auth.authStateReady();
+    // Another request may have started during initialization.
+    if (guestSignInPromiseRef.current) {
+      return guestSignInPromiseRef.current;
+    }
 
-  // Another request may have started while Firebase was initializing.
-  if (guestSignInPromiseRef.current) {
-    return guestSignInPromiseRef.current;
-  }
+    // Reuse an existing anonymous customer identity.
+    const currentUser = customerAuth.currentUser;
 
-  // Reuse the existing anonymous guest session.
-  const currentUser = auth.currentUser;
+    if (currentUser?.isAnonymous) {
+      return currentUser.uid;
+    }
 
-  if (currentUser?.isAnonymous) {
-    return currentUser.uid;
-  }
+    // Never replace an existing authenticated customer account.
+    if (currentUser) {
+      throw new Error(
+        "A customer account is already active."
+      );
+    }
 
-  // Never replace an existing staff/admin/customer account.
-  if (currentUser) {
-    throw new Error(
-      "Please sign out of the existing account before continuing as a guest.",
-    );
-  }
+    // Create a separate anonymous customer session.
+    const signInPromise = (async (): Promise<string> => {
+      try {
+        const credential = await signInAnonymously(customerAuth);
 
-  // Start one shared Firebase guest sign-in request.
-  const signInPromise = (async (): Promise<string> => {
-    setLoading(true);
+        console.log(
+          "[Smart Cafe] Customer guest session created:",
+          credential.user.uid,
+        );
+
+        return credential.user.uid;
+      } catch (error) {
+        console.error(
+          "[Smart Cafe] Customer authentication failed:",
+          error,
+        );
+
+        throw error;
+      }
+    })();
+
+    guestSignInPromiseRef.current = signInPromise;
 
     try {
-      const credential = await signInAnonymously(auth);
-
-      console.log(
-        "[Smart Cafe] Guest session created:",
-        credential.user.uid,
-      );
-
-      return credential.user.uid;
-    } catch (error) {
-      console.error(
-        "[Smart Cafe] Guest authentication failed:",
-        error,
-      );
-
-      if (auth.currentUser === null) {
-        setLoading(false);
+      return await signInPromise;
+    } finally {
+      if (guestSignInPromiseRef.current === signInPromise) {
+        guestSignInPromiseRef.current = null;
       }
-
-      throw error;
-    }
-  })();
-
-  guestSignInPromiseRef.current = signInPromise;
-
-  try {
-    return await signInPromise;
-  } finally {
-    // Clear only the request that this function started.
-    if (guestSignInPromiseRef.current === signInPromise) {
-      guestSignInPromiseRef.current = null;
     }
   }
-}
+
 
   // =======================================================
   // LOGOUT
