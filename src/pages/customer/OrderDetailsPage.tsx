@@ -1,17 +1,31 @@
-
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import {
+  ArrowLeft,
+  Check,
+  Clock,
+  Copy,
+  CreditCard,
+  Gamepad2,
+  Plus,
+  Printer,
+  Sparkles,
+  UtensilsCrossed,
+} from "lucide-react";
 
 import { useOrder } from "../../context/OrderContext";
 import { useTable } from "../../context/TableContext";
 import OrderStatusTracker from "../../components/orders/OrderStatusTracker";
 import { formatCurrency } from "../../utils/formatCurrency";
 import { useSettings } from "../../context/SettingsContext";
-
 import { useGaming } from "../../context/GamingContext";
 import { allGames } from "../../games/gameRegistry";
 
+import "./OrderDetailsPage.css";
+
 export default function OrderDetailsPage() {
   const { settings } = useSettings();
+  const [copiedId, setCopiedId] = useState(false);
 
   // Get the order ID from the URL.
   const { orderId } = useParams<{ orderId: string }>();
@@ -65,29 +79,47 @@ export default function OrderDetailsPage() {
     });
   };
 
+  // Handle copying the order ID to clipboard.
+  const handleCopyOrderId = async (id: string) => {
+    try {
+      await navigator.clipboard.writeText(id);
+      setCopiedId(true);
+      window.setTimeout(() => setCopiedId(false), 2000);
+    } catch {
+      setCopiedId(false);
+    }
+  };
+
   // Handle missing orders.
   if (!order) {
     return (
-      <main className="page-container">
-        <section className="empty-state">
+      <div className="order-details-empty-wrap">
+        <section className="order-details-empty-card">
           <h1>Order Not Found</h1>
 
           <p>
-            We could not find this order in the current browser.
+            We could not find this order in your current session. Check your
+            orders history or place a fresh order from the menu.
           </p>
 
-          <Link to="/orders" className="primary-button">
-            Back to My Orders
-          </Link>
+          <div className="order-details-empty-actions">
+            <Link to="/orders" className="primary-button">
+              <ArrowLeft size={16} />
+              Back to My Orders
+            </Link>
+
+            <Link to="/menu" className="secondary-button">
+              <UtensilsCrossed size={16} />
+              Browse Menu
+            </Link>
+          </div>
         </section>
-      </main>
+      </div>
     );
   }
 
   // Find the original table using the existing table ID.
-  const table = order.tableId
-    ? getTableById(order.tableId)
-    : undefined;
+  const table = order.tableId ? getTableById(order.tableId) : undefined;
 
   // Format the order type.
   const orderTypeText =
@@ -106,10 +138,9 @@ export default function OrderDetailsPage() {
         : order.paymentStatus;
 
   // Format the current order status.
-  const statusText = order.status.replace(/-/g, " ").replace(
-    /\b\w/g,
-    (letter) => letter.toUpperCase(),
-  );
+  const statusText = order.status
+    .replace(/-/g, " ")
+    .replace(/\b\w/g, (letter) => letter.toUpperCase());
 
   // Format order date and time.
   const orderDate = new Date(order.createdAt);
@@ -127,8 +158,13 @@ export default function OrderDetailsPage() {
 
   // Only active dine-in and waiting-lounge orders can receive more items.
   const canOrderMore =
-    (order.type === "dine-in" ||
-      order.type === "waiting-lounge") &&
+    (order.type === "dine-in" || order.type === "waiting-lounge") &&
+    order.status !== "completed" &&
+    order.status !== "cancelled";
+
+  // Show Waiting Lounge shortcut for active waiting-lounge orders.
+  const showWaitingLoungeShortcut =
+    order.type === "waiting-lounge" &&
     order.status !== "completed" &&
     order.status !== "cancelled";
 
@@ -161,241 +197,345 @@ export default function OrderDetailsPage() {
       }).toString()}`
     : "";
 
+  const totalItemCount = order.items.reduce(
+    (sum, item) => sum + item.quantity,
+    0,
+  );
+
   return (
-    <main className="page-container">
+    <div className="page-container">
       <section className="order-details-page">
-        {/* PAGE HEADER */}
-        <div className="page-header">
-          <p className="page-eyebrow">
-            {settings.restaurantName.toUpperCase()}
-          </p>
+        {/* PAGE HEADER + QUICK ACTIONS */}
+        <div className="order-details-top">
+          <div className="page-header">
+            <p className="page-eyebrow">
+              {settings.restaurantName.toUpperCase()}
+            </p>
 
-          <h1>Order Details</h1>
+            <h1>Order Details</h1>
 
-          <p>
-            Track your order and view all order information.
-          </p>
+            <p>Track your order and view all order information.</p>
+          </div>
+
+          <div className="order-details-top-actions">
+            <Link to="/orders" className="secondary-button">
+              <ArrowLeft size={16} />
+              My Orders
+            </Link>
+
+            <button
+              type="button"
+              className={`secondary-button${copiedId ? " is-copied" : ""}`}
+              onClick={() => void handleCopyOrderId(order.id)}
+            >
+              {copiedId ? <Check size={16} /> : <Copy size={16} />}
+              {copiedId ? "Copied ID" : "Copy Order ID"}
+            </button>
+
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => window.print()}
+            >
+              <Printer size={16} />
+              Print Receipt
+            </button>
+          </div>
         </div>
 
-        {/* ORDER INFORMATION */}
-        <section className="order-details-card">
-          <div className="order-details-header">
-            <div>
-              <span>Order ID</span>
-              <strong>{order.id}</strong>
-            </div>
-
-            <div>
-              <span>Date</span>
-              <strong>{formattedDate}</strong>
-            </div>
-
-            <div>
-              <span>Time</span>
-              <strong>{formattedTime}</strong>
-            </div>
-          </div>
-
-          <div className="order-info-grid">
-            <div>
-              <span>Customer</span>
-              <strong>{order.customer.name}</strong>
-            </div>
-
-            <div>
-              <span>Order Type</span>
-              <strong>{orderTypeText}</strong>
-            </div>
-
-            {order.type === "dine-in" && (
-              <div>
-                <span>Table</span>
-                <strong>
-                  {table
-                    ? `Table ${table.number}`
-                    : order.tableId || "Not assigned"}
-                </strong>
-              </div>
-            )}
-
-            <div>
-              <span>Payment</span>
-              <strong>{paymentText}</strong>
-            </div>
-
-            <div>
-              <span>Payment Method</span>
-              <strong>{order.paymentMethod.toUpperCase()}</strong>
-            </div>
-
-            <div>
-              <span>Current Status</span>
-              <strong>{statusText}</strong>
-            </div>
-          </div>
-        </section>
-
-        {/* CENTRALIZED ORDER STATUS TRACKER */}
-        <OrderStatusTracker order={order} />
-
-        {/* GAMING LOUNGE SESSION DETAILS */}
-        {gamingSession && (
+        <div className="order-details-stack">
+          {/* ORDER INFORMATION */}
           <section className="order-details-card">
-            <div className="section-heading">
-              <h2>Gaming Lounge Session</h2>
+            <div className="order-details-header">
+              <div className="order-details-meta-row">
+                <div className="order-details-meta-item">
+                  <span>Order ID</span>
+                  <strong className="order-details-id-code">{order.id}</strong>
+                </div>
+
+                <div className="order-details-meta-item">
+                  <span>Date</span>
+                  <strong>{formattedDate}</strong>
+                </div>
+
+                <div className="order-details-meta-item">
+                  <span>Time</span>
+                  <strong>{formattedTime}</strong>
+                </div>
+              </div>
+
+              <div className="order-details-badges">
+                <span className={`order-detail-pill status-${order.status}`}>
+                  {statusText}
+                </span>
+
+                <span
+                  className={`order-detail-pill payment-${order.paymentStatus}`}
+                >
+                  Payment: {paymentText}
+                </span>
+              </div>
             </div>
 
             <div className="order-info-grid">
-              <div>
-                <span>Session ID</span>
-                <strong>{gamingSession.id}</strong>
+              <div className="order-info-cell">
+                <span>Customer</span>
+                <strong>{order.customer.name}</strong>
               </div>
 
-              <div>
-                <span>Game</span>
-                <strong>
-                  {gamingGame?.name ||
-                    gamingSession.gameId ||
-                    "Not selected"}
-                </strong>
+              <div className="order-info-cell">
+                <span>Order Type</span>
+                <strong>{orderTypeText}</strong>
               </div>
 
-              <div>
-                <span>Gaming Mode</span>
-                <strong>
-                  {gamingSession.mode === "single-player"
-                    ? "Single Player"
-                    : "Multiplayer"}
-                </strong>
-              </div>
-
-              <div>
-                <span>Session Status</span>
-                <strong>
-                  {gamingSession.status
-                    .replace(/-/g, " ")
-                    .replace(/\b\w/g, (letter) => letter.toUpperCase())}
-                </strong>
-              </div>
-
-              {gamingSession.playerCount !== undefined && (
-                <div>
-                  <span>Players</span>
-                  <strong>{gamingSession.playerCount}</strong>
-                </div>
-              )}
-
-              <div>
-                <span>Started At</span>
-                <strong>
-                  {formatGamingDate(gamingSession.startedAt)}
-                </strong>
-              </div>
-
-              <div>
-                <span>Expires At</span>
-                <strong>
-                  {formatGamingDate(gamingSession.expiresAt)}
-                </strong>
-              </div>
-
-              {gamingSession.endedAt && (
-                <div>
-                  <span>Ended At</span>
+              {order.type === "dine-in" && (
+                <div className="order-info-cell">
+                  <span>Table</span>
                   <strong>
-                    {formatGamingDate(gamingSession.endedAt)}
+                    {table
+                      ? `Table ${table.number}`
+                      : order.tableId || "Not assigned"}
                   </strong>
                 </div>
               )}
+
+              <div className="order-info-cell">
+                <span>Payment</span>
+                <strong>{paymentText}</strong>
+              </div>
+
+              <div className="order-info-cell">
+                <span>Payment Method</span>
+                <strong>{order.paymentMethod.toUpperCase()}</strong>
+              </div>
+
+              <div className="order-info-cell">
+                <span>Current Status</span>
+                <strong>{statusText}</strong>
+              </div>
             </div>
           </section>
-        )}
 
-        {/* ORDERED ITEMS */}
-        <section className="order-details-card">
-          <div className="section-heading">
-            <h2>Ordered Items</h2>
-          </div>
+          {/* CENTRALIZED ORDER STATUS TRACKER */}
+          <OrderStatusTracker order={order} />
 
-          <div className="order-items">
-            {order.items.map((item, index) => (
-              <div
-                key={`${order.id}-${item.menuItemId}-${index}`}
-                className="order-item-row"
-              >
-                <div>
-                  <strong>{item.name}</strong>
+          {/* GAMING LOUNGE SESSION DETAILS */}
+          {gamingSession && (
+            <section className="order-details-card">
+              <div className="section-heading">
+                <h2>Gaming Lounge Session</h2>
 
-                  <span>Qty: {item.quantity}</span>
+                <div className="order-details-badges">
+                  <span
+                    className={`order-detail-pill session-${gamingSession.status}`}
+                  >
+                    {gamingSession.status
+                      .replace(/-/g, " ")
+                      .replace(/\b\w/g, (letter) => letter.toUpperCase())}
+                  </span>
 
-                  {item.customizations.length > 0 && (
-                    <span>
-                      Customizations:{" "}
-                      {item.customizations
-                        .map((customization) => customization.name)
-                        .join(", ")}
-                    </span>
-                  )}
+                  <Link
+                    to={`/games?session=${encodeURIComponent(gamingSession.id)}`}
+                    className="primary-button"
+                  >
+                    <Gamepad2 size={16} />
+                    Open Gaming Lounge
+                  </Link>
+                </div>
+              </div>
+
+              <div className="order-info-grid">
+                <div className="order-info-cell">
+                  <span>Session ID</span>
+                  <strong className="order-details-id-code">
+                    {gamingSession.id}
+                  </strong>
                 </div>
 
-                <strong>
-                  {formatCurrency(item.unitPrice * item.quantity)}
-                </strong>
+                <div className="order-info-cell">
+                  <span>Game</span>
+                  <strong>
+                    {gamingGame?.name ||
+                      gamingSession.gameId ||
+                      "Not selected"}
+                  </strong>
+                </div>
+
+                <div className="order-info-cell">
+                  <span>Gaming Mode</span>
+                  <strong>
+                    {gamingSession.mode === "single-player"
+                      ? "Single Player"
+                      : "Multiplayer"}
+                  </strong>
+                </div>
+
+                <div className="order-info-cell">
+                  <span>Session Status</span>
+                  <strong>
+                    {gamingSession.status
+                      .replace(/-/g, " ")
+                      .replace(/\b\w/g, (letter) => letter.toUpperCase())}
+                  </strong>
+                </div>
+
+                {gamingSession.playerCount !== undefined && (
+                  <div className="order-info-cell">
+                    <span>Players</span>
+                    <strong>{gamingSession.playerCount}</strong>
+                  </div>
+                )}
+
+                <div className="order-info-cell">
+                  <span>Started At</span>
+                  <strong>{formatGamingDate(gamingSession.startedAt)}</strong>
+                </div>
+
+                <div className="order-info-cell">
+                  <span>Expires At</span>
+                  <strong>{formatGamingDate(gamingSession.expiresAt)}</strong>
+                </div>
+
+                {gamingSession.endedAt && (
+                  <div className="order-info-cell">
+                    <span>Ended At</span>
+                    <strong>{formatGamingDate(gamingSession.endedAt)}</strong>
+                  </div>
+                )}
               </div>
-            ))}
-          </div>
-        </section>
+            </section>
+          )}
 
-        {/* BILL SUMMARY */}
-        <section className="order-summary-card">
-          <div>
-            <span>Subtotal</span>
-            <strong>{formatCurrency(order.subtotal)}</strong>
-          </div>
+          {/* ORDERED ITEMS */}
+          <section className="order-details-card">
+            <div className="section-heading">
+              <h2>Ordered Items</h2>
+              <span className="order-items-count">
+                {totalItemCount} {totalItemCount === 1 ? "item" : "items"}
+              </span>
+            </div>
 
-          <div>
-            <span>Tax</span>
-            <strong>{formatCurrency(order.taxAmount)}</strong>
-          </div>
+            <div className="order-items">
+              {order.items.map((item, index) => (
+                <div
+                  key={`${order.id}-${item.menuItemId}-${index}`}
+                  className="order-item-row"
+                >
+                  <div className="order-item-main">
+                    <strong>{item.name}</strong>
 
-          <div className="order-total">
-            <span>Total</span>
-            <strong>{formatCurrency(order.totalAmount)}</strong>
-          </div>
-        </section>
+                    <div className="order-item-meta">
+                      <span>Qty: {item.quantity}</span>
+                      <span>
+                        Unit Price: {formatCurrency(item.unitPrice)}
+                      </span>
+                      {item.customizations.length > 0 && (
+                        <span>
+                          Customizations:{" "}
+                          {item.customizations
+                            .map((customization) => customization.name)
+                            .join(", ")}
+                        </span>
+                      )}
+                    </div>
+                  </div>
 
-        {/* PAGE ACTIONS */}
-        <div className="order-details-actions">
+                  <strong className="order-item-price">
+                    {formatCurrency(item.unitPrice * item.quantity)}
+                  </strong>
+                </div>
+              ))}
+            </div>
+          </section>
 
-          {/* Open the Gaming Lounge for this order's existing session. */}
-            {gamingSession && (
-              <Link
-                to={`/games?session=${encodeURIComponent(gamingSession.id)}`}
-                className="primary-button"
-              >
-                Gaming Lounge
+          {/* BILL SUMMARY */}
+          <section className="order-summary-card">
+            <h2>Bill Summary</h2>
+
+            <div className="order-summary-row">
+              <span>Subtotal</span>
+              <strong>{formatCurrency(order.subtotal)}</strong>
+            </div>
+
+            <div className="order-summary-row">
+              <span>Tax</span>
+              <strong>{formatCurrency(order.taxAmount)}</strong>
+            </div>
+
+            <div className="order-total">
+              <span>Total</span>
+              <strong>{formatCurrency(order.totalAmount)}</strong>
+            </div>
+
+            {order.paymentStatus === "pending" &&
+              order.status !== "cancelled" && (
+                <p className="order-payment-note">
+                  {canPayByUpi
+                    ? "Payment is pending. You can pay directly via UPI below or at the counter."
+                    : "Payment is pending. Please settle your bill at the cafe counter."}
+                </p>
+              )}
+          </section>
+
+          {/* PAGE ACTIONS */}
+          <div className="order-details-actions">
+            <div className="order-details-actions-group">
+              <Link to="/orders" className="secondary-button">
+                <ArrowLeft size={16} />
+                Back to My Orders
               </Link>
-            )}
-          <Link to="/orders" className="secondary-button">
-            Back to My Orders
-          </Link>
 
-          {canPayByUpi && (
-            <a
-              href={upiPaymentUri}
-              className="primary-button"
-            >
-              Pay Now
-            </a>
-          )}
+              {showWaitingLoungeShortcut && (
+                <Link to="/waiting-lounge" className="secondary-button">
+                  <Clock size={16} />
+                  Waiting Lounge
+                </Link>
+              )}
 
-          {canOrderMore && (
-            <Link to={orderMoreUrl} className="primary-button">
-              Order More
-            </Link>
-          )}
+              {!canOrderMore && (
+                <Link to="/menu" className="secondary-button">
+                  <UtensilsCrossed size={16} />
+                  Browse Menu
+                </Link>
+              )}
+
+              {settings.luckyDrawEnabled &&
+                order.paymentStatus === "paid" && (
+                  <Link to="/lucky-draw" className="secondary-button">
+                    <Sparkles size={16} />
+                    Lucky Draw
+                  </Link>
+                )}
+            </div>
+
+            <div className="order-details-actions-group">
+              {gamingSession && (
+                <Link
+                  to={`/games?session=${encodeURIComponent(gamingSession.id)}`}
+                  className="primary-button"
+                >
+                  <Gamepad2 size={16} />
+                  Gaming Lounge
+                </Link>
+              )}
+
+              {canPayByUpi && (
+                <a href={upiPaymentUri} className="primary-button">
+                  <CreditCard size={16} />
+                  Pay Now
+                </a>
+              )}
+
+              {canOrderMore && (
+                <Link to={orderMoreUrl} className="primary-button">
+                  <Plus size={16} />
+                  Order More
+                </Link>
+              )}
+            </div>
+          </div>
         </div>
       </section>
-    </main>
+    </div>
   );
 }
