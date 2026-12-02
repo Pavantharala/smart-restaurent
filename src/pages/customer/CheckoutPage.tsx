@@ -32,6 +32,7 @@ import { useQueue } from "../../context/QueueContext";
 import { useCustomer } from "../../context/CustomerContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useAuth } from "../../context/AuthContext";
+import { useReservation } from "../../context/ReservationContext";
 
 import { QRCodeSVG } from "qrcode.react";
 
@@ -224,6 +225,8 @@ export default function CheckoutPage() {
     tables,
     isQrTableLocked,
   } = useTable();
+
+  const { reservations } = useReservation();
 
   // A QR URL must never silently fall back to another table.
 const hasQrTableParam = new URLSearchParams(
@@ -439,47 +442,92 @@ const selectablePaymentMethods = useMemo<PaymentMethod[]>(() => {
     );
 
   // ==========================================================
+  // RESERVATION ADVANCE CREDIT CLAIMING
+  // ==========================================================
+
+  const [claimSelection, setClaimSelection] = useState<string>("auto");
+
+  const eligibleReservations = useMemo(() => {
+    if (isAddToOrderMode) return [];
+
+    return reservations.filter(
+      (reservation) =>
+        !reservation.orderId &&
+        (reservation.payment?.amountPaid ?? 0) > 0 &&
+        ["pending", "confirmed", "waiting", "checked-in"].includes(
+          reservation.status,
+        ),
+    );
+  }, [reservations, isAddToOrderMode]);
+
+  const claimedReservation = useMemo(() => {
+    if (
+      isAddToOrderMode ||
+      orderType !== "dine-in" ||
+      claimSelection === "none" ||
+      eligibleReservations.length === 0
+    ) {
+      return undefined;
+    }
+
+    if (claimSelection === "auto") {
+      return eligibleReservations[0];
+    }
+
+    return (
+      eligibleReservations.find(
+        (reservation) => reservation.id === claimSelection,
+      ) ?? eligibleReservations[0]
+    );
+  }, [isAddToOrderMode, orderType, claimSelection, eligibleReservations]);
+
+  // ==========================================================
   // SUITABLE TABLES
   // ==========================================================
 
   const suitableTables = useMemo(() => {
     return tables.filter((table) => {
+      const isReservedClaimTable =
+        claimedReservation?.tableId === table.id &&
+        table.status === "reserved";
+
       return (
         table.isEnabled !== false &&
-        table.status === "available" &&
+        (table.status === "available" || isReservedClaimTable) &&
         !table.orderId &&
-        table.capacity >= partySize
+        (isReservedClaimTable || table.capacity >= partySize)
       );
     });
-  }, [tables, partySize]);
+  }, [tables, partySize, claimedReservation]);
 
   // ==========================================================
   // DERIVED SELECTED TABLE
-  // =====================================================
   // ==========================================================
-// DERIVED SELECTED TABLE
-// ==========================================================
 
 // QR selection always takes priority over manual selection.
-// If a QR URL is invalid or its table is unavailable,
-// do not silently assign a different table.
+// Claimed reservation locks to its reserved table when present.
 const selectedTableId = isQrTableLocked
   ? selectedTable?.id
   : hasQrTableParam
     ? undefined
-    : suitableTables.some(
-          (table) => table.id === selectedTableIdState,
+    : claimedReservation &&
+        suitableTables.some(
+          (table) => table.id === claimedReservation.tableId,
         )
-      ? selectedTableIdState
-      : selectedTable &&
-          suitableTables.some(
-            (table) => table.id === selectedTable.id,
+      ? claimedReservation.tableId
+      : suitableTables.some(
+            (table) => table.id === selectedTableIdState,
           )
-        ? selectedTable.id
-        : suitableTables[0]?.id;
+        ? selectedTableIdState
+        : selectedTable &&
+            suitableTables.some(
+              (table) => table.id === selectedTable.id,
+            )
+          ? selectedTable.id
+          : suitableTables[0]?.id;
 
   // ==========================================================
-  // GST CALCULATIONS
+  // GST & RESERVATION CREDIT CALCULATIONS
   // ==========================================================
 
   const gstRate = Math.max(
@@ -492,7 +540,16 @@ const selectedTableId = isQrTableLocked
     [subtotal, gstRate],
   );
 
-  const totalAmount = subtotal + taxAmount;
+  const rawTotalAmount = subtotal + taxAmount;
+
+  const claimedReservationCredit = claimedReservation
+    ? Math.min(
+        rawTotalAmount,
+        Math.max(0, Number(claimedReservation.payment?.amountPaid) || 0),
+      )
+    : 0;
+
+  const totalAmount = Math.max(0, rawTotalAmount - claimedReservationCredit);
 
   // ==========================================================
   // UPI PAYMENT URI
@@ -878,9 +935,13 @@ async function handleSubmit(
       return;
     }
 
+    const isClaimedReservedTable =
+      claimedReservation?.tableId === liveSelectedTable.id &&
+      liveSelectedTable.status === "reserved";
+
     if (
       liveSelectedTable.isEnabled === false ||
-      liveSelectedTable.status !== "available" ||
+      (liveSelectedTable.status !== "available" && !isClaimedReservedTable) ||
       liveSelectedTable.orderId
     ) {
       setSubmitError(
@@ -890,7 +951,10 @@ async function handleSubmit(
       return;
     }
 
-    if (liveSelectedTable.capacity < partySize) {
+    if (
+      !isClaimedReservedTable &&
+      liveSelectedTable.capacity < partySize
+    ) {
       setSubmitError(
         "The selected table is too small for your group.",
       );
@@ -951,6 +1015,11 @@ async function handleSubmit(
       tableId:
         orderType === "dine-in"
           ? selectedTableId
+          : undefined,
+
+      reservationId:
+        orderType === "dine-in" && claimedReservation
+          ? claimedReservation.id
           : undefined,
     });
   } catch (error) {
@@ -1305,6 +1374,104 @@ async function handleSubmit(
                 </label>
 
               </div>
+            </section>
+          )}
+
+          {/* CLAIM RESERVATION ADVANCE CREDIT */}
+
+          {!isAddToOrderMode && eligibleReservations.length > 0 && (
+            <section className="checkout-card">
+              <div className="checkout-card-heading">
+                <span className="checkout-step-number">★</span>
+
+                <div>
+                  <h2>Claim Reservation Advance</h2>
+
+                  <p>
+                    {orderType === "dine-in"
+                      ? "Apply your paid reservation advance directly to deduct it from your food bill."
+                      : "Switch your order type to Dine In above to apply your paid reservation advance."}
+                  </p>
+                </div>
+              </div>
+
+              {orderType === "dine-in" && (
+                <div className="checkout-payment-options">
+                  {eligibleReservations.map((reservation) => {
+                    const resTable = tables.find(
+                      (item) => item.id === reservation.tableId,
+                    );
+                    const isSelected =
+                      claimedReservation?.id === reservation.id;
+
+                    return (
+                      <label
+                        key={reservation.id}
+                        className={`checkout-payment-card ${
+                          isSelected ? "selected" : ""
+                        }`}
+                      >
+                        <input
+                          type="radio"
+                          name="claimReservation"
+                          checked={isSelected}
+                          onChange={() => {
+                            setClaimSelection(reservation.id);
+                            setSubmitError("");
+                          }}
+                        />
+
+                        <span className="checkout-payment-icon">
+                          <CheckCircle2 size={20} />
+                        </span>
+
+                        <span className="checkout-payment-copy">
+                          <strong>
+                            Claim ₹{reservation.payment.amountPaid} Advance (
+                            {resTable
+                              ? `Table ${resTable.number}`
+                              : reservation.tableId}
+                            )
+                          </strong>
+                          <small>
+                            {reservation.id} • {reservation.slot.date}{" "}
+                            {reservation.slot.startTime}
+                          </small>
+                        </span>
+
+                        <span className="checkout-payment-radio" />
+                      </label>
+                    );
+                  })}
+
+                  <label
+                    className={`checkout-payment-card ${
+                      claimSelection === "none" ? "selected" : ""
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="claimReservation"
+                      checked={claimSelection === "none"}
+                      onChange={() => {
+                        setClaimSelection("none");
+                        setSubmitError("");
+                      }}
+                    />
+
+                    <span className="checkout-payment-icon">
+                      <Wallet size={20} />
+                    </span>
+
+                    <span className="checkout-payment-copy">
+                      <strong>Do not claim reservation advance now</strong>
+                      <small>Keep your reservation unlinked for later.</small>
+                    </span>
+
+                    <span className="checkout-payment-radio" />
+                  </label>
+                </div>
+              )}
             </section>
           )}
 
@@ -2012,6 +2179,16 @@ async function handleSubmit(
               {formatCurrency(taxAmount)}
             </strong>
           </div>
+
+          {claimedReservationCredit > 0 && (
+            <div className="checkout-price-row">
+              <span>Reservation Advance Claimed</span>
+
+              <strong style={{ color: "#15803d" }}>
+                -{formatCurrency(claimedReservationCredit)}
+              </strong>
+            </div>
+          )}
 
           <div className="checkout-grand-total">
             <span>Total payable</span>

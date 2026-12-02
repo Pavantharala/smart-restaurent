@@ -24,6 +24,7 @@ import { useOrder } from "../../context/OrderContext";
 import { useTable } from "../../context/TableContext";
 import { useQueue } from "../../context/QueueContext";
 import { useSettings } from "../../context/SettingsContext";
+import { useReservation } from "../../context/ReservationContext";
 
 import type { MenuItem, MenuCustomization } from "../../types/Menu";
 import type {
@@ -66,6 +67,7 @@ export default function AdminCreateOrderPage() {
   const { tables } = useTable();
   const { addToQueue } = useQueue();
   const { settings } = useSettings();
+  const { reservations } = useReservation();
 
   // ----------------------------------------------------------
   // ROLE-BASED ACCESS
@@ -96,6 +98,7 @@ export default function AdminCreateOrderPage() {
   const [customerEmail, setCustomerEmail] = useState("");
 
   const [selectedTableId, setSelectedTableId] = useState("");
+  const [selectedReservationId, setSelectedReservationId] = useState("");
 
   const [partySize, setPartySize] = useState(2);
 
@@ -150,18 +153,43 @@ export default function AdminCreateOrderPage() {
     }
   }, [availablePaymentMethods, paymentMethod]);
 
+  const eligibleReservations = useMemo(() => {
+    return reservations.filter(
+      (reservation) =>
+        !reservation.orderId &&
+        ["pending", "confirmed", "waiting", "checked-in"].includes(
+          reservation.status,
+        ),
+    );
+  }, [reservations]);
+
+  const linkedReservation = useMemo(() => {
+    if (orderType !== "dine-in" || !selectedReservationId) {
+      return undefined;
+    }
+
+    return eligibleReservations.find(
+      (reservation) => reservation.id === selectedReservationId,
+    );
+  }, [orderType, selectedReservationId, eligibleReservations]);
+
   // ----------------------------------------------------------
   // AVAILABLE DINE-IN TABLES
   // ----------------------------------------------------------
 
   const availableTables = useMemo(() => {
-    return tables.filter(
-      (table) =>
+    return tables.filter((table) => {
+      const isReservedClaimTable =
+        linkedReservation?.tableId === table.id &&
+        table.status === "reserved";
+
+      return (
         table.isEnabled !== false &&
-        table.status === "available" &&
-        !table.orderId,
-    );
-  }, [tables]);
+        (table.status === "available" || isReservedClaimTable) &&
+        !table.orderId
+      );
+    });
+  }, [tables, linkedReservation]);
 
   // ----------------------------------------------------------
   // AVAILABLE MENU ITEMS
@@ -193,7 +221,14 @@ export default function AdminCreateOrderPage() {
 
   const gstRate = settings.gstRate ?? 0;
   const taxAmount = subtotal * (gstRate / 100);
-  const totalAmount = subtotal + taxAmount;
+  const rawTotalAmount = subtotal + taxAmount;
+  const reservationCredit = linkedReservation
+    ? Math.min(
+        rawTotalAmount,
+        Math.max(0, Number(linkedReservation.payment?.amountPaid) || 0),
+      )
+    : 0;
+  const totalAmount = Math.max(0, rawTotalAmount - reservationCredit);
 
   // ----------------------------------------------------------
   // ADD MENU ITEM
@@ -409,6 +444,11 @@ export default function AdminCreateOrderPage() {
         tableId:
           orderType === "dine-in"
             ? selectedTableId
+            : undefined,
+
+        reservationId:
+          orderType === "dine-in" && linkedReservation
+            ? linkedReservation.id
             : undefined,
 
         orderNotes: orderNotes.trim() || undefined,
@@ -659,6 +699,49 @@ export default function AdminCreateOrderPage() {
                 <option value="takeaway">Takeaway</option>
               </select>
             </label>
+
+            {orderType === "dine-in" && eligibleReservations.length > 0 && (
+              <label>
+                Claim Reservation Advance (Optional)
+                <select
+                  value={selectedReservationId}
+                  onChange={(event) => {
+                    const nextResId = event.target.value;
+                    setSelectedReservationId(nextResId);
+                    const match = eligibleReservations.find(
+                      (r) => r.id === nextResId,
+                    );
+                    if (match) {
+                      setSelectedTableId(match.tableId);
+                      if (!customerName.trim()) {
+                        setCustomerName(match.customerName);
+                      }
+                      if (!customerPhone.trim() && match.customerPhone) {
+                        setCustomerPhone(match.customerPhone);
+                      }
+                    }
+                  }}
+                >
+                  <option value="">No reservation linked</option>
+
+                  {eligibleReservations.map((reservation) => {
+                    const resTable = tables.find(
+                      (t) => t.id === reservation.tableId,
+                    );
+                    return (
+                      <option key={reservation.id} value={reservation.id}>
+                        {reservation.customerName} •{" "}
+                        {resTable
+                          ? `Table ${resTable.number}`
+                          : reservation.tableId}{" "}
+                        • Paid ₹{reservation.payment?.amountPaid ?? 0} (
+                        {reservation.id})
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            )}
 
             {orderType === "dine-in" && (
               <label>
@@ -955,6 +1038,15 @@ export default function AdminCreateOrderPage() {
               <span>GST ({gstRate}%)</span>
               <strong>{formatPrice(taxAmount)}</strong>
             </div>
+
+            {reservationCredit > 0 && (
+              <div>
+                <span>Reservation Advance Claimed</span>
+                <strong style={{ color: "#15803d" }}>
+                  -{formatPrice(reservationCredit)}
+                </strong>
+              </div>
+            )}
 
             <div className="admin-create-order-grand-total">
               <span>Total Amount</span>

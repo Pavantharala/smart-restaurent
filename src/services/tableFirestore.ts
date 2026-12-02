@@ -374,12 +374,13 @@ export async function createTableInFirestore(
   });
 }
 
-// Allow a customer order to occupy an available table without reading tablePrivate.
+// Allow a customer order to occupy an available (or reservation-linked) table without reading tablePrivate.
 export async function occupyTableForCustomer(
   tableId: string,
   orderId: string,
   customerUid: string,
   firestore: Firestore = db,
+  allowReserved = false,
 ): Promise<void> {
   if (!tableId.trim() || !orderId.trim() || !customerUid.trim()) {
     throw new Error("Valid table ID, order ID, and customer UID are required.");
@@ -397,10 +398,11 @@ export async function occupyTableForCustomer(
 
     const currentPublic = publicSnapshot.data();
 
-    if (
-      currentPublic.isEnabled === false ||
-      currentPublic.status !== "available"
-    ) {
+    const canOccupyStatus =
+      currentPublic.status === "available" ||
+      (allowReserved && currentPublic.status === "reserved");
+
+    if (currentPublic.isEnabled === false || !canOccupyStatus) {
       throw new Error("Table is no longer available.");
     }
 

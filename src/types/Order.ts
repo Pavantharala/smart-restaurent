@@ -140,8 +140,11 @@ luckyDrawEligibleSubtotal?: number;
   // Original order GST amount.
   taxAmount: number;
 
-  // Original order total including GST.
+  // Original order total including GST (after any reservation credit).
   totalAmount: number;
+
+  // Paid reservation advance claimed against this order.
+  reservationCreditApplied?: number;
 
   orderNotes?: string;
 

@@ -43,6 +43,7 @@ export default function StaffReservationsPage() {
     sendReservationToWaiting,
     markReservationNoShow,
     cancelReservation,
+    recordReservationPayment,
   } = useReservation();
 
   const { tables } = useTable();
@@ -731,6 +732,27 @@ export default function StaffReservationsPage() {
                         }
                       >
                         Cancel Reservation
+                      </button>
+                    )}
+
+                    {remainingAmount > 0 && (
+                      <button
+                        type="button"
+                        className="reservation-button reservation-button-primary"
+                        onClick={async () => {
+                          const ok = await recordReservationPayment(
+                            reservation.id,
+                            reservation.payment.amountDue,
+                            "cash",
+                          );
+                          window.alert(
+                            ok
+                              ? `Recorded full advance payment (₹${reservation.payment.amountDue}) for ${reservation.id}.`
+                              : "Could not record reservation payment.",
+                          );
+                        }}
+                      >
+                        Mark Advance Paid (₹{remainingAmount})
                       </button>
                     )}
                   </div>

@@ -922,6 +922,67 @@
   line-height: 1.7;
 }
 
+.reservation-upi-panel {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-top: 18px;
+  padding: 18px;
+  border: 1px solid #cce7d2;
+  border-radius: 14px;
+  background: #f5fbf6;
+}
+
+.reservation-upi-qr-wrap {
+  padding: 10px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #e1e9e2;
+  display: grid;
+  place-items: center;
+}
+
+.reservation-upi-qr-wrap img {
+  max-width: 145px;
+  border-radius: 8px;
+}
+
+.reservation-upi-info {
+  flex: 1 1 240px;
+  display: grid;
+  gap: 10px;
+}
+
+.reservation-upi-info > strong {
+  font-size: 14px;
+  color: #17251d;
+}
+
+.reservation-upi-info > p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--reservation-muted);
+}
+
+.reservation-upi-app-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  padding: 9px 15px;
+  border-radius: 10px;
+  background: var(--reservation-primary);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.reservation-upi-app-link:hover {
+  background: var(--reservation-primary-dark);
+}
+
 /* ---------- Reservation summary ---------- */
 
 .reservation-summary-card {

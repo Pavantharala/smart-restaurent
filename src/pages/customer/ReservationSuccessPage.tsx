@@ -345,6 +345,17 @@ export default function ReservationSuccessPage() {
                 </strong>
               </div>
             )}
+
+            {amountPaid > 0 && (
+              <div className="reservation-detail-item">
+                <span>Food Order Credit</span>
+                <strong>
+                  {reservation.orderId
+                    ? `Claimed on ${reservation.orderId}`
+                    : `${formatAmount(amountPaid)} claimable at checkout`}
+                </strong>
+              </div>
+            )}
           </div>
         </section>
 
@@ -380,6 +391,17 @@ export default function ReservationSuccessPage() {
         {/* ACTION BUTTONS */}
 
         <div className="reservation-success-actions">
+          {amountPaid > 0 &&
+            !reservation.orderId &&
+            !isCancelled && (
+              <Link
+                to="/menu"
+                className="reservation-primary-button"
+              >
+                Order Food &amp; Claim {formatAmount(amountPaid)}
+              </Link>
+            )}
+
           <Link
             to="/reservations"
             className="reservation-primary-button"

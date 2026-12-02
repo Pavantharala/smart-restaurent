@@ -1390,6 +1390,7 @@ export function TableProvider({
           orderId,
           customerAuth.currentUser.uid,
           customerDb,
+          allowReservedAssignment,
         ).catch((error) => {
           console.error(
             "Smart Cafe: Failed to occupy customer table in Firestore:",

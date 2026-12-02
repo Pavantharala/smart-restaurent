@@ -11,6 +11,7 @@ import {
 import {
   type CafeTable,
   type ReservationPayment,
+  type ReservationPaymentMethod,
   type TableReservation,
   type TableReservationSlot,
   type TableReservationStatus,
@@ -38,6 +39,7 @@ import { useAuth } from "./AuthContext";
 
 import {
   createFirestoreReservation,
+  linkReservationOrderInFirestore,
   subscribeToCustomerReservations,
   subscribeToStaffReservations,
   updateFirestoreReservation,
@@ -96,7 +98,14 @@ interface ReservationContextValue {
   linkReservationToOrder: (
     reservationId: string,
     orderId: string,
-  ) => boolean;
+  ) => Promise<boolean>;
+
+  recordReservationPayment: (
+    reservationId: string,
+    amountPaid: number,
+    method: ReservationPaymentMethod,
+    transactionId?: string,
+  ) => Promise<boolean>;
 
   completeReservationForOrder: (
     reservationId: string,
@@ -883,7 +892,8 @@ export function ReservationProvider({
         payment,
         configuredReservationAmount,
         configuredPartialPaymentAmount,
-        settings.reservationPaymentRequired,
+        settings.reservationPaymentRequired &&
+          settings.upiPaymentsEnabled,
       )
     ) {
       console.warn(
@@ -1290,10 +1300,10 @@ persistReservations(
   // RESERVATION ↔ ORDER LINKING
   // =======================================================
 
-  const linkReservationToOrder = (
+  const linkReservationToOrder = async (
     reservationId: string,
     orderId: string,
-  ): boolean => {
+  ): Promise<boolean> => {
     if (
       typeof reservationId !== "string" ||
       !reservationId.trim() ||
@@ -1311,7 +1321,9 @@ persistReservations(
 
     if (
       !reservation ||
-      reservation.status !== "checked-in"
+      !["pending", "confirmed", "waiting", "checked-in"].includes(
+        reservation.status,
+      )
     ) {
       return false;
     }
@@ -1330,7 +1342,30 @@ persistReservations(
       return false;
     }
 
-    const nextReservations = currentReservations.map(
+    const isLocalSession = user?.uid.startsWith("local-") === true;
+    const isStaffSession =
+      (role === "admin" || role === "staff") && !!user;
+    const firestoreOwnerUid =
+      reservation.ownerUid ?? customerAuth.currentUser?.uid;
+
+    if (!isLocalSession && firestoreOwnerUid) {
+      try {
+        await linkReservationOrderInFirestore(
+          reservationId,
+          firestoreOwnerUid,
+          orderId,
+          isStaffSession ? db : customerDb,
+        );
+      } catch (error) {
+        console.error(
+          "Failed to link reservation to order in Firestore:",
+          error,
+        );
+        return false;
+      }
+    }
+
+    const nextReservations = reservationsRef.current.map(
       (item) =>
         item.id === reservationId
           ? { ...item, orderId }
@@ -1354,6 +1389,94 @@ persistReservations(
       category: "reservation",
       title: "Reservation Linked to Order",
       description: `Reservation ${reservationId} was linked to order ${orderId}.`,
+      entityId: reservationId,
+    });
+
+    return true;
+  };
+
+  const recordReservationPayment = async (
+    reservationId: string,
+    amountPaid: number,
+    method: ReservationPaymentMethod,
+    transactionId?: string,
+  ): Promise<boolean> => {
+    const reservation = reservationsRef.current.find(
+      (item) => item.id === reservationId,
+    );
+
+    if (!reservation) {
+      return false;
+    }
+
+    const amountDue = Math.max(
+      0,
+      Number(reservation.payment?.amountDue ?? settings.reservationAmount) ||
+        0,
+    );
+
+    const safePaid = Math.min(
+      amountDue,
+      Math.max(0, Number(amountPaid) || 0),
+    );
+
+    if (safePaid <= 0) {
+      return false;
+    }
+
+    const updatedPayment = normalizePayment({
+      amountDue,
+      amountPaid: safePaid,
+      method,
+      transactionId:
+        transactionId?.trim() ||
+        reservation.payment?.transactionId ||
+        `RESPAY-${Date.now().toString().slice(-6)}`,
+      paidAt: new Date().toISOString(),
+    });
+
+    const updatedReservation: TableReservation = {
+      ...reservation,
+      payment: updatedPayment,
+    };
+
+    const isLocalSession = user?.uid.startsWith("local-") === true;
+    const isStaffSession =
+      (role === "admin" || role === "staff") && !!user;
+
+    if (isStaffSession && !isLocalSession && reservation.ownerUid) {
+      try {
+        await updateFirestoreReservation(updatedReservation, db);
+      } catch (error) {
+        console.error(
+          "Failed to persist reservation payment to Firestore:",
+          error,
+        );
+        return false;
+      }
+    }
+
+    const nextReservations = reservationsRef.current.map((item) =>
+      item.id === reservationId ? updatedReservation : item,
+    );
+
+    if (
+      !persistReservations(
+        nextReservations,
+        "recording reservation payment",
+      )
+    ) {
+      return false;
+    }
+
+    reservationsRef.current = nextReservations;
+    setReservations(nextReservations);
+
+    recordStaffHistoryEvent({
+      dedupeKey: `reservation-payment-${reservationId}-${safePaid}`,
+      category: "reservation",
+      title: "Reservation Advance Recorded",
+      description: `Recorded ₹${safePaid} (${method.toUpperCase()}) for reservation ${reservationId}.`,
       entityId: reservationId,
     });
 
@@ -1991,6 +2114,7 @@ persistReservations(
     markReservationNoShow,
 
     linkReservationToOrder,
+    recordReservationPayment,
     completeReservationForOrder,
     unlinkReservationFromOrder,
 

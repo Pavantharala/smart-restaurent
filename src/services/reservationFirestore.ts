@@ -80,6 +80,26 @@ function isActiveReservationStatus(
   return !["cancelled", "completed", "no-show"].includes(status);
 }
 
+function cleanFirestoreValue<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value.map((item) => cleanFirestoreValue(item)) as unknown as T;
+  }
+
+  if (value && typeof value === "object") {
+    const cleaned: Record<string, unknown> = {};
+
+    for (const [key, child] of Object.entries(value)) {
+      if (child !== undefined) {
+        cleaned[key] = cleanFirestoreValue(child);
+      }
+    }
+
+    return cleaned as T;
+  }
+
+  return value;
+}
+
 // ============================================================
 // CUSTOMER RESERVATION CREATION
 // ============================================================
@@ -150,6 +170,9 @@ export async function createFirestoreReservation(
     );
   }
 
+  const sanitizedReservation = cleanFirestoreValue(reservation);
+  const sanitizedAvailability = cleanFirestoreValue(availability);
+
   // Transactionally create both records.
   await runTransaction(firestore, async (transaction) => {
     const existingReservation =
@@ -165,8 +188,8 @@ export async function createFirestoreReservation(
       throw new Error("This reservation ID already exists.");
     }
 
-    transaction.set(reservationRef, reservation);
-    transaction.set(availabilityRef, availability);
+    transaction.set(reservationRef, sanitizedReservation);
+    transaction.set(availabilityRef, sanitizedAvailability);
   });
 }
 
@@ -280,10 +303,47 @@ export async function updateFirestoreReservation(
       );
     }
 
-    transaction.set(reservationRef, reservation);
+    transaction.set(reservationRef, cleanFirestoreValue(reservation));
 
     transaction.update(availabilityRef, {
       status: reservation.status,
     });
+  });
+}
+
+// ============================================================
+// LINK ORDER TO RESERVATION (CUSTOMER OR STAFF)
+// ============================================================
+
+export async function linkReservationOrderInFirestore(
+  reservationId: string,
+  ownerUid: string,
+  orderId: string,
+  firestore: Firestore,
+): Promise<void> {
+  const reservationRef = doc(
+    firestore,
+    RESERVATIONS_COLLECTION,
+    reservationId,
+  );
+
+  await runTransaction(firestore, async (transaction) => {
+    const existing = await transaction.get(reservationRef);
+
+    if (!existing.exists()) {
+      throw new Error("The reservation does not exist in Firestore.");
+    }
+
+    const data = existing.data();
+
+    if (data.ownerUid !== ownerUid) {
+      throw new Error("Reservation owner does not match.");
+    }
+
+    if (data.orderId && data.orderId !== orderId) {
+      throw new Error("This reservation is already linked to another order.");
+    }
+
+    transaction.update(reservationRef, { orderId });
   });
 }

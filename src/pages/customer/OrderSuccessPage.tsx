@@ -259,6 +259,15 @@ export default function OrderSuccessPage() {
                 ))}
               </div>
 
+              {(order.reservationCreditApplied ?? 0) > 0 && (
+                <div className="order-success-item-row">
+                  <span>Reservation Advance Claimed</span>
+                  <strong style={{ color: "#15803d" }}>
+                    -{formatCurrency(order.reservationCreditApplied ?? 0)}
+                  </strong>
+                </div>
+              )}
+
               <div className="order-success-total-bar">
                 <span>Total Amount</span>
                 <strong>{formatCurrency(order.totalAmount)}</strong>

@@ -646,6 +646,15 @@ export default function OrderDetailsPage() {
               </>
             )}
 
+            {(order.reservationCreditApplied ?? 0) > 0 && (
+              <div className="order-summary-row">
+                <span>Reservation Advance Claimed</span>
+                <strong style={{ color: "#15803d" }}>
+                  -{formatCurrency(order.reservationCreditApplied ?? 0)}
+                </strong>
+              </div>
+            )}
+
             <div className="order-total">
               <span>
                 {activeAdditionalBatches.length > 0

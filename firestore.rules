@@ -304,7 +304,7 @@ service cloud.firestore {
           || (
             accountNotDisabled()
             && resource.data.get("isEnabled", true) == true
-            && resource.data.status == "available"
+            && resource.data.status in ["available", "reserved"]
             && request.resource.data.status == "occupied"
             && request.resource.data.capacity == resource.data.capacity
             && request.resource.data.get("isEnabled", true) == resource.data.get("isEnabled", true)
@@ -334,7 +334,7 @@ service cloud.firestore {
             && "orderId" in request.resource.data
             && get(
               /databases/$(database)/documents/tables/$(tableId)
-            ).data.status == "available"
+            ).data.status in ["available", "reserved"]
             && getAfter(
               /databases/$(database)/documents/tables/$(tableId)
             ).data.status == "occupied"
@@ -684,17 +684,29 @@ service cloud.firestore {
           /databases/$(database)/documents/reservationAvailability/$(reservationId)
         ).data.status == "pending";
 
-      // Only staff/admin can update reservation records.
-      // Owner identity cannot be changed.
-      // Availability status must be updated in the same transaction.
+      // Only staff/admin can update reservation records, OR the owning
+      // customer can link a reservation to their dine-in food order once.
+      // Availability status must be updated in the same transaction for staff updates.
       allow update: if accountNotDisabled()
-        && isStaffOrAdmin()
         && request.resource.data.id == resource.data.id
         && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.ownerUid is string
-        && getAfter(
-          /databases/$(database)/documents/reservationAvailability/$(reservationId)
-        ).data.status == request.resource.data.status;
+        && (
+          (
+            isStaffOrAdmin()
+            && getAfter(
+              /databases/$(database)/documents/reservationAvailability/$(reservationId)
+            ).data.status == request.resource.data.status
+          )
+          || (
+            resource.data.ownerUid == request.auth.uid
+            && !("orderId" in resource.data)
+            && !(resource.data.status in ["cancelled", "completed", "no-show"])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["orderId"])
+            && request.resource.data.orderId is string
+            && request.resource.data.orderId.size() > 0
+          )
+        );
 
       allow delete: if false;
     }

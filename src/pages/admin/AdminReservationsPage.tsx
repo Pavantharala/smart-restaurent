@@ -40,6 +40,7 @@ export default function AdminReservationsPage() {
     reservations,
     confirmReservation,
     cancelReservation,
+    recordReservationPayment,
   } = useReservation();
 
   const { tables } = useTable();
@@ -505,6 +506,30 @@ export default function AdminReservationsPage() {
                     Confirm Reservation
                   </button>
                 )}
+
+                {remainingBalance > 0 &&
+                  !["cancelled", "completed", "no-show"].includes(
+                    reservation.status,
+                  ) && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const ok = await recordReservationPayment(
+                          reservation.id,
+                          amountDue,
+                          "cash",
+                        );
+                        window.alert(
+                          ok
+                            ? `Recorded full advance payment (${formatCurrency(amountDue)}) for ${reservation.id}.`
+                            : "Could not record reservation payment.",
+                        );
+                      }}
+                      style={{ padding: "10px 16px", cursor: "pointer" }}
+                    >
+                      Mark Advance Paid ({formatCurrency(remainingBalance)})
+                    </button>
+                  )}
 
                 {canCancel && (
                   <button

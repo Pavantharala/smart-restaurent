@@ -8,6 +8,7 @@
 
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { QRCodeSVG } from "qrcode.react";
 
 import { useCustomer } from "../../context/CustomerContext";
 import { useReservation } from "../../context/ReservationContext";
@@ -202,8 +203,71 @@ export default function TableReservationPage() {
     Number(settings.reservationAmount) || 0,
   );
 
-  const paymentRequired =
-    settings.reservationPaymentRequired === true;
+  const partialPaymentAmount = Math.min(
+    reservationAmount,
+    Math.max(0, Number(settings.reservationPartialPaymentAmount) || 0),
+  );
+
+  const hasPartialOption =
+    partialPaymentAmount > 0 && partialPaymentAmount < reservationAmount;
+
+  const paymentRequired = settings.reservationPaymentRequired === true;
+
+  const isValidUpiId =
+    /^[A-Za-z0-9._-]{2,100}@[A-Za-z0-9.-]{2,64}$/.test(
+      settings.upiId?.trim() || "",
+    );
+
+  const upiAdvanceAvailable =
+    settings.upiPaymentsEnabled && isValidUpiId && reservationAmount > 0;
+
+  const [paymentChoice, setPaymentChoice] = useState<
+    "full" | "partial" | "later"
+  >(() =>
+    reservationAmount > 0 && settings.upiPaymentsEnabled && isValidUpiId
+      ? "full"
+      : "later",
+  );
+
+  const [upiTransactionId, setUpiTransactionId] = useState("");
+
+  const effectivePaymentChoice: "full" | "partial" | "later" =
+    reservationAmount <= 0 || !upiAdvanceAvailable
+      ? "later"
+      : paymentChoice === "partial" && !hasPartialOption
+        ? "full"
+        : paymentRequired && paymentChoice === "later"
+          ? "full"
+          : paymentChoice;
+
+  const selectedAdvanceAmount =
+    effectivePaymentChoice === "full"
+      ? reservationAmount
+      : effectivePaymentChoice === "partial"
+        ? partialPaymentAmount
+        : 0;
+
+  const reservationUpiUri = useMemo(() => {
+    if (!upiAdvanceAvailable || selectedAdvanceAmount <= 0) {
+      return "";
+    }
+
+    const params = new URLSearchParams({
+      pa: settings.upiId.trim(),
+      pn: settings.upiPayeeName?.trim() || settings.restaurantName,
+      am: selectedAdvanceAmount.toFixed(2),
+      cu: "INR",
+      tn: `Table reservation advance (${settings.restaurantName})`,
+    });
+
+    return `upi://pay?${params.toString()}`;
+  }, [
+    upiAdvanceAvailable,
+    selectedAdvanceAmount,
+    settings.upiId,
+    settings.upiPayeeName,
+    settings.restaurantName,
+  ]);
 
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
@@ -384,12 +448,21 @@ export default function TableReservationPage() {
   // PAYMENT DETAILS
   // =======================================================
 
-  // This page does not process or verify online payments.
-  // Only unpaid reservation details are submitted.
-  // ReservationContext accepts this only when advance
-  // reservation payment is disabled in Admin Settings.
-
   function getPaymentDetails(): ReservationPayment {
+    if (selectedAdvanceAmount > 0 && upiAdvanceAvailable) {
+      return {
+        amountDue: reservationAmount,
+        amountPaid: selectedAdvanceAmount,
+        status:
+          selectedAdvanceAmount >= reservationAmount
+            ? "fully-paid"
+            : "partially-paid",
+        method: "upi",
+        transactionId: upiTransactionId.trim(),
+        paidAt: new Date().toISOString(),
+      };
+    }
+
     return {
       amountDue: reservationAmount,
       amountPaid: 0,
@@ -415,11 +488,13 @@ export default function TableReservationPage() {
       return false;
     }
 
-    if (paymentRequired) {
-      setError(
-        "Advance reservation payment is required, but online reservation payment verification is not available yet. Please contact the cafe.",
-      );
-      return false;
+    if (selectedAdvanceAmount > 0 && upiAdvanceAvailable) {
+      if (upiTransactionId.trim().length < 4) {
+        setError(
+          "Please pay the advance via UPI and enter your UPI Transaction ID / UTR (at least 4 characters).",
+        );
+        return false;
+      }
     }
 
     if (!date) {
@@ -532,7 +607,9 @@ export default function TableReservationPage() {
       }
 
       setSuccessMessage(
-        "Your reservation was created successfully. Payment is due at the cafe.",
+        selectedAdvanceAmount > 0
+          ? `Your reservation was created with ₹${selectedAdvanceAmount} advance recorded. You can claim this credit when ordering food!`
+          : "Your reservation was created successfully. Payment is due at the cafe.",
       );
 
       window.setTimeout(() => {
@@ -562,15 +639,15 @@ export default function TableReservationPage() {
     (table) => table.id === effectiveSelectedTableId,
   );
 
-  const paymentSummary = paymentRequired
-    ? "Advance payment required"
-    : reservationAmount > 0
-      ? `₹${reservationAmount} due at cafe`
-      : "Pay at cafe";
+  const paymentSummary =
+    selectedAdvanceAmount > 0
+      ? `₹${selectedAdvanceAmount} via UPI (claimable on food bill)`
+      : reservationAmount > 0
+        ? `₹${reservationAmount} due at cafe`
+        : "No advance required";
 
   const canSubmit =
     !isSubmitting &&
-    !paymentRequired &&
     Boolean(effectiveStartTime) &&
     settings.restaurantOpen &&
     settings.reservationsEnabled &&
@@ -1086,59 +1163,181 @@ export default function TableReservationPage() {
               <h2>Reservation payment</h2>
 
               <p>
-                Payment requirements are controlled by Admin Settings.
+                {reservationAmount > 0
+                  ? `Pay your reservation advance now via UPI—it can be claimed and deducted when ordering food.`
+                  : "No reservation deposit is configured right now."}
               </p>
             </div>
           </div>
 
+          {reservationAmount > 0 && upiAdvanceAvailable && (
+            <div className="reservation-payment-options" role="radiogroup" aria-label="Reservation payment options">
+              <label
+                className={`reservation-payment-option ${
+                  effectivePaymentChoice === "full" ? "is-selected" : ""
+                }`}
+              >
+                <input
+                  type="radio"
+                  name="reservationPaymentChoice"
+                  value="full"
+                  checked={effectivePaymentChoice === "full"}
+                  onChange={() => {
+                    setPaymentChoice("full");
+                    clearFeedback();
+                  }}
+                />
+                <span className="reservation-payment-radio" />
+                <span className="reservation-payment-copy">
+                  <strong>Pay Full Advance via UPI</strong>
+                  <span>
+                    Claim the full ₹{reservationAmount} deduction when placing your food order.
+                  </span>
+                </span>
+                <span className="reservation-payment-amount">
+                  ₹{reservationAmount}
+                </span>
+              </label>
+
+              {hasPartialOption && (
+                <label
+                  className={`reservation-payment-option ${
+                    effectivePaymentChoice === "partial" ? "is-selected" : ""
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="reservationPaymentChoice"
+                    value="partial"
+                    checked={effectivePaymentChoice === "partial"}
+                    onChange={() => {
+                      setPaymentChoice("partial");
+                      clearFeedback();
+                    }}
+                  />
+                  <span className="reservation-payment-radio" />
+                  <span className="reservation-payment-copy">
+                    <strong>Pay Partial Advance via UPI</strong>
+                    <span>
+                      Pay ₹{partialPaymentAmount} now to reserve (remaining ₹
+                      {reservationAmount - partialPaymentAmount} at cafe); ₹
+                      {partialPaymentAmount} can be claimed on your food order.
+                    </span>
+                  </span>
+                  <span className="reservation-payment-amount">
+                    ₹{partialPaymentAmount}
+                  </span>
+                </label>
+              )}
+
+              {!paymentRequired && (
+                <label
+                  className={`reservation-payment-option ${
+                    effectivePaymentChoice === "later" ? "is-selected" : ""
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="reservationPaymentChoice"
+                    value="later"
+                    checked={effectivePaymentChoice === "later"}
+                    onChange={() => {
+                      setPaymentChoice("later");
+                      clearFeedback();
+                    }}
+                  />
+                  <span className="reservation-payment-radio" />
+                  <span className="reservation-payment-copy">
+                    <strong>Pay at Cafe Counter</strong>
+                    <span>
+                      Reserve now and pay ₹{reservationAmount} when you arrive at the cafe.
+                    </span>
+                  </span>
+                  <span className="reservation-payment-amount">₹0 now</span>
+                </label>
+              )}
+            </div>
+          )}
+
+          {selectedAdvanceAmount > 0 && upiAdvanceAvailable && (
+            <div className="reservation-upi-panel">
+              <div className="reservation-upi-qr-wrap">
+                {settings.upiQrImage ? (
+                  <img
+                    src={settings.upiQrImage}
+                    alt="Restaurant UPI payment QR"
+                  />
+                ) : (
+                  <QRCodeSVG
+                    value={reservationUpiUri}
+                    size={140}
+                    level="M"
+                    includeMargin
+                  />
+                )}
+              </div>
+
+              <div className="reservation-upi-info">
+                <strong>
+                  Scan &amp; Pay ₹{selectedAdvanceAmount} to{" "}
+                  {settings.upiPayeeName || settings.restaurantName}
+                </strong>
+                <p>UPI ID: {settings.upiId}</p>
+                {reservationUpiUri && (
+                  <a href={reservationUpiUri} className="reservation-upi-app-link">
+                    Open UPI App (₹{selectedAdvanceAmount})
+                  </a>
+                )}
+
+                <div className="reservation-form-field">
+                  <label htmlFor="reservation-utr">
+                    UPI Transaction ID / UTR *
+                  </label>
+                  <input
+                    id="reservation-utr"
+                    className="reservation-input"
+                    type="text"
+                    value={upiTransactionId}
+                    onChange={(event) => {
+                      setUpiTransactionId(event.target.value);
+                      clearFeedback();
+                    }}
+                    placeholder="Enter UPI reference / UTR after paying"
+                    required
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="reservation-payment-details">
             <div>
-              <span>Reservation amount</span>
+              <span>Reservation fee</span>
               <strong>₹{reservationAmount}</strong>
             </div>
 
             <div>
-              <span>Payment required</span>
-              <strong>{paymentRequired ? "Yes" : "No"}</strong>
+              <span>Paying now</span>
+              <strong>₹{selectedAdvanceAmount}</strong>
             </div>
 
             <div>
-              <span>Payment method</span>
+              <span>Claimable on food bill</span>
               <strong>
-                {paymentRequired
-                  ? "Advance payment"
-                  : "Pay at cafe"}
+                {selectedAdvanceAmount > 0
+                  ? `₹${selectedAdvanceAmount} deducted when ordering`
+                  : "Pay at cafe to claim"}
               </strong>
             </div>
 
             <p>
-              These payment settings are managed by the administrator.
+              Paid reservation advance can be claimed directly against your dine-in food bill at checkout.
             </p>
           </div>
 
-          {paymentRequired ? (
-            <div
-              className="reservation-alert reservation-alert-error"
-              role="alert"
-            >
-              <span className="reservation-alert-icon">!</span>
-
-              <div>
-                <strong>Advance payment is enabled</strong>
-
-                <p>
-                  Online reservation payment verification has not
-                  been connected yet. Reservations requiring advance
-                  payment cannot currently be submitted from this page.
-                  Please contact the cafe.
-                </p>
-              </div>
-            </div>
-          ) : (
+          {!upiAdvanceAvailable && reservationAmount > 0 && (
             <p className="reservation-payment-disclaimer">
-              No online payment will be collected on this page.
-              Your reservation will remain unpaid, and payment
-              can be made at the cafe.
+              Online UPI payment is currently disabled by the restaurant. Your reservation will be recorded and ₹{reservationAmount} can be settled at the cafe counter.
             </p>
           )}
         </section>
@@ -1223,13 +1422,11 @@ export default function TableReservationPage() {
           >
             {isSubmitting
               ? "Creating reservation..."
-              : paymentRequired
-                ? "Advance payment unavailable"
+              : selectedAdvanceAmount > 0
+                ? `Confirm & Pay ₹${selectedAdvanceAmount} Advance`
                 : "Confirm reservation"}
 
-            {!isSubmitting && !paymentRequired && (
-              <span>→</span>
-            )}
+            {!isSubmitting && <span>→</span>}
           </button>
 
           <p>

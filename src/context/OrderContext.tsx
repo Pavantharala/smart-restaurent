@@ -899,6 +899,7 @@ const paymentMethodEnabled =
     // --------------------------------------------------------
 
     let checkedInReservation = false;
+    let reservationCreditAvailable = 0;
 
     if (input.reservationId) {
       if (input.type !== "dine-in" || !input.tableId) {
@@ -917,9 +918,23 @@ const paymentMethodEnabled =
         );
       }
 
-      if (reservation.status !== "checked-in") {
+      if (
+        !["pending", "confirmed", "waiting", "checked-in"].includes(
+          reservation.status,
+        )
+      ) {
         throw new Error(
-          "The customer must check in before creating a reservation-linked order.",
+          "Only active reservations can be claimed on a food order.",
+        );
+      }
+
+      if (
+        !isStaffOrder &&
+        reservation.ownerUid &&
+        reservation.ownerUid !== orderOwnerUid
+      ) {
+        throw new Error(
+          "You can only claim your own table reservation.",
         );
       }
 
@@ -947,6 +962,10 @@ const paymentMethodEnabled =
         );
       }
 
+      reservationCreditAvailable = Math.max(
+        0,
+        Number(reservation.payment?.amountPaid) || 0,
+      );
       checkedInReservation = true;
     }
 
@@ -1060,7 +1079,12 @@ const paymentMethodEnabled =
     );
 
     const taxAmount = subtotal * (gstRate / 100);
-    const totalAmount = subtotal + taxAmount;
+    const rawTotalAmount = subtotal + taxAmount;
+    const reservationCreditApplied = Math.min(
+      rawTotalAmount,
+      reservationCreditAvailable,
+    );
+    const totalAmount = Math.max(0, rawTotalAmount - reservationCreditApplied);
 
     // Payment remains pending until manually verified.
     const paymentStatus = "pending" as const;
@@ -1090,6 +1114,10 @@ const paymentMethodEnabled =
       gstRate,
       taxAmount,
       totalAmount,
+      reservationCreditApplied:
+        reservationCreditApplied > 0
+          ? reservationCreditApplied
+          : undefined,
       orderNotes: input.orderNotes,
       tableId: input.tableId,
       reservationId: input.reservationId,
@@ -1177,7 +1205,7 @@ const paymentMethodEnabled =
 
     try {
       if (input.reservationId) {
-        reservationLinked = linkReservationToOrder(
+        reservationLinked = await linkReservationToOrder(
           input.reservationId,
           newOrder.id,
         );
