@@ -55,6 +55,7 @@ import { customerAuth, customerDb, db } from "../firebase";
 
 const TABLE_SESSION_KEY = "smart-cafe-table-session";
 const TABLE_STATUS_KEY = "smart-cafe-table-status";
+const SCANNED_QR_TOKEN_KEY = "smart-cafe-scanned-qr-token";
 const ORDERS_STORAGE_KEY = "smart-cafe-orders";
 
 const CLEANING_CHECK_INTERVAL_MS = 1000;
@@ -66,6 +67,14 @@ const TERMINAL_ORDER_STATUSES = ["completed", "cancelled"] as const;
 // =========================================================
 
 type TableSelectionSource = "qr" | "manual" | null;
+
+export type QrTableIssue =
+  | "not-found"
+  | "disabled"
+  | "occupied"
+  | "reserved"
+  | "cleaning"
+  | null;
 
 interface StoredTableSession {
   id: string;
@@ -85,6 +94,9 @@ interface TableContextType {
   tableSelectionSource: TableSelectionSource;
   isQrTableLocked: boolean;
   isResolvingQrTable: boolean;
+  scannedQrToken: string | null;
+  qrMatchedTable: CafeTable | null;
+  qrTableIssue: QrTableIssue;
 
   setTableFromQrToken: (qrToken: string) => void;
   setTableByNumber: (tableNumber: number) => void;
@@ -481,6 +493,27 @@ function readSavedTableSession(): StoredTableSession | null {
   return null;
 }
 
+function readScannedQrTokenFromStorage(): string | null {
+  try {
+    const saved = sessionStorage.getItem(SCANNED_QR_TOKEN_KEY)?.trim();
+    return saved ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveScannedQrTokenToStorage(qrToken: string | null): void {
+  try {
+    if (qrToken) {
+      sessionStorage.setItem(SCANNED_QR_TOKEN_KEY, qrToken);
+    } else {
+      sessionStorage.removeItem(SCANNED_QR_TOKEN_KEY);
+    }
+  } catch {
+    // Browser storage may be unavailable.
+  }
+}
+
 function isSameActiveOrderForTable(
   liveTable: CafeTable,
   savedSession: StoredTableSession | null,
@@ -520,10 +553,23 @@ export function TableProvider({
   const [tableSelectionSource, setTableSelectionSource] =
     useState<TableSelectionSource>(null);
 
-  const [pendingQrToken, setPendingQrToken] =
-    useState<string | null>(() =>
-      extractQrTokenFromSearch(window.location.search),
-    );
+  const [scannedQrToken, setScannedQrToken] =
+    useState<string | null>(() => {
+      const fromUrl = extractQrTokenFromSearch(window.location.search);
+
+      if (fromUrl) {
+        saveScannedQrTokenToStorage(fromUrl);
+        return fromUrl;
+      }
+
+      return readScannedQrTokenFromStorage();
+    });
+
+  const [qrMatchedTable, setQrMatchedTable] =
+    useState<CafeTable | null>(null);
+
+  const [qrTableIssue, setQrTableIssue] =
+    useState<QrTableIssue>(null);
 
   const [tablesReady, setTablesReady] = useState<boolean>(false);
 
@@ -891,13 +937,19 @@ export function TableProvider({
   useEffect(() => {
     const savedSession = readSavedTableSession();
     const urlQrToken = extractQrTokenFromSearch(window.location.search);
-    const activeQrToken = urlQrToken ?? pendingQrToken;
+    const activeQrToken = urlQrToken ?? scannedQrToken;
 
     // -----------------------------------------------------
     // QR URL / SCANNED TOKEN RESTORATION
     // -----------------------------------------------------
 
     if (activeQrToken) {
+      if (urlQrToken && urlQrToken !== scannedQrToken) {
+        saveScannedQrTokenToStorage(urlQrToken);
+        // eslint-disable-next-line react-hooks/set-state-in-effect
+        setScannedQrToken(urlQrToken);
+      }
+
       const liveTable = findTableByQrToken(tables, activeQrToken);
 
       if (!liveTable) {
@@ -905,11 +957,9 @@ export function TableProvider({
           return;
         }
 
-        // Clear stale customer selection for an invalid QR URL.
-        // This state update is intentional synchronization with the URL.
-        // eslint-disable-next-line react-hooks/set-state-in-effect
         clearSavedTableSession();
-        setPendingQrToken(null);
+        setQrMatchedTable(null);
+        setQrTableIssue("not-found");
 
         console.warn(
           "Smart Cafe: QR table not found.",
@@ -925,7 +975,8 @@ export function TableProvider({
         }
 
         clearSavedTableSession();
-        setPendingQrToken(null);
+        setQrMatchedTable(liveTable);
+        setQrTableIssue("disabled");
 
         console.warn(
           "Smart Cafe: QR table is disabled.",
@@ -952,12 +1003,9 @@ export function TableProvider({
       if (tableAvailable) {
         setSelectedTable(liveTable);
         setTableSelectionSource("qr");
+        setQrMatchedTable(liveTable);
+        setQrTableIssue(null);
         saveTableSession(liveTable, "qr");
-
-        if (effectiveTablesReady && pendingQrToken) {
-          setPendingQrToken(null);
-        }
-
         return;
       }
 
@@ -965,11 +1013,8 @@ export function TableProvider({
       if (sameActiveOrder) {
         setSelectedTable(liveTable);
         setTableSelectionSource("qr");
-
-        if (effectiveTablesReady && pendingQrToken) {
-          setPendingQrToken(null);
-        }
-
+        setQrMatchedTable(liveTable);
+        setQrTableIssue(null);
         return;
       }
 
@@ -978,7 +1023,10 @@ export function TableProvider({
       }
 
       clearSavedTableSession();
-      setPendingQrToken(null);
+      setQrMatchedTable(liveTable);
+      setQrTableIssue(
+        liveTable.status === "available" ? "occupied" : liveTable.status,
+      );
 
       console.warn(
         `Smart Cafe: Table ${liveTable.number} is not available for a new QR session.`,
@@ -990,6 +1038,9 @@ export function TableProvider({
     // -----------------------------------------------------
     // NO QR URL - RESTORE SAVED SESSION
     // -----------------------------------------------------
+
+    setQrMatchedTable(null);
+    setQrTableIssue(null);
 
     if (!savedSession) {
       setSelectedTable(null);
@@ -1048,10 +1099,14 @@ export function TableProvider({
 
     setSelectedTable(liveTable);
     setTableSelectionSource(savedSession.source);
+
+    if (savedSession.source === "qr") {
+      setQrMatchedTable(liveTable);
+    }
   }, [
     tables,
     effectiveTablesReady,
-    pendingQrToken,
+    scannedQrToken,
     saveTableSession,
     clearSavedTableSession,
   ]);
@@ -1069,19 +1124,33 @@ export function TableProvider({
       return;
     }
 
-    setPendingQrToken(normalizedToken);
+    saveScannedQrTokenToStorage(normalizedToken);
+    setScannedQrToken(normalizedToken);
 
     const liveTable = findTableByQrToken(
       tablesRef.current,
       normalizedToken,
     );
 
-    if (!liveTable || liveTable.isEnabled === false) {
+    if (!liveTable) {
       if (effectiveTablesReady) {
         clearSavedTableSession();
-        setPendingQrToken(null);
+        setQrMatchedTable(null);
+        setQrTableIssue("not-found");
         console.warn(
-          `Smart Cafe: No enabled table found for QR token: ${normalizedToken}`,
+          `Smart Cafe: No table found for QR token: ${normalizedToken}`,
+        );
+      }
+      return;
+    }
+
+    if (liveTable.isEnabled === false) {
+      if (effectiveTablesReady) {
+        clearSavedTableSession();
+        setQrMatchedTable(liveTable);
+        setQrTableIssue("disabled");
+        console.warn(
+          `Smart Cafe: Table ${liveTable.number} is disabled.`,
         );
       }
       return;
@@ -1105,7 +1174,10 @@ export function TableProvider({
     if (!tableAvailable && !sameActiveOrder) {
       if (effectiveTablesReady) {
         clearSavedTableSession();
-        setPendingQrToken(null);
+        setQrMatchedTable(liveTable);
+        setQrTableIssue(
+          liveTable.status === "available" ? "occupied" : liveTable.status,
+        );
         console.warn(
           `Smart Cafe: Table ${liveTable.number} is not available for a new QR session.`,
         );
@@ -1115,13 +1187,11 @@ export function TableProvider({
 
     setSelectedTable(liveTable);
     setTableSelectionSource("qr");
+    setQrMatchedTable(liveTable);
+    setQrTableIssue(null);
 
     if (tableAvailable) {
       saveTableSession(liveTable, "qr");
-    }
-
-    if (effectiveTablesReady) {
-      setPendingQrToken(null);
     }
   }, [effectiveTablesReady, saveTableSession, clearSavedTableSession]);
 
@@ -1172,6 +1242,10 @@ export function TableProvider({
   // =======================================================
 
   const clearTable = () => {
+    saveScannedQrTokenToStorage(null);
+    setScannedQrToken(null);
+    setQrMatchedTable(null);
+    setQrTableIssue(null);
     clearSavedTableSession();
   };
 
@@ -1985,7 +2059,14 @@ export function TableProvider({
     tables,
     tableSelectionSource,
     isQrTableLocked: tableSelectionSource === "qr",
-    isResolvingQrTable: Boolean(pendingQrToken && !effectiveTablesReady),
+    isResolvingQrTable: Boolean(
+      scannedQrToken &&
+      !effectiveTablesReady &&
+      tableSelectionSource !== "qr",
+    ),
+    scannedQrToken,
+    qrMatchedTable,
+    qrTableIssue,
 
     setTableFromQrToken,
     setTableByNumber,

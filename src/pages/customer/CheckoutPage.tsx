@@ -225,17 +225,21 @@ export default function CheckoutPage() {
     tables,
     isQrTableLocked,
     isResolvingQrTable,
+    scannedQrToken,
+    qrMatchedTable,
+    qrTableIssue,
   } = useTable();
 
   const { reservations } = useReservation();
 
-  // A QR URL must never silently fall back to another table.
+  // A QR URL or scanned QR session must never fall back to manual table selection.
   const hasQrTableParam = searchParams.has("table");
 
-  // Treat every URL containing a table parameter (or resolving QR token) as a QR flow,
-  // even when the QR token is invalid or the table is unavailable.
   const isQrTableFlow =
-    isQrTableLocked || hasQrTableParam || isResolvingQrTable;
+    isQrTableLocked ||
+    hasQrTableParam ||
+    isResolvingQrTable ||
+    Boolean(scannedQrToken);
 
   // In Order More mode, use the original order's table.
   // Do not select or assign another table.
@@ -471,9 +475,15 @@ const selectablePaymentMethods = useMemo<PaymentMethod[]>(() => {
     }
 
     if (claimSelection === "auto") {
-      if (isQrTableLocked && selectedTable) {
+      if (isQrTableFlow) {
+        const targetQrTableId = selectedTable?.id ?? qrMatchedTable?.id;
+
+        if (!targetQrTableId) {
+          return undefined;
+        }
+
         return eligibleReservations.find(
-          (reservation) => reservation.tableId === selectedTable.id,
+          (reservation) => reservation.tableId === targetQrTableId,
         );
       }
 
@@ -490,9 +500,28 @@ const selectablePaymentMethods = useMemo<PaymentMethod[]>(() => {
     orderType,
     claimSelection,
     eligibleReservations,
-    isQrTableLocked,
+    isQrTableFlow,
     selectedTable,
+    qrMatchedTable,
   ]);
+
+  const effectiveQrTable = useMemo(() => {
+    if (isQrTableLocked && selectedTable) {
+      return selectedTable;
+    }
+
+    if (
+      qrMatchedTable &&
+      qrMatchedTable.isEnabled !== false &&
+      qrMatchedTable.status === "reserved" &&
+      !qrMatchedTable.orderId &&
+      claimedReservation?.tableId === qrMatchedTable.id
+    ) {
+      return qrMatchedTable;
+    }
+
+    return null;
+  }, [isQrTableLocked, selectedTable, qrMatchedTable, claimedReservation]);
 
   // ==========================================================
   // SUITABLE TABLES
@@ -519,25 +548,23 @@ const selectablePaymentMethods = useMemo<PaymentMethod[]>(() => {
 
 // QR selection always takes priority over manual selection.
 // Claimed reservation locks to its reserved table when present.
-const selectedTableId = isQrTableLocked
-  ? selectedTable?.id
-  : hasQrTableParam
-    ? undefined
-    : claimedReservation &&
-        suitableTables.some(
-          (table) => table.id === claimedReservation.tableId,
+const selectedTableId = isQrTableFlow
+  ? effectiveQrTable?.id
+  : claimedReservation &&
+      suitableTables.some(
+        (table) => table.id === claimedReservation.tableId,
+      )
+    ? claimedReservation.tableId
+    : suitableTables.some(
+          (table) => table.id === selectedTableIdState,
         )
-      ? claimedReservation.tableId
-      : suitableTables.some(
-            (table) => table.id === selectedTableIdState,
+      ? selectedTableIdState
+      : selectedTable &&
+          suitableTables.some(
+            (table) => table.id === selectedTable.id,
           )
-        ? selectedTableIdState
-        : selectedTable &&
-            suitableTables.some(
-              (table) => table.id === selectedTable.id,
-            )
-          ? selectedTable.id
-          : suitableTables[0]?.id;
+        ? selectedTable.id
+        : suitableTables[0]?.id;
 
   // ==========================================================
   // GST & RESERVATION CREDIT CALCULATIONS
@@ -606,12 +633,12 @@ const selectedTableId = isQrTableLocked
   // ==========================================================
 
   const selectedDineInTable = useMemo(() => {
-    const pool = isQrTableLocked ? tables : suitableTables;
+    const pool = isQrTableFlow ? tables : suitableTables;
 
     return pool.find(
       (table) => table.id === selectedTableId,
     );
-  }, [isQrTableLocked, tables, suitableTables, selectedTableId]);
+  }, [isQrTableFlow, tables, suitableTables, selectedTableId]);
 
   // ==========================================================
   // PARTY SIZE INPUT
@@ -939,9 +966,17 @@ async function handleSubmit(
     }
 
     if (!selectedTableId) {
-      setSubmitError(
-        "Please select an available table.",
-      );
+      if (isQrTableFlow && qrMatchedTable && qrTableIssue) {
+        setSubmitError(
+          `Table ${qrMatchedTable.number} is currently ${qrTableIssue}. Please contact cafe staff for assistance.`,
+        );
+      } else {
+        setSubmitError(
+          isQrTableFlow
+            ? "We could not verify your scanned QR table. Please scan the table QR again or contact cafe staff."
+            : "Please select an available table.",
+        );
+      }
       setIsSubmitting(false);
       return;
     }
@@ -962,8 +997,9 @@ async function handleSubmit(
       claimedReservation?.tableId === liveSelectedTable.id &&
       liveSelectedTable.status === "reserved";
 
-    const isLockedToQrTable =
-      isQrTableLocked && selectedTable?.id === liveSelectedTable.id;
+    const isLockedToQrTable = Boolean(
+      effectiveQrTable && effectiveQrTable.id === liveSelectedTable.id,
+    );
 
     if (
       liveSelectedTable.isEnabled === false ||
@@ -1544,7 +1580,7 @@ async function handleSubmit(
               </p>
             </div>
           </div>
-        ) : isQrTableLocked && selectedTable ? (
+        ) : effectiveQrTable ? (
           <div className="checkout-table-grid">
             <div className="checkout-table-card selected">
               <span className="checkout-table-icon">
@@ -1553,11 +1589,11 @@ async function handleSubmit(
 
               <span className="checkout-table-details">
                 <strong>
-                  Table {selectedTable.number}
+                  Table {effectiveQrTable.number}
                 </strong>
 
                 <small>
-                  Seats {selectedTable.capacity} people
+                  Seats {effectiveQrTable.capacity} people
                 </small>
 
                 <small className="checkout-qr-label">
@@ -1576,12 +1612,21 @@ async function handleSubmit(
 
             <div>
               <strong>
-                QR table unavailable
+                {qrMatchedTable
+                  ? `Table ${qrMatchedTable.number} is currently ${qrTableIssue ?? "unavailable"}`
+                  : "QR table unavailable"}
               </strong>
 
               <p>
-                We could not verify the table from this QR code.
-                Please contact cafe staff for assistance.
+                {qrMatchedTable
+                  ? qrTableIssue === "occupied"
+                    ? `Table ${qrMatchedTable.number} currently has an active order. If you already placed an order here, use "Order More" from My Orders, or ask cafe staff for assistance.`
+                    : qrTableIssue === "cleaning"
+                      ? `Table ${qrMatchedTable.number} is currently being cleaned and will be available shortly.`
+                      : qrTableIssue === "reserved"
+                        ? `Table ${qrMatchedTable.number} is reserved. Please contact cafe staff if this is your reservation.`
+                        : `Table ${qrMatchedTable.number} is currently disabled. Please contact cafe staff for assistance.`
+                  : "We could not verify the table from this QR code. Please contact cafe staff for assistance."}
               </p>
             </div>
           </div>
