@@ -9,6 +9,8 @@ import { Link, Outlet, useLocation } from "react-router-dom";
 
 import { useSettings } from "../context/SettingsContext";
 import { useCart } from "../context/CartContext";
+import { useTable } from "../context/TableContext";
+import WelcomeSplash from "../components/customer/WelcomeSplash";
 
 import "./CustomerLayout.css";
 
@@ -35,6 +37,7 @@ function RouteLoader() {
 export default function CustomerLayout() {
   const { settings } = useSettings();
   const { itemCount } = useCart();
+  const { selectedTable, isQrTableLocked, isResolvingQrTable } = useTable();
   const { pathname } = useLocation();
 
   useEffect(() => {
@@ -49,6 +52,9 @@ export default function CustomerLayout() {
 
   return (
     <div className="customer-layout">
+      <WelcomeSplash
+        skip={pathname === "/login" || pathname === "/register"}
+      />
       <header className="customer-header">
         <Link to="/" className="customer-brand">
           <span className="customer-brand-icon">SC</span>
@@ -75,6 +81,16 @@ export default function CustomerLayout() {
           {settings.luckyDrawEnabled && (
             <Link to="/lucky-draw">Lucky Draw</Link>
           )}
+
+          {isQrTableLocked && selectedTable ? (
+            <span className="customer-qr-table-pill" title="Assigned by table QR code">
+              Table {selectedTable.number} (QR)
+            </span>
+          ) : isResolvingQrTable ? (
+            <span className="customer-qr-table-pill">
+              Verifying Table...
+            </span>
+          ) : null}
         </nav>
       </header>
 

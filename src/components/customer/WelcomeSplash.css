@@ -1,0 +1,272 @@
+/* =========================================================
+   SMART CAFE - PAGE OPENING WELCOME ANIMATION
+   ========================================================= */
+
+.welcome-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  cursor: pointer;
+  overflow: hidden;
+  background:
+    radial-gradient(
+      circle at 50% 38%,
+      rgba(201, 155, 94, 0.24),
+      transparent 48%
+    ),
+    linear-gradient(135deg, #211a15 0%, #38271c 56%, #1b1410 100%);
+  color: #ffffff;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.55s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0.55s ease;
+}
+
+.welcome-splash.is-exiting {
+  opacity: 0;
+  transform: translateY(-14px) scale(1.02);
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.welcome-splash-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.12;
+  background-image: radial-gradient(#ffffff 0.7px, transparent 0.7px);
+  background-size: 24px 24px;
+}
+
+.welcome-splash-content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  max-width: 520px;
+}
+
+/* EMBLEM & PULSE RINGS */
+
+.welcome-splash-emblem {
+  position: relative;
+  width: 96px;
+  height: 96px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 24px;
+  animation: splashEmblemPop 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.welcome-splash-icon {
+  position: relative;
+  z-index: 2;
+  width: 78px;
+  height: 78px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(217, 178, 124, 0.14);
+  border: 1px solid rgba(228, 189, 132, 0.45);
+  color: #e4bd84;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+}
+
+.welcome-splash-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(228, 189, 132, 0.32);
+}
+
+.welcome-splash-ring-outer {
+  animation: splashRingPulse 2s ease-out infinite;
+}
+
+.welcome-splash-ring-inner {
+  inset: 6px;
+  border-color: rgba(228, 189, 132, 0.22);
+  animation: splashRingPulse 2s ease-out 0.4s infinite;
+}
+
+/* TYPOGRAPHY */
+
+.welcome-splash-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: #e4bd84;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.28em;
+  text-transform: uppercase;
+  opacity: 0;
+  animation: splashFadeUp 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.18s forwards;
+}
+
+.welcome-splash-title {
+  margin: 12px 0 0;
+  font-size: clamp(36px, 7vw, 58px);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.04em;
+  background: linear-gradient(180deg, #ffffff 30%, #e4bd84 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  opacity: 0;
+  animation: splashFadeUp 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.32s forwards;
+}
+
+.welcome-splash-divider {
+  width: 0;
+  height: 2px;
+  margin-top: 16px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, #d9b27c, transparent);
+  animation: splashExpandLine 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.48s forwards;
+}
+
+.welcome-splash-tagline {
+  margin: 14px 0 0;
+  color: #d6c9ba;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  opacity: 0;
+  animation: splashFadeUp 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.56s forwards;
+}
+
+.welcome-splash-table-badge {
+  margin-top: 18px;
+  padding: 7px 16px;
+  border-radius: 999px;
+  background: rgba(217, 178, 124, 0.16);
+  border: 1px solid rgba(228, 189, 132, 0.45);
+  color: #f3d7a8;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  opacity: 0;
+  animation: splashFadeUp 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.7s forwards;
+}
+
+/* PROGRESS BAR */
+
+.welcome-splash-loader {
+  width: 150px;
+  height: 3px;
+  margin-top: 26px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.14);
+  opacity: 0;
+  animation: splashFadeIn 0.35s ease 0.45s forwards;
+}
+
+.welcome-splash-loader-bar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #c99b5e, #f1d39f);
+  transform-origin: left center;
+  transform: scaleX(0);
+  animation: splashProgress 1.35s cubic-bezier(0.4, 0, 0.2, 1) 0.45s forwards;
+}
+
+/* KEYFRAMES */
+
+@keyframes splashEmblemPop {
+  from {
+    opacity: 0;
+    transform: scale(0.75) translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes splashRingPulse {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.92);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.38);
+  }
+}
+
+@keyframes splashFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes splashFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes splashExpandLine {
+  from {
+    width: 0;
+  }
+  to {
+    width: 120px;
+  }
+}
+
+@keyframes splashProgress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .welcome-splash,
+  .welcome-splash-emblem,
+  .welcome-splash-ring-outer,
+  .welcome-splash-ring-inner,
+  .welcome-splash-eyebrow,
+  .welcome-splash-title,
+  .welcome-splash-divider,
+  .welcome-splash-tagline,
+  .welcome-splash-table-badge,
+  .welcome-splash-loader,
+  .welcome-splash-loader-bar {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.2s !important;
+  }
+
+  .welcome-splash-divider {
+    width: 120px;
+  }
+
+  .welcome-splash-loader-bar {
+    transform: scaleX(1);
+  }
+}

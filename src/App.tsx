@@ -12,6 +12,8 @@
 import {
   lazy,
   Suspense,
+  useEffect,
+  useRef,
   type ReactNode,
 } from "react";
 
@@ -20,9 +22,11 @@ import {
   Navigate,
   Route,
   Routes,
+  useLocation,
 } from "react-router-dom";
 
 import { useAuth, type UserRole } from "./context/AuthContext";
+import { useTable } from "./context/TableContext";
 
 // =========================================================
 // LAYOUTS
@@ -201,12 +205,39 @@ function ProtectedRoute({
 }
 
 // =========================================================
+// QR URL SYNCHRONIZER
+// =========================================================
+
+function QrTableSync() {
+  const { search } = useLocation();
+  const { setTableFromQrToken } = useTable();
+  const lastSearchRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (lastSearchRef.current === search) {
+      return;
+    }
+
+    lastSearchRef.current = search;
+
+    const qrToken = new URLSearchParams(search).get("table")?.trim();
+
+    if (qrToken) {
+      setTableFromQrToken(qrToken);
+    }
+  }, [search, setTableFromQrToken]);
+
+  return null;
+}
+
+// =========================================================
 // APPLICATION
 // =========================================================
 
 function App() {
   return (
     <BrowserRouter>
+      <QrTableSync />
       {/* Load route pages only when needed. */}
       <Suspense fallback={<PageLoader />}>
         <Routes>

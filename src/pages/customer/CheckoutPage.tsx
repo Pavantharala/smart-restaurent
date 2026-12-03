@@ -224,18 +224,18 @@ export default function CheckoutPage() {
     selectedTable,
     tables,
     isQrTableLocked,
+    isResolvingQrTable,
   } = useTable();
 
   const { reservations } = useReservation();
 
   // A QR URL must never silently fall back to another table.
-const hasQrTableParam = new URLSearchParams(
-  window.location.search,
-).has("table");
+  const hasQrTableParam = searchParams.has("table");
 
-// Treat every URL containing a table parameter as a QR flow,
-// even when the QR token is invalid or the table is unavailable.
-const isQrTableFlow = isQrTableLocked || hasQrTableParam;
+  // Treat every URL containing a table parameter (or resolving QR token) as a QR flow,
+  // even when the QR token is invalid or the table is unavailable.
+  const isQrTableFlow =
+    isQrTableLocked || hasQrTableParam || isResolvingQrTable;
 
   // In Order More mode, use the original order's table.
   // Do not select or assign another table.
@@ -471,6 +471,12 @@ const selectablePaymentMethods = useMemo<PaymentMethod[]>(() => {
     }
 
     if (claimSelection === "auto") {
+      if (isQrTableLocked && selectedTable) {
+        return eligibleReservations.find(
+          (reservation) => reservation.tableId === selectedTable.id,
+        );
+      }
+
       return eligibleReservations[0];
     }
 
@@ -479,7 +485,14 @@ const selectablePaymentMethods = useMemo<PaymentMethod[]>(() => {
         (reservation) => reservation.id === claimSelection,
       ) ?? eligibleReservations[0]
     );
-  }, [isAddToOrderMode, orderType, claimSelection, eligibleReservations]);
+  }, [
+    isAddToOrderMode,
+    orderType,
+    claimSelection,
+    eligibleReservations,
+    isQrTableLocked,
+    selectedTable,
+  ]);
 
   // ==========================================================
   // SUITABLE TABLES
@@ -593,10 +606,12 @@ const selectedTableId = isQrTableLocked
   // ==========================================================
 
   const selectedDineInTable = useMemo(() => {
-    return suitableTables.find(
+    const pool = isQrTableLocked ? tables : suitableTables;
+
+    return pool.find(
       (table) => table.id === selectedTableId,
     );
-  }, [suitableTables, selectedTableId]);
+  }, [isQrTableLocked, tables, suitableTables, selectedTableId]);
 
   // ==========================================================
   // PARTY SIZE INPUT
@@ -915,6 +930,14 @@ async function handleSubmit(
   // ========================================================
 
   if (orderType === "dine-in") {
+    if (isResolvingQrTable) {
+      setSubmitError(
+        "Verifying your scanned QR table. Please wait a moment and try again.",
+      );
+      setIsSubmitting(false);
+      return;
+    }
+
     if (!selectedTableId) {
       setSubmitError(
         "Please select an available table.",
@@ -939,6 +962,9 @@ async function handleSubmit(
       claimedReservation?.tableId === liveSelectedTable.id &&
       liveSelectedTable.status === "reserved";
 
+    const isLockedToQrTable =
+      isQrTableLocked && selectedTable?.id === liveSelectedTable.id;
+
     if (
       liveSelectedTable.isEnabled === false ||
       (liveSelectedTable.status !== "available" && !isClaimedReservedTable) ||
@@ -953,6 +979,7 @@ async function handleSubmit(
 
     if (
       !isClaimedReservedTable &&
+      !isLockedToQrTable &&
       liveSelectedTable.capacity < partySize
     ) {
       setSubmitError(
@@ -1501,7 +1528,23 @@ async function handleSubmit(
       </div>
 
       {isQrTableFlow ? (
-          isQrTableLocked && selectedTable ? (
+          isResolvingQrTable ? (
+          <div className="checkout-no-tables">
+            <div className="checkout-notice-icon">
+              <Clock3 size={22} />
+            </div>
+
+            <div>
+              <strong>
+                Verifying QR table...
+              </strong>
+
+              <p>
+                Loading your table details from the scanned QR code.
+              </p>
+            </div>
+          </div>
+        ) : isQrTableLocked && selectedTable ? (
           <div className="checkout-table-grid">
             <div className="checkout-table-card selected">
               <span className="checkout-table-icon">

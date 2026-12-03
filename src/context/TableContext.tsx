@@ -84,6 +84,7 @@ interface TableContextType {
 
   tableSelectionSource: TableSelectionSource;
   isQrTableLocked: boolean;
+  isResolvingQrTable: boolean;
 
   setTableFromQrToken: (qrToken: string) => void;
   setTableByNumber: (tableNumber: number) => void;
@@ -422,6 +423,81 @@ function isValidStoredSession(
   return true;
 }
 
+function extractQrTokenFromSearch(search: string): string | null {
+  const rawToken = new URLSearchParams(search).get("table");
+  const trimmed = rawToken?.trim();
+
+  return trimmed ? trimmed : null;
+}
+
+function findTableByQrToken(
+  tableList: CafeTable[],
+  qrToken: string,
+): CafeTable | undefined {
+  const normalized = qrToken.trim();
+
+  if (!normalized) {
+    return undefined;
+  }
+
+  return (
+    tableList.find((table) => table.qrToken === normalized) ??
+    tableList.find(
+      (table) =>
+        table.qrToken.trim().toLowerCase() ===
+        normalized.toLowerCase(),
+    )
+  );
+}
+
+function readSavedTableSession(): StoredTableSession | null {
+  try {
+    const saved = localStorage.getItem(TABLE_SESSION_KEY);
+
+    if (!saved) {
+      return null;
+    }
+
+    const parsed: unknown = JSON.parse(saved);
+
+    if (isValidStoredSession(parsed)) {
+      return parsed;
+    }
+
+    localStorage.removeItem(TABLE_SESSION_KEY);
+  } catch (error) {
+    console.error(
+      "Smart Cafe: Failed to read saved table session:",
+      error,
+    );
+
+    try {
+      localStorage.removeItem(TABLE_SESSION_KEY);
+    } catch {
+      // Browser storage may be unavailable.
+    }
+  }
+
+  return null;
+}
+
+function isSameActiveOrderForTable(
+  liveTable: CafeTable,
+  savedSession: StoredTableSession | null,
+): boolean {
+  if (!savedSession?.orderId || liveTable.status !== "occupied") {
+    return false;
+  }
+
+  // Public customer table snapshots omit private orderId; keep the
+  // customer's saved order session while their table remains occupied.
+  if (liveTable.orderId === undefined) {
+    return true;
+  }
+
+  return liveTable.orderId === savedSession.orderId;
+}
+
 // =========================================================
 // TABLE PROVIDER
 // =========================================================
@@ -444,6 +520,19 @@ export function TableProvider({
   const [tableSelectionSource, setTableSelectionSource] =
     useState<TableSelectionSource>(null);
 
+  const [pendingQrToken, setPendingQrToken] =
+    useState<string | null>(() =>
+      extractQrTokenFromSearch(window.location.search),
+    );
+
+  const [tablesReady, setTablesReady] = useState<boolean>(false);
+
+  const isLocalDevUser = Boolean(
+    authUser?.uid && authUser.uid.startsWith("local-"),
+  );
+
+  const effectiveTablesReady = tablesReady || isLocalDevUser;
+
   const [tables, setTables] = useState<CafeTable[]>(() =>
     loadSavedTables(),
   );
@@ -451,15 +540,12 @@ export function TableProvider({
   // Keep an immediate copy for safe ownership checks.
   const tablesRef = useRef<CafeTable[]>(tables);
 
-    // =======================================================
+  // =======================================================
   // REAL-TIME FIRESTORE TABLE SUBSCRIPTION
   // =======================================================
 
   useEffect(() => {
-    if (
-      authLoading ||
-      authUser?.uid.startsWith("local-")
-    ) {
+    if (authLoading || isLocalDevUser) {
       return;
     }
 
@@ -480,19 +566,33 @@ export function TableProvider({
                   "Smart Cafe: Table initialization failed:",
                   error,
                 );
+                setTablesReady(true);
               });
+            } else {
+              setTablesReady(true);
             }
             return;
           }
 
           tablesRef.current = sharedTables;
           setTables(sharedTables);
+          setTablesReady(true);
+
+          try {
+            localStorage.setItem(
+              TABLE_STATUS_KEY,
+              JSON.stringify(sharedTables),
+            );
+          } catch {
+            // Browser storage may be unavailable.
+          }
         },
         (error) => {
           console.error(
             "Smart Cafe: Firestore table subscription failed:",
             error,
           );
+          setTablesReady(true);
         },
         includePrivate,
         targetDb,
@@ -506,7 +606,7 @@ export function TableProvider({
     }
 
     let cancelled = false;
-    let unsubscribeTables: (() => void) | undefined;
+    const unsubscribeTables = startSubscription(customerDb, false);
 
     const unsubscribeAuth = onAuthStateChanged(
       customerAuth,
@@ -520,20 +620,16 @@ export function TableProvider({
               error,
             );
           });
-          return;
         }
-
-        unsubscribeTables?.();
-        unsubscribeTables = startSubscription(customerDb, false);
       },
     );
 
     return () => {
       cancelled = true;
       unsubscribeAuth();
-      unsubscribeTables?.();
+      unsubscribeTables();
     };
-  }, [authLoading, authUser?.uid, authRole, continueAsGuest]);
+  }, [authLoading, authUser?.uid, authRole, isLocalDevUser, continueAsGuest]);
 
   // =======================================================
   // SAVE TABLE CHANGES
@@ -628,7 +724,7 @@ export function TableProvider({
   /**
    * Clear the selected table and its saved session.
    */
-  const clearSavedTableSession = () => {
+  const clearSavedTableSession = useCallback(() => {
     setSelectedTable(null);
     setTableSelectionSource(null);
 
@@ -640,7 +736,7 @@ export function TableProvider({
         error,
       );
     }
-  };
+  }, []);
 
   // =======================================================
   // SAVE NORMALIZED TABLE DATA ON STARTUP
@@ -793,54 +889,47 @@ export function TableProvider({
    * but it does not lock the customer to a QR token.
    */
   useEffect(() => {
-    let savedSession: StoredTableSession | null = null;
+    const savedSession = readSavedTableSession();
+    const urlQrToken = extractQrTokenFromSearch(window.location.search);
+    const activeQrToken = urlQrToken ?? pendingQrToken;
 
-    try {
-      const saved = localStorage.getItem(TABLE_SESSION_KEY);
+    // -----------------------------------------------------
+    // QR URL / SCANNED TOKEN RESTORATION
+    // -----------------------------------------------------
 
-      if (saved) {
-        const parsed: unknown = JSON.parse(saved);
+    if (activeQrToken) {
+      const liveTable = findTableByQrToken(tables, activeQrToken);
 
-        if (isValidStoredSession(parsed)) {
-          savedSession = parsed;
-        } else {
-          localStorage.removeItem(TABLE_SESSION_KEY);
+      if (!liveTable) {
+        if (!effectiveTablesReady) {
+          return;
         }
-      }
-    } catch (error) {
-      console.error(
-        "Smart Cafe: Failed to read saved table session:",
-        error,
-      );
 
-      try {
-        localStorage.removeItem(TABLE_SESSION_KEY);
-      } catch {
-        // Browser storage may be unavailable.
-      }
-    }
-
-    const params = new URLSearchParams(window.location.search);
-    const qrToken = params.get("table");
-
-    // -----------------------------------------------------
-    // QR URL RESTORATION
-    // -----------------------------------------------------
-
-    if (qrToken) {
-      const liveTable = tables.find(
-        (table) => table.qrToken === qrToken,
-      );
-
-        if (!liveTable || liveTable.isEnabled === false) {
-        // Clear stale customer selection for an invalid or disabled QR URL.
+        // Clear stale customer selection for an invalid QR URL.
         // This state update is intentional synchronization with the URL.
         // eslint-disable-next-line react-hooks/set-state-in-effect
         clearSavedTableSession();
+        setPendingQrToken(null);
 
         console.warn(
-          "Smart Cafe: QR table not found or disabled.",
-          qrToken,
+          "Smart Cafe: QR table not found.",
+          activeQrToken,
+        );
+
+        return;
+      }
+
+      if (liveTable.isEnabled === false) {
+        if (!effectiveTablesReady) {
+          return;
+        }
+
+        clearSavedTableSession();
+        setPendingQrToken(null);
+
+        console.warn(
+          "Smart Cafe: QR table is disabled.",
+          activeQrToken,
         );
 
         return;
@@ -858,15 +947,17 @@ export function TableProvider({
 
       const sameActiveOrder =
         sameSavedQrSession &&
-        savedSession !== null &&
-        Boolean(savedSession.orderId) &&
-        liveTable.status === "occupied" &&
-        liveTable.orderId === savedSession.orderId;
+        isSameActiveOrderForTable(liveTable, savedSession);
 
       if (tableAvailable) {
         setSelectedTable(liveTable);
         setTableSelectionSource("qr");
         saveTableSession(liveTable, "qr");
+
+        if (effectiveTablesReady && pendingQrToken) {
+          setPendingQrToken(null);
+        }
+
         return;
       }
 
@@ -874,10 +965,20 @@ export function TableProvider({
       if (sameActiveOrder) {
         setSelectedTable(liveTable);
         setTableSelectionSource("qr");
+
+        if (effectiveTablesReady && pendingQrToken) {
+          setPendingQrToken(null);
+        }
+
+        return;
+      }
+
+      if (!effectiveTablesReady) {
         return;
       }
 
       clearSavedTableSession();
+      setPendingQrToken(null);
 
       console.warn(
         `Smart Cafe: Table ${liveTable.number} is not available for a new QR session.`,
@@ -900,7 +1001,20 @@ export function TableProvider({
       (table) => table.id === savedSession.id,
     );
 
-    if (!liveTable || liveTable.isEnabled === false) {
+    if (!liveTable) {
+      if (!effectiveTablesReady) {
+        return;
+      }
+
+      clearSavedTableSession();
+      return;
+    }
+
+    if (liveTable.isEnabled === false) {
+      if (!effectiveTablesReady) {
+        return;
+      }
+
       clearSavedTableSession();
       return;
     }
@@ -918,19 +1032,29 @@ export function TableProvider({
       liveTable.status === "available" &&
       !liveTable.orderId;
 
-    const sameActiveOrder =
-      Boolean(savedSession.orderId) &&
-      liveTable.status === "occupied" &&
-      liveTable.orderId === savedSession.orderId;
+    const sameActiveOrder = isSameActiveOrderForTable(
+      liveTable,
+      savedSession,
+    );
 
     if (!tableAvailable && !sameActiveOrder) {
+      if (!effectiveTablesReady) {
+        return;
+      }
+
       clearSavedTableSession();
       return;
     }
 
     setSelectedTable(liveTable);
     setTableSelectionSource(savedSession.source);
-  }, [tables, saveTableSession]);
+  }, [
+    tables,
+    effectiveTablesReady,
+    pendingQrToken,
+    saveTableSession,
+    clearSavedTableSession,
+  ]);
 
   // =======================================================
   // SELECT TABLE BY QR TOKEN
@@ -939,32 +1063,67 @@ export function TableProvider({
   const setTableFromQrToken = useCallback((
     qrToken: string,
   ) => {
-    const liveTable = tablesRef.current.find(
-      (table) => table.qrToken === qrToken,
-    );
+    const normalizedToken = qrToken.trim();
 
-    if (!liveTable) {
-      console.warn(
-        `Smart Cafe: No table found for QR token: ${qrToken}`,
-      );
+    if (!normalizedToken) {
       return;
     }
 
-    if (
-      liveTable.isEnabled === false ||
-      liveTable.status !== "available" ||
-      liveTable.orderId
-    ) {
-      console.warn(
-        `Smart Cafe: Table ${liveTable.number} is not available for a new QR session.`,
-      );
+    setPendingQrToken(normalizedToken);
+
+    const liveTable = findTableByQrToken(
+      tablesRef.current,
+      normalizedToken,
+    );
+
+    if (!liveTable || liveTable.isEnabled === false) {
+      if (effectiveTablesReady) {
+        clearSavedTableSession();
+        setPendingQrToken(null);
+        console.warn(
+          `Smart Cafe: No enabled table found for QR token: ${normalizedToken}`,
+        );
+      }
+      return;
+    }
+
+    const savedSession = readSavedTableSession();
+    const sameSavedQrSession =
+      savedSession !== null &&
+      savedSession.source === "qr" &&
+      savedSession.id === liveTable.id &&
+      savedSession.qrToken === liveTable.qrToken;
+
+    const tableAvailable =
+      liveTable.status === "available" &&
+      !liveTable.orderId;
+
+    const sameActiveOrder =
+      sameSavedQrSession &&
+      isSameActiveOrderForTable(liveTable, savedSession);
+
+    if (!tableAvailable && !sameActiveOrder) {
+      if (effectiveTablesReady) {
+        clearSavedTableSession();
+        setPendingQrToken(null);
+        console.warn(
+          `Smart Cafe: Table ${liveTable.number} is not available for a new QR session.`,
+        );
+      }
       return;
     }
 
     setSelectedTable(liveTable);
     setTableSelectionSource("qr");
-    saveTableSession(liveTable, "qr");
-  }, [saveTableSession]);
+
+    if (tableAvailable) {
+      saveTableSession(liveTable, "qr");
+    }
+
+    if (effectiveTablesReady) {
+      setPendingQrToken(null);
+    }
+  }, [effectiveTablesReady, saveTableSession, clearSavedTableSession]);
 
   // =======================================================
   // SELECT TABLE BY NUMBER
@@ -1826,6 +1985,7 @@ export function TableProvider({
     tables,
     tableSelectionSource,
     isQrTableLocked: tableSelectionSource === "qr",
+    isResolvingQrTable: Boolean(pendingQrToken && !effectiveTablesReady),
 
     setTableFromQrToken,
     setTableByNumber,

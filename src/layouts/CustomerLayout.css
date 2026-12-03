@@ -117,6 +117,19 @@
   font-weight: 800;
 }
 
+.customer-qr-table-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: #f3eadc;
+  border: 1px solid #d9b27c;
+  color: #493322;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
 /* PAGE CONTENT */
 
 .customer-content {
