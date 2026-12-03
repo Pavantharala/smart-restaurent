@@ -1581,27 +1581,24 @@ async function handleSubmit(
             </div>
           </div>
         ) : effectiveQrTable ? (
-          <div className="checkout-table-grid">
-            <div className="checkout-table-card selected">
-              <span className="checkout-table-icon">
-                <MapPin size={20} />
+          <div className="checkout-qr-assigned-card">
+            <div className="checkout-qr-assigned-icon">
+              <MapPin size={22} />
+            </div>
+
+            <div className="checkout-qr-assigned-body">
+              <span className="checkout-qr-eyebrow">
+                QR TABLE ALLOTTED
               </span>
+              <strong>Table {effectiveQrTable.number}</strong>
+              <small>
+                Seats {effectiveQrTable.capacity} guests &bull; Assigned automatically via table QR
+              </small>
+            </div>
 
-              <span className="checkout-table-details">
-                <strong>
-                  Table {effectiveQrTable.number}
-                </strong>
-
-                <small>
-                  Seats {effectiveQrTable.capacity} people
-                </small>
-
-                <small className="checkout-qr-label">
-                  Assigned by table QR code
-                </small>
-              </span>
-
-              <span className="checkout-table-radio" />
+            <div className="checkout-qr-assigned-badge">
+              <CheckCircle2 size={16} />
+              <span>Confirmed</span>
             </div>
           </div>
         ) : (

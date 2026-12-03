@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Coffee, Sparkles } from "lucide-react";
 
 import { useSettings } from "../../context/SettingsContext";
-import { useTable } from "../../context/TableContext";
 
 import "./WelcomeSplash.css";
 
@@ -16,7 +15,6 @@ interface WelcomeSplashProps {
 
 export default function WelcomeSplash({ skip = false }: WelcomeSplashProps) {
   const { settings } = useSettings();
-  const { selectedTable, isQrTableLocked } = useTable();
 
   const [visible, setVisible] = useState(() => !skip);
   const [exiting, setExiting] = useState(false);
@@ -116,12 +114,6 @@ export default function WelcomeSplash({ skip = false }: WelcomeSplashProps) {
         <p className="welcome-splash-tagline">
           Food &bull; Games &bull; Experience
         </p>
-
-        {isQrTableLocked && selectedTable && (
-          <div className="welcome-splash-table-badge">
-            Assigned to Table {selectedTable.number}
-          </div>
-        )}
 
         <div className="welcome-splash-loader" aria-hidden="true">
           <span className="welcome-splash-loader-bar" />

@@ -273,6 +273,18 @@
   overflow-wrap: anywhere;
 }
 
+.order-details-table-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: #211a15;
+  color: #f3d7a8;
+  font-size: 12px;
+  font-weight: 800;
+}
+
 /* =========================================================
    SECTION HEADINGS & ITEMS LIST
    ========================================================= */

@@ -117,41 +117,6 @@
   font-weight: 800;
 }
 
-.customer-qr-bar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  padding: 10px 6%;
-  background: #292019;
-  border-bottom: 1px solid rgba(217, 178, 124, 0.35);
-  color: #f3eadc;
-  font-size: 13px;
-  text-align: center;
-}
-
-.customer-qr-bar strong {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: #d9b27c;
-  color: #211a15;
-  font-size: 12px;
-  font-weight: 800;
-}
-
-.customer-qr-bar.is-warning {
-  background: #4a241b;
-  border-bottom-color: rgba(244, 180, 148, 0.35);
-}
-
-.customer-qr-bar.is-warning strong {
-  background: #f5d0c5;
-  color: #4a1c13;
-}
-
 /* PAGE CONTENT */
 
 .customer-content {

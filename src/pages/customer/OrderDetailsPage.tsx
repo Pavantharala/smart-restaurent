@@ -7,6 +7,7 @@ import {
   Copy,
   CreditCard,
   Gamepad2,
+  MapPin,
   Plus,
   Printer,
   Sparkles,
@@ -327,9 +328,12 @@ export default function OrderDetailsPage() {
                 <div className="order-info-cell">
                   <span>Table</span>
                   <strong>
-                    {table
-                      ? `Table ${table.number}`
-                      : order.tableId || "Not assigned"}
+                    <span className="order-details-table-pill">
+                      <MapPin size={13} />
+                      {table
+                        ? `Table ${table.number}`
+                        : order.tableId || "Not assigned"}
+                    </span>
                   </strong>
                 </div>
               )}

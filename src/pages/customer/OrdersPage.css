@@ -15,7 +15,112 @@ Phase 31.5.2 - Redesigned Orders UI
 }
 
 .customer-orders-header {
-  margin-bottom: 32px;
+  margin-bottom: 24px;
+}
+
+/* =========================================================
+   OCCUPIED / ASSIGNED TABLE HERO CARD
+   ========================================================= */
+
+.orders-occupied-table-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 26px;
+  padding: 20px 22px;
+  border-radius: 18px;
+  border: 1px solid rgba(217, 178, 124, 0.45);
+  background:
+    radial-gradient(
+      circle at 92% 18%,
+      rgba(217, 178, 124, 0.16),
+      transparent 45%
+    ),
+    linear-gradient(135deg, #211a15 0%, #34241a 100%);
+  color: #ffffff;
+  box-shadow: 0 12px 28px rgba(33, 26, 21, 0.14);
+}
+
+.orders-occupied-table-icon {
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  background: rgba(217, 178, 124, 0.16);
+  border: 1px solid rgba(228, 189, 132, 0.42);
+  color: #e4bd84;
+}
+
+.orders-occupied-table-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.orders-occupied-eyebrow {
+  color: #e4bd84;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.orders-occupied-table-body h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #ffffff;
+}
+
+.orders-occupied-table-body p {
+  margin: 0;
+  color: #d6c9ba;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.orders-occupied-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: rgba(217, 178, 124, 0.18);
+  border: 1px solid rgba(228, 189, 132, 0.5);
+  color: #f3d7a8;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.customer-order-table-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #211a15;
+  color: #f3d7a8;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+@media (max-width: 600px) {
+  .orders-occupied-table-card {
+    flex-wrap: wrap;
+    padding: 16px;
+  }
+
+  .orders-occupied-badge {
+    margin-left: 64px;
+  }
 }
 
 .customer-orders-header h1 {

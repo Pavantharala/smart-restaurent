@@ -14,6 +14,7 @@
 //
 
 import { Link } from "react-router-dom";
+import { CheckCircle2, MapPin } from "lucide-react";
 
 import { useOrder } from "../../context/OrderContext";
 import { useTable } from "../../context/TableContext";
@@ -292,9 +293,12 @@ function OrderCard({
             </span>
 
             <strong className="customer-order-info-value">
-              {table
-                ? `Table ${table.number}`
-                : order.tableId || "Not assigned"}
+              <span className="customer-order-table-pill">
+                <MapPin size={13} />
+                {table
+                  ? `Table ${table.number}`
+                  : order.tableId || "Not assigned"}
+              </span>
             </strong>
           </div>
         )}
@@ -408,7 +412,7 @@ export default function OrdersPage() {
   const { settings } = useSettings();
 
   // Read live table information.
-  const { getTableById } = useTable();
+  const { getTableById, selectedTable, isQrTableLocked } = useTable();
 
   // Sort newest orders first without mutating context state.
   const sortedOrders = [...orders].sort((a, b) => {
@@ -431,10 +435,50 @@ export default function OrdersPage() {
       order.status === "cancelled",
   );
 
+  const activeDineInOrder = activeOrders.find(
+    (order) => order.type === "dine-in" && Boolean(order.tableId),
+  );
+
+  const occupiedDisplayTable = activeDineInOrder?.tableId
+    ? getTableById(activeDineInOrder.tableId)
+    : isQrTableLocked && selectedTable
+      ? selectedTable
+      : undefined;
+
+  const tableBanner = occupiedDisplayTable ? (
+    <section className="orders-occupied-table-card" aria-label="Occupied table information">
+      <div className="orders-occupied-table-icon">
+        <MapPin size={22} />
+      </div>
+
+      <div className="orders-occupied-table-body">
+        <span className="orders-occupied-eyebrow">
+          {activeDineInOrder ? "YOUR OCCUPIED TABLE" : "YOUR ASSIGNED TABLE"}
+        </span>
+        <h2>Table {occupiedDisplayTable.number}</h2>
+        <p>
+          Seats {occupiedDisplayTable.capacity} guests &bull;{" "}
+          {activeDineInOrder
+            ? `Active Order #${activeDineInOrder.id}`
+            : "Assigned automatically via Table QR"}
+        </p>
+      </div>
+
+      <span className="orders-occupied-badge">
+        <CheckCircle2 size={15} />
+        {activeDineInOrder || occupiedDisplayTable.status === "occupied"
+          ? "Occupied"
+          : "QR Allotted"}
+      </span>
+    </section>
+  ) : null;
+
   // EMPTY STATE
   if (orders.length === 0) {
     return (
       <main className="customer-orders-page">
+        {tableBanner}
+
         <section className="customer-orders-empty">
           <div style={{ fontSize: "42px" }}>🛍️</div>
 
@@ -465,6 +509,8 @@ export default function OrdersPage() {
           previous {settings.restaurantName} orders.
         </p>
       </header>
+
+      {tableBanner}
 
       {/* ACTIVE ORDERS */}
       <section className="customer-orders-section">

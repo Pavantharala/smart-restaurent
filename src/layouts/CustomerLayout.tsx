@@ -9,7 +9,6 @@ import { Link, Outlet, useLocation } from "react-router-dom";
 
 import { useSettings } from "../context/SettingsContext";
 import { useCart } from "../context/CartContext";
-import { useTable } from "../context/TableContext";
 import WelcomeSplash from "../components/customer/WelcomeSplash";
 
 import "./CustomerLayout.css";
@@ -37,14 +36,6 @@ function RouteLoader() {
 export default function CustomerLayout() {
   const { settings } = useSettings();
   const { itemCount } = useCart();
-  const {
-    selectedTable,
-    isQrTableLocked,
-    isResolvingQrTable,
-    scannedQrToken,
-    qrMatchedTable,
-    qrTableIssue,
-  } = useTable();
   const { pathname } = useLocation();
 
   useEffect(() => {
@@ -90,31 +81,6 @@ export default function CustomerLayout() {
           )}
         </nav>
       </header>
-
-      {isQrTableLocked && selectedTable ? (
-        <div className="customer-qr-bar" role="status">
-          <strong>Table {selectedTable.number} Assigned</strong>
-          <span>Scanned via Table QR &bull; Seats {selectedTable.capacity}</span>
-        </div>
-      ) : isResolvingQrTable ? (
-        <div className="customer-qr-bar" role="status">
-          <strong>Verifying Table QR...</strong>
-          <span>Assigning your table automatically</span>
-        </div>
-      ) : scannedQrToken && qrTableIssue ? (
-        <div className="customer-qr-bar is-warning" role="status">
-          <strong>
-            {qrMatchedTable
-              ? `Table ${qrMatchedTable.number} (${qrTableIssue})`
-              : "QR Table Unavailable"}
-          </strong>
-          <span>
-            {qrMatchedTable
-              ? `Table ${qrMatchedTable.number} is currently ${qrTableIssue}. Please contact cafe staff.`
-              : "Could not verify the scanned table QR code. Please contact cafe staff."}
-          </span>
-        </div>
-      ) : null}
 
       <div className="customer-content">
         <Suspense fallback={<RouteLoader />}>

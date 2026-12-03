@@ -23,16 +23,14 @@ import {
 } from "lucide-react";
 
 import { useMenu } from "../../context/MenuContext";
-import { useTable } from "../../context/TableContext";
 // Read the restaurant name configured by the admin.
 import { useSettings } from "../../context/SettingsContext";
 
 import "./HomePage.css";
 
 export default function HomePage() {
-  // Read existing menu and table information.
+  // Read existing menu and restaurant settings.
   const { menuItems } = useMenu();
-  const { selectedTable } = useTable();
   const { settings } = useSettings();
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
@@ -168,40 +166,7 @@ export default function HomePage() {
       </section>
 
       {/* =====================================================
-          2. CURRENT TABLE INFORMATION
-      ===================================================== */}
-
-      {selectedTable && (
-        <section className="home-v2-table-banner">
-
-          <div className="home-v2-table-icon">
-            <Coffee size={23} />
-          </div>
-
-          <div className="home-v2-table-info">
-
-            <span>YOUR CURRENT TABLE</span>
-
-            <h2>
-              Table {selectedTable.number}
-            </h2>
-
-            <p>
-              Capacity: {selectedTable.capacity} people
-            </p>
-
-          </div>
-
-          <Link to="/menu" className="home-v2-table-btn">
-            Start Ordering
-            <ArrowRight size={17} />
-          </Link>
-
-        </section>
-      )}
-
-      {/* =====================================================
-          3. CUSTOMER QUICK ACTIONS
+          2. CUSTOMER QUICK ACTIONS
       ===================================================== */}
 
       <section className="home-v2-section">
