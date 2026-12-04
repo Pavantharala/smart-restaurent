@@ -305,6 +305,26 @@
   color: #92400e;
 }
 
+.staff-counter-item-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.staff-counter-item-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px 4px 4px;
+  border-radius: 10px;
+  border: 1px solid rgba(217, 119, 6, 0.3);
+  background: rgba(217, 119, 6, 0.08);
+  font-size: 12px;
+  font-weight: 700;
+  color: #92400e;
+}
+
 .staff-pill.staff-counter-pill {
   background: #fef3c7;
   color: #92400e;

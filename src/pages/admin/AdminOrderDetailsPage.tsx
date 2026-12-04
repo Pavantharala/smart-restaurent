@@ -36,7 +36,9 @@ import {
 import {
   isStaffCounterItem,
   orderRequiresKitchen,
+  partitionOrderItems,
 } from "../../utils/kitchenItems";
+import OrderItemThumbnail from "../../components/orders/OrderItemThumbnail";
 
 // ==========================================================
 // FORMAT HELPERS
@@ -208,47 +210,59 @@ export default function AdminOrderDetailsPage() {
         key={`${item.menuItemId}-${item.name}-${index}`}
         style={{
           display: "flex",
+          alignItems: "center",
           justifyContent: "space-between",
           gap: compact ? "12px" : "16px",
           padding: compact ? "8px 0" : "10px 0",
           borderBottom: compact ? "1px solid #e5e5e5" : "1px solid #eee",
         }}
       >
-        <div>
-          <div
-            style={{
-              display: "flex",
-              alignItems: "center",
-              flexWrap: "wrap",
-              gap: "8px",
-            }}
-          >
-            <strong>{item.name}</strong>
-            {isStaffItem && (
-              <span
-                style={{
-                  padding: "2px 8px",
-                  borderRadius: "999px",
-                  background: "rgba(217, 119, 6, 0.14)",
-                  color: "#92400e",
-                  fontSize: "11px",
-                  fontWeight: 700,
-                }}
-              >
-                Staff Counter • Drinks / Desserts
-              </span>
-            )}
-          </div>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "12px",
+            minWidth: 0,
+          }}
+        >
+          <OrderItemThumbnail item={item} size={compact ? "sm" : "md"} />
 
-          <p
-            style={{
-              margin: "4px 0 0",
-              color: "#666",
-              ...(compact ? { fontSize: "13px" } : {}),
-            }}
-          >
-            Quantity: {item.quantity}
-          </p>
+          <div>
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                flexWrap: "wrap",
+                gap: "8px",
+              }}
+            >
+              <strong>{item.name}</strong>
+              {isStaffItem && (
+                <span
+                  style={{
+                    padding: "2px 8px",
+                    borderRadius: "999px",
+                    background: "rgba(217, 119, 6, 0.14)",
+                    color: "#92400e",
+                    fontSize: "11px",
+                    fontWeight: 700,
+                  }}
+                >
+                  Staff Counter • Drinks / Desserts
+                </span>
+              )}
+            </div>
+
+            <p
+              style={{
+                margin: "4px 0 0",
+                color: "#666",
+                ...(compact ? { fontSize: "13px" } : {}),
+              }}
+            >
+              Quantity: {item.quantity}
+            </p>
+          </div>
         </div>
 
         <strong>
@@ -780,11 +794,61 @@ export default function AdminOrderDetailsPage() {
         {currentOrder.items.length === 0 ? (
           <p>No original order items found.</p>
         ) : (
-          <div style={{ display: "grid", gap: "10px" }}>
-            {currentOrder.items.map((item, index) =>
-              renderOrderItemRow(item, index),
-            )}
-          </div>
+          (() => {
+            const { kitchenItems, staffCounterItems } = partitionOrderItems(
+              currentOrder.items,
+              getItemById,
+            );
+
+            return (
+              <div style={{ display: "grid", gap: "14px" }}>
+                {staffCounterItems.length > 0 && (
+                  <div
+                    style={{
+                      padding: "12px 14px",
+                      borderRadius: "10px",
+                      border: "1px solid rgba(217, 119, 6, 0.35)",
+                      background: "rgba(217, 119, 6, 0.08)",
+                    }}
+                  >
+                    <h3
+                      style={{
+                        margin: "0 0 8px",
+                        fontSize: "14px",
+                        color: "#92400e",
+                      }}
+                    >
+                      Non-Kitchen Items (Staff: Cooldrinks &amp; Desserts)
+                    </h3>
+                    <div style={{ display: "grid", gap: "6px" }}>
+                      {staffCounterItems.map((item, index) =>
+                        renderOrderItemRow(item, index),
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {kitchenItems.length > 0 && (
+                  <div style={{ display: "grid", gap: "6px" }}>
+                    {staffCounterItems.length > 0 && (
+                      <h3
+                        style={{
+                          margin: "0 0 4px",
+                          fontSize: "14px",
+                          color: "#374151",
+                        }}
+                      >
+                        Kitchen Items (Food)
+                      </h3>
+                    )}
+                    {kitchenItems.map((item, index) =>
+                      renderOrderItemRow(item, index),
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()
         )}
       </div>
 

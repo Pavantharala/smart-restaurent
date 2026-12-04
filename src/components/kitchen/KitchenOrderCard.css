@@ -293,11 +293,47 @@
   gap: 6px;
 }
 
+.kitchen-order-items {
+  margin-top: 16px;
+  display: grid;
+  gap: 8px;
+}
+
+.kitchen-order-items h4 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 4px;
+}
+
+.kitchen-order-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid rgba(128, 128, 128, 0.16);
+  border-radius: 10px;
+}
+
+.kitchen-order-item-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.kitchen-counter-drink-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .kitchen-counter-drinks-list li {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
   font-size: 13px;
-  opacity: 0.85;
+  opacity: 0.9;
 }

@@ -27,7 +27,6 @@ import {
 import {
   Check,
   ChefHat,
-  CupSoda,
   PackageCheck,
   Utensils,
   ClipboardList,
@@ -82,16 +81,18 @@ export default function KitchenPage() {
   // (cooldrinks & desserts) are excluded from kitchen.
   // =======================================================
 
-  const { kitchenOrders, staffOnlyCounterOrders } = useMemo(() => {
-    const activeEligibleOrders = orders
-      .filter((order) =>
-        [
-          "confirmed",
-          "accepted",
-          "preparing",
-          "ready",
-          "served",
-        ].includes(order.status),
+  const kitchenOrders = useMemo(() => {
+    return orders
+      .filter(
+        (order) =>
+          [
+            "confirmed",
+            "accepted",
+            "preparing",
+            "ready",
+            "served",
+          ].includes(order.status) &&
+          orderRequiresKitchen(order, getItemById),
       )
       .sort((a, b) => {
         const timeDifference =
@@ -103,22 +104,6 @@ export default function KitchenPage() {
           ? timeDifference
           : b.id.localeCompare(a.id);
       });
-
-    const withKitchenItems = [];
-    const staffOnly = [];
-
-    for (const order of activeEligibleOrders) {
-      if (orderRequiresKitchen(order, getItemById)) {
-        withKitchenItems.push(order);
-      } else {
-        staffOnly.push(order);
-      }
-    }
-
-    return {
-      kitchenOrders: withKitchenItems,
-      staffOnlyCounterOrders: staffOnly,
-    };
   }, [orders, getItemById]);
 
   // =======================================================
@@ -323,49 +308,7 @@ export default function KitchenPage() {
           }}
         >
           Accept, prepare, and serve food orders in the kitchen.
-          Cooldrinks and desserts are routed to Staff.
         </p>
-
-        <div
-          style={{
-            marginTop: "12px",
-            padding: "11px 14px",
-            borderRadius: "10px",
-            border: "1px solid rgba(217, 119, 6, 0.35)",
-            background: "rgba(217, 119, 6, 0.08)",
-            display: "flex",
-            flexWrap: "wrap",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: "10px",
-            fontSize: "13px",
-          }}
-        >
-          <span
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              gap: "8px",
-              fontWeight: 600,
-            }}
-          >
-            <CupSoda size={16} />
-            Only food items come to Kitchen — Cooldrinks &amp; Desserts are sent directly to Staff.
-          </span>
-
-          {staffOnlyCounterOrders.length > 0 && (
-            <span
-              style={{
-                fontWeight: 600,
-                opacity: 0.85,
-              }}
-            >
-              {staffOnlyCounterOrders.length} drinks/desserts{" "}
-              {staffOnlyCounterOrders.length === 1 ? "order" : "orders"}{" "}
-              routed to Staff ({staffOnlyCounterOrders.map((o) => o.id).join(", ")})
-            </span>
-          )}
-        </div>
       </div>
 
       {/* SUMMARY CARDS */}

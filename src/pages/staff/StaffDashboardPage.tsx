@@ -18,6 +18,7 @@ import { useReservation } from "../../context/ReservationContext";
 import { useGaming } from "../../context/GamingContext";
 import { useSettings } from "../../context/SettingsContext";
 import { formatCurrency } from "../../utils/formatCurrency";
+import OrderItemThumbnail from "../../components/orders/OrderItemThumbnail";
 import {
   getOrderStaffCounterItems,
   orderRequiresKitchen,
@@ -113,7 +114,6 @@ export default function StaffDashboardPage() {
     ).length;
 
     const staffCounterOrders = activeOrders
-      .filter((order) => order.status !== "served")
       .map((order) => {
         const staffCounterItems = getOrderStaffCounterItems(
           order,
@@ -280,7 +280,7 @@ export default function StaffDashboardPage() {
           </p>
         ) : (
           <div className="staff-orders-list">
-            {summary.staffCounterOrders.slice(0, 8).map(
+            {summary.staffCounterOrders.map(
               ({ order, staffCounterItems, needsKitchen }) => {
                 const table = order.tableId
                   ? getTableById(order.tableId)
@@ -298,11 +298,19 @@ export default function StaffDashboardPage() {
                             : "Dine In"
                           : formatOrderLabel(order.type)}
                       </span>
-                      <span className="staff-counter-items-line">
-                        {staffCounterItems
-                          .map((item) => `${item.quantity} × ${item.name}`)
-                          .join(", ")}
-                      </span>
+                      <div className="staff-counter-item-chips">
+                        {staffCounterItems.map((item, idx) => (
+                          <div
+                            key={`${order.id}-chip-${item.menuItemId}-${idx}`}
+                            className="staff-counter-item-chip"
+                          >
+                            <OrderItemThumbnail item={item} size="sm" />
+                            <span>
+                              {item.quantity} × {item.name}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
 
                     <div className="staff-order-right">
@@ -363,6 +371,11 @@ export default function StaffDashboardPage() {
                       0,
                     );
 
+                const nonKitchenItems = getOrderStaffCounterItems(
+                  order,
+                  getItemById,
+                );
+
                 return (
                   <div key={order.id} className="staff-order-row">
                     <div className="staff-order-main">
@@ -378,6 +391,21 @@ export default function StaffDashboardPage() {
                           ? ` • +${batchCount} added ${batchCount === 1 ? "batch" : "batches"}`
                           : ""}
                       </span>
+                      {nonKitchenItems.length > 0 && (
+                        <div className="staff-counter-item-chips">
+                          {nonKitchenItems.map((item, idx) => (
+                            <div
+                              key={`${order.id}-live-chip-${item.menuItemId}-${idx}`}
+                              className="staff-counter-item-chip"
+                            >
+                              <OrderItemThumbnail item={item} size="sm" />
+                              <span>
+                                {item.quantity} × {item.name}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
 
                     <div className="staff-order-right">

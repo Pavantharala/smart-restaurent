@@ -58,6 +58,34 @@ export function partitionOrderItems(
 }
 
 /**
+ * Partitions all items (base order items + non-cancelled additional batches)
+ * into kitchen food items and non-kitchen Staff items (cooldrinks & desserts).
+ */
+export function partitionAllOrderItems(
+  order: Pick<Order, "items" | "additionalBatches">,
+  getItemById?: CategoryLookup,
+): {
+  kitchenItems: OrderItem[];
+  staffCounterItems: OrderItem[];
+} {
+  const basePartition = partitionOrderItems(order.items, getItemById);
+  const kitchenItems = [...basePartition.kitchenItems];
+  const staffCounterItems = [...basePartition.staffCounterItems];
+
+  for (const batch of order.additionalBatches ?? []) {
+    if (batch.status === "cancelled") {
+      continue;
+    }
+
+    const batchPartition = partitionOrderItems(batch.items, getItemById);
+    kitchenItems.push(...batchPartition.kitchenItems);
+    staffCounterItems.push(...batchPartition.staffCounterItems);
+  }
+
+  return { kitchenItems, staffCounterItems };
+}
+
+/**
  * Collects all cooldrinks and desserts across an order's base items
  * and non-cancelled additional batches for Staff counter service.
  */
@@ -65,19 +93,14 @@ export function getOrderStaffCounterItems(
   order: Pick<Order, "items" | "additionalBatches">,
   getItemById?: CategoryLookup,
 ): OrderItem[] {
-  const baseStaffItems = partitionOrderItems(
-    order.items,
-    getItemById,
-  ).staffCounterItems;
+  return partitionAllOrderItems(order, getItemById).staffCounterItems;
+}
 
-  const batchStaffItems = (order.additionalBatches ?? [])
-    .filter((batch) => batch.status !== "cancelled")
-    .flatMap(
-      (batch) =>
-        partitionOrderItems(batch.items, getItemById).staffCounterItems,
-    );
-
-  return [...baseStaffItems, ...batchStaffItems];
+export function getOrderItemImage(
+  item: Pick<OrderItem, "menuItemId" | "image">,
+  getItemById?: CategoryLookup,
+): string | undefined {
+  return getItemById?.(item.menuItemId)?.image || item.image || undefined;
 }
 
 /**

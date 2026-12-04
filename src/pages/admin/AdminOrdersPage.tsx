@@ -25,7 +25,8 @@ import type {
 import {
   getNextOrderStatuses,
 } from "../../utils/orderStatus";
-import { partitionOrderItems } from "../../utils/kitchenItems";
+import { partitionAllOrderItems } from "../../utils/kitchenItems";
+import OrderItemThumbnail from "../../components/orders/OrderItemThumbnail";
 
 import "./AdminOrdersPage.css";
 
@@ -51,6 +52,12 @@ type GamingFilter =
   | "all"
   | "gaming"
   | "non-gaming";
+
+type RoutingFilter =
+  | "all"
+  | "non-kitchen"
+  | "non-kitchen-only"
+  | "kitchen";
 
 type SortOrder =
   | "newest"
@@ -196,7 +203,7 @@ export default function AdminOrdersPage() {
   // =======================================================
 
   const [statusFilter, setStatusFilter] =
-    useState<"all" | OrderStatus>("all");
+    useState<"all" | "active" | OrderStatus>("all");
 
   const [typeFilter, setTypeFilter] =
     useState<"all" | OrderType>("all");
@@ -218,6 +225,9 @@ export default function AdminOrdersPage() {
   const [gamingFilter, setGamingFilter] =
     useState<GamingFilter>("all");
 
+  const [routingFilter, setRoutingFilter] =
+    useState<RoutingFilter>("all");
+
   // =======================================================
   // SORT
   // =======================================================
@@ -234,7 +244,14 @@ export default function AdminOrdersPage() {
 
     return [...orders]
       .filter((order) => {
-        if (
+        if (statusFilter === "active") {
+          if (
+            order.status === "completed" ||
+            order.status === "cancelled"
+          ) {
+            return false;
+          }
+        } else if (
           statusFilter !== "all" &&
           order.status !== statusFilter
         ) {
@@ -274,6 +291,32 @@ export default function AdminOrdersPage() {
           order.gamingSessionId
         ) {
           return false;
+        }
+
+        if (routingFilter !== "all") {
+          const { kitchenItems, staffCounterItems } =
+            partitionAllOrderItems(order, getItemById);
+
+          if (
+            routingFilter === "non-kitchen" &&
+            staffCounterItems.length === 0
+          ) {
+            return false;
+          }
+
+          if (
+            routingFilter === "non-kitchen-only" &&
+            (staffCounterItems.length === 0 || kitchenItems.length > 0)
+          ) {
+            return false;
+          }
+
+          if (
+            routingFilter === "kitchen" &&
+            kitchenItems.length === 0
+          ) {
+            return false;
+          }
         }
 
         if (search) {
@@ -318,7 +361,9 @@ export default function AdminOrdersPage() {
     paymentStatusFilter,
     paymentMethodFilter,
     gamingFilter,
+    routingFilter,
     sortOrder,
+    getItemById,
   ]);
 
   // =======================================================
@@ -433,6 +478,7 @@ export default function AdminOrdersPage() {
     setPaymentStatusFilter("all");
     setPaymentMethodFilter("all");
     setGamingFilter("all");
+    setRoutingFilter("all");
     setSortOrder("newest");
   }
 
@@ -463,25 +509,53 @@ export default function AdminOrdersPage() {
       {/* SUMMARY CARDS */}
 
       <div className="admin-order-summary-grid">
-        <div className="admin-order-summary-card">
-          <span>Total Orders</span>
-          <strong>{totalOrders}</strong>
-        </div>
-
-        <div className="admin-order-summary-card">
-          <span>Active Orders</span>
-          <strong>{activeOrders}</strong>
-        </div>
-
-        <div className="admin-order-summary-card">
-          <span>Completed</span>
-          <strong>{completedOrders}</strong>
-        </div>
-
-        <div className="admin-order-summary-card">
-          <span>Cancelled</span>
-          <strong>{cancelledOrders}</strong>
-        </div>
+        {(
+          [
+            {
+              key: "all",
+              label: "Total Orders",
+              count: totalOrders,
+            },
+            {
+              key: "active",
+              label: "Active Orders",
+              count: activeOrders,
+            },
+            {
+              key: "completed",
+              label: "Completed",
+              count: completedOrders,
+            },
+            {
+              key: "cancelled",
+              label: "Cancelled",
+              count: cancelledOrders,
+            },
+          ] as const
+        ).map((card) => {
+          const isSelected = statusFilter === card.key;
+          return (
+            <button
+              key={card.key}
+              type="button"
+              aria-pressed={isSelected}
+              className={`admin-order-summary-card${
+                isSelected ? " is-active" : ""
+              }`}
+              onClick={() =>
+                setStatusFilter((prev) =>
+                  prev === card.key && card.key !== "all" ? "all" : card.key,
+                )
+              }
+            >
+              <span>{card.label}</span>
+              <strong>{card.count}</strong>
+              <small>
+                {isSelected ? "Showing" : "Click to filter"}
+              </small>
+            </button>
+          );
+        })}
       </div>
 
       {/* SEARCH + FILTERS */}
@@ -514,11 +588,12 @@ export default function AdminOrdersPage() {
             value={statusFilter}
             onChange={(event) =>
               setStatusFilter(
-                event.target.value as "all" | OrderStatus,
+                event.target.value as "all" | "active" | OrderStatus,
               )
             }
           >
             <option value="all">All Statuses</option>
+            <option value="active">Active Orders</option>
             <option value="created">Created</option>
             <option value="payment-pending">Payment Pending</option>
             <option value="confirmed">Confirmed</option>
@@ -617,6 +692,27 @@ export default function AdminOrdersPage() {
         </div>
 
         <div className="admin-order-filter-field">
+          <label htmlFor="admin-order-routing">
+            Item Type
+          </label>
+
+          <select
+            id="admin-order-routing"
+            value={routingFilter}
+            onChange={(event) =>
+              setRoutingFilter(
+                event.target.value as RoutingFilter,
+              )
+            }
+          >
+            <option value="all">All Items</option>
+            <option value="non-kitchen">Non-Kitchen Items (Drinks &amp; Desserts)</option>
+            <option value="non-kitchen-only">Non-Kitchen Only (Staff Only)</option>
+            <option value="kitchen">Kitchen Items (Food)</option>
+          </select>
+        </div>
+
+        <div className="admin-order-filter-field">
           <label htmlFor="admin-order-sort">
             Sort
           </label>
@@ -690,6 +786,10 @@ export default function AdminOrdersPage() {
           const nextStatuses = getNextOrderStatuses(
             order.status,
           );
+          const { kitchenItems, staffCounterItems } = partitionAllOrderItems(
+            order,
+            getItemById,
+          );
 
           return (
             <article
@@ -705,20 +805,11 @@ export default function AdminOrdersPage() {
 
                   <p className="admin-order-type">
                     {formatOrderType(order.type)}
-                    {(() => {
-                      const { kitchenItems, staffCounterItems } =
-                        partitionOrderItems(order.items, getItemById);
-                      if (
-                        staffCounterItems.length > 0 &&
-                        kitchenItems.length === 0
-                      ) {
-                        return " • Drinks & Desserts Only (Staff, Not Kitchen)";
-                      }
-                      if (staffCounterItems.length > 0) {
-                        return " • Includes Staff Drinks & Desserts";
-                      }
-                      return "";
-                    })()}
+                    {staffCounterItems.length > 0 && kitchenItems.length === 0
+                      ? " • Non-Kitchen Only (Staff: Drinks & Desserts)"
+                      : staffCounterItems.length > 0
+                        ? " • Includes Non-Kitchen (Drinks & Desserts)"
+                        : ""}
                   </p>
 
                   <p className="admin-order-created">
@@ -837,24 +928,62 @@ export default function AdminOrdersPage() {
               <div className="admin-order-section">
                 <h3>Items</h3>
 
-                <div className="admin-order-items">
-                  {order.items.map((item, index) => (
-                    <div
-                      key={`${order.id}-${item.menuItemId}-${index}`}
-                      className="admin-order-item"
-                    >
-                      <span>
-                        {item.name} × {item.quantity}
-                      </span>
-
-                      <strong>
-                        {formatCurrency(
-                          item.unitPrice * item.quantity,
-                        )}
-                      </strong>
+                {staffCounterItems.length > 0 && (
+                  <div className="admin-order-nonkitchen-box">
+                    <div className="admin-order-nonkitchen-title">
+                      Non-Kitchen Items (Staff: Cooldrinks &amp; Desserts)
                     </div>
-                  ))}
-                </div>
+
+                    <div className="admin-order-items">
+                      {staffCounterItems.map((item, index) => (
+                        <div
+                          key={`${order.id}-staff-${item.menuItemId}-${index}`}
+                          className="admin-order-item"
+                        >
+                          <div className="admin-order-item-left">
+                            <OrderItemThumbnail item={item} size="sm" />
+                            <span>
+                              {item.name} × {item.quantity}
+                            </span>
+                          </div>
+
+                          <strong>
+                            {formatCurrency(item.unitPrice * item.quantity)}
+                          </strong>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {kitchenItems.length > 0 && (
+                  <div className="admin-order-kitchen-group">
+                    {staffCounterItems.length > 0 && (
+                      <div className="admin-order-kitchen-title">
+                        Kitchen Items (Food)
+                      </div>
+                    )}
+                    <div className="admin-order-items">
+                      {kitchenItems.map((item, index) => (
+                        <div
+                          key={`${order.id}-kitchen-${item.menuItemId}-${index}`}
+                          className="admin-order-item"
+                        >
+                          <div className="admin-order-item-left">
+                            <OrderItemThumbnail item={item} size="sm" />
+                            <span>
+                              {item.name} × {item.quantity}
+                            </span>
+                          </div>
+
+                          <strong>
+                            {formatCurrency(item.unitPrice * item.quantity)}
+                          </strong>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* TOTAL */}

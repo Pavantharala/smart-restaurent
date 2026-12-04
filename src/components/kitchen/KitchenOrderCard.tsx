@@ -11,6 +11,7 @@ import {
 
 import type { Order, OrderItem } from "../../types/Order";
 import { formatCurrency } from "../../utils/formatCurrency";
+import OrderItemThumbnail from "../orders/OrderItemThumbnail";
 
 import "./KitchenOrderCard.css";
 
@@ -144,31 +145,35 @@ export default function KitchenOrderCard({
               className="kitchen-order-item"
               key={`${item.menuItemId}-${index}`}
             >
-              <div>
-                <strong>
-                  {item.quantity} × {item.name}
-                </strong>
+              <div className="kitchen-order-item-left">
+                <OrderItemThumbnail item={item} size="md" />
 
-                {item.customizations &&
-                  item.customizations.length > 0 && (
-                    <ul className="kitchen-customizations">
-                      {item.customizations.map(
-                        (customization, customizationIndex) => (
-                          <li
-                            key={`${customization.name}-${customizationIndex}`}
-                          >
-                            {customization.name}
-                          </li>
-                        ),
-                      )}
-                    </ul>
+                <div>
+                  <strong>
+                    {item.quantity} × {item.name}
+                  </strong>
+
+                  {item.customizations &&
+                    item.customizations.length > 0 && (
+                      <ul className="kitchen-customizations">
+                        {item.customizations.map(
+                          (customization, customizationIndex) => (
+                            <li
+                              key={`${customization.name}-${customizationIndex}`}
+                            >
+                              {customization.name}
+                            </li>
+                          ),
+                        )}
+                      </ul>
+                    )}
+
+                  {item.specialInstructions && (
+                    <p className="kitchen-special-instructions">
+                      Note: {item.specialInstructions}
+                    </p>
                   )}
-
-                {item.specialInstructions && (
-                  <p className="kitchen-special-instructions">
-                    Note: {item.specialInstructions}
-                  </p>
-                )}
+                </div>
               </div>
 
               <span>
@@ -197,8 +202,11 @@ export default function KitchenOrderCard({
           <ul className="kitchen-counter-drinks-list">
             {staffCounterItems.map((item, index) => (
               <li key={`${item.menuItemId}-staff-${index}`}>
-                <span>
-                  {item.quantity} × {item.name}
+                <span className="kitchen-counter-drink-left">
+                  <OrderItemThumbnail item={item} size="sm" />
+                  <span>
+                    {item.quantity} × {item.name}
+                  </span>
                 </span>
                 <span>Served by Staff</span>
               </li>

@@ -54,10 +54,29 @@ Phase 17.9
 }
 
 .admin-order-summary-card {
+  width: 100%;
   padding: 18px;
   border: 1px solid #ddd;
   border-radius: 12px;
   background: #fff;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease,
+    transform 0.16s ease, background 0.16s ease;
+}
+
+.admin-order-summary-card:hover {
+  border-color: #6b1028;
+  box-shadow: 0 4px 12px rgba(107, 16, 40, 0.08);
+  transform: translateY(-1px);
+}
+
+.admin-order-summary-card.is-active {
+  border-color: #6b1028;
+  border-width: 2px;
+  background: #fdf7f8;
+  box-shadow: 0 4px 14px rgba(107, 16, 40, 0.12);
 }
 
 .admin-order-summary-card span {
@@ -70,6 +89,15 @@ Phase 17.9
 .admin-order-summary-card strong {
   display: block;
   font-size: 28px;
+}
+
+.admin-order-summary-card small {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6b1028;
+  opacity: 0.8;
 }
 
 /* =======================================================
@@ -318,9 +346,43 @@ Phase 17.9
 
 .admin-order-item {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 7px 0;
+}
+
+.admin-order-item-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.admin-order-nonkitchen-box {
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(217, 119, 6, 0.35);
+  background: rgba(217, 119, 6, 0.08);
+}
+
+.admin-order-nonkitchen-title {
+  margin-bottom: 6px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #92400e;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.admin-order-kitchen-title {
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0.72;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 /* =======================================================
