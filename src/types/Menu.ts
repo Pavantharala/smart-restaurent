@@ -1,14 +1,9 @@
 
- // ============================================================
- // SMART CAFE - MENU TYPES
- // ============================================================
+// ============================================================
+// AROMA BAKERY - MENU TYPES
+// ============================================================
 
-export type MenuCategory =
-  | "food"
-  | "drinks"
-  | "snacks"
-  | "desserts"
-  | "specials";
+export type MenuCategory = string;
 
 export type FoodType = "veg" | "non-veg";
 
@@ -72,6 +67,8 @@ export interface MenuItem {
 
   category: MenuCategory;
 
+  subCategory?: string;
+
   description?: string;
 
   details?: string;
@@ -92,6 +89,8 @@ export interface MenuItem {
   customizationGroups?: MenuCustomizationGroup[];
 
   isAvailable: boolean;
+
+  isTodaysSpecial?: boolean;
 
   preparationTime?: number;
 

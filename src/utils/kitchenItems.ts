@@ -1,5 +1,6 @@
 import type { MenuCategory, MenuItem } from "../types/Menu";
 import type { Order, OrderItem } from "../types/Order";
+import { resolveMenuItemImage } from "./menuImages";
 
 type CategoryLookup = (id: string) => MenuItem | undefined;
 
@@ -97,10 +98,17 @@ export function getOrderStaffCounterItems(
 }
 
 export function getOrderItemImage(
-  item: Pick<OrderItem, "menuItemId" | "image">,
+  item: Pick<OrderItem, "menuItemId" | "name" | "category" | "image">,
   getItemById?: CategoryLookup,
-): string | undefined {
-  return getItemById?.(item.menuItemId)?.image || item.image || undefined;
+): string {
+  const menuItem = getItemById?.(item.menuItemId);
+  return resolveMenuItemImage({
+    id: item.menuItemId,
+    name: item.name,
+    category: menuItem?.category ?? item.category,
+    foodType: menuItem?.foodType,
+    image: menuItem?.image || item.image,
+  });
 }
 
 /**

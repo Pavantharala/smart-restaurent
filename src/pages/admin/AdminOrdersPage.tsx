@@ -494,7 +494,7 @@ export default function AdminOrdersPage() {
       <header className="admin-orders-header">
         <div>
           <p className="admin-orders-eyebrow">
-            SMART CAFE ADMIN
+            AROMA BAKERY ADMIN
           </p>
 
           <h1>Order Management</h1>

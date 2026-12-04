@@ -28,16 +28,17 @@ import {
 import {
   useMenu,
 } from "../../context/MenuContext";
+import {
+  formatCategoryName,
+  getAllMenuCategories,
+  getSubCategoriesForCategory,
+  inferSubCategory,
+  supportsFoodTypeCategory,
+} from "../../data/categories";
 
 import "./MenuPage.css";
 
-type CategoryFilter =
-  | "all"
-  | "food"
-  | "drinks"
-  | "snacks"
-  | "desserts"
-  | "specials";
+type CategoryFilter = string;
 
 type FoodTypeFilter =
   | "all"
@@ -68,6 +69,9 @@ export default function MenuPage() {
     setSelectedCategory,
   ] = useState<CategoryFilter>("all");
 
+  const [selectedSubCategory, setSelectedSubCategory] =
+    useState<string>("all");
+
   const [
     selectedFoodType,
     setSelectedFoodType,
@@ -77,23 +81,33 @@ export default function MenuPage() {
     "default" | "price-asc" | "price-desc"
   >("default");
 
+  const availableMenuItems = useMemo(
+    () => menuItems.filter((item) => item.isAvailable),
+    [menuItems],
+  );
+
   const showFoodTypeFilter =
-  selectedCategory === "all" ||
-  selectedCategory === "food" ||
-  selectedCategory === "snacks";
+    selectedCategory === "all" ||
+    supportsFoodTypeCategory(selectedCategory);
 
   // Existing menu filtering logic.
   const filteredItems = useMemo(() => {
     const normalizedSearch = search.trim().toLowerCase();
 
-    const matching = menuItems.filter((item) => {
-      if (!item.isAvailable) return false;
-
+    const matching = availableMenuItems.filter((item) => {
       const matchesCategory =
         selectedCategory === "all" ||
         item.category === selectedCategory;
 
       if (!matchesCategory) return false;
+
+      if (
+        selectedCategory !== "all" &&
+        selectedSubCategory !== "all" &&
+        inferSubCategory(item) !== selectedSubCategory
+      ) {
+        return false;
+      }
 
       const matchesSearch =
         normalizedSearch.length === 0 ||
@@ -125,9 +139,10 @@ export default function MenuPage() {
 
     return matching;
   }, [
-    menuItems,
+    availableMenuItems,
     search,
     selectedCategory,
+    selectedSubCategory,
     selectedFoodType,
     showFoodTypeFilter,
     sortBy,
@@ -155,17 +170,28 @@ export default function MenuPage() {
       .slice(0, 6);
   }, [menuItems, search]);
 
-  const categories: {
-    label: string;
-    value: CategoryFilter;
-  }[] = [
-    { label: "All", value: "all" },
-    { label: "Food", value: "food" },
-    { label: "Drinks", value: "drinks" },
-    { label: "Snacks", value: "snacks" },
-    { label: "Desserts", value: "desserts" },
-    { label: "Specials", value: "specials" },
-  ];
+  const categories = useMemo(() => {
+    const allCats = getAllMenuCategories(
+      settings.customCategories,
+      availableMenuItems,
+    );
+    const activeCatIds = new Set(availableMenuItems.map((i) => i.category));
+
+    const pills: { label: string; value: CategoryFilter }[] = [
+      { label: "All", value: "all" },
+    ];
+
+    for (const cat of allCats) {
+      if (activeCatIds.has(cat.id) || ["food", "drinks", "desserts", "snacks"].includes(cat.id)) {
+        pills.push({
+          label: `${cat.icon} ${cat.name}`,
+          value: cat.id,
+        });
+      }
+    }
+
+    return pills;
+  }, [settings.customCategories, availableMenuItems]);
 
   const foodTypes: {
     label: string;
@@ -176,12 +202,26 @@ export default function MenuPage() {
     { label: "🔴 Non-Veg", value: "non-veg" },
   ];
 
+  const subCategories = useMemo(() => {
+    if (selectedCategory === "all") return [];
+    const list = getSubCategoriesForCategory(
+      selectedCategory,
+      availableMenuItems,
+    );
+    if (list.length === 0) return [];
+    return [
+      { id: "all", name: `All ${formatCategoryName(selectedCategory, settings.customCategories)}` },
+      ...list,
+    ];
+  }, [selectedCategory, availableMenuItems, settings.customCategories]);
+
   function handleCategoryChange(category: CategoryFilter) {
     setSelectedCategory(category);
+    setSelectedSubCategory("all");
 
     if (
-      category !== "food" &&
-      category !== "snacks"
+      category !== "all" &&
+      !supportsFoodTypeCategory(category)
     ) {
       setSelectedFoodType("all");
     }
@@ -246,6 +286,7 @@ export default function MenuPage() {
   function clearFilters() {
     setSearch("");
     setSelectedCategory("all");
+    setSelectedSubCategory("all");
     setSelectedFoodType("all");
     setShowSuggestions(false);
     setActiveSuggestion(-1);
@@ -350,7 +391,10 @@ export default function MenuPage() {
                     <span className="menu-suggestion-details">
                       <strong>{item.name}</strong>
                       <small>
-                        {item.category}
+                        {formatCategoryName(
+                          item.category,
+                          settings.customCategories,
+                        )}
                       </small>
                     </span>
 
@@ -393,6 +437,30 @@ export default function MenuPage() {
           ))}
         </div>
       </div>
+
+      {/* SUBCATEGORY FILTERS */}
+      {subCategories.length > 0 && (
+        <div className="menu-filter-section">
+          <h3>Subcategory</h3>
+
+          <div className="menu-filter-buttons">
+            {subCategories.map((sub) => (
+              <button
+                key={sub.id}
+                type="button"
+                className={
+                  selectedSubCategory === sub.id
+                    ? "menu-filter-button active"
+                    : "menu-filter-button"
+                }
+                onClick={() => setSelectedSubCategory(sub.id)}
+              >
+                {sub.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* FOOD TYPE FILTERS */}
       {showFoodTypeFilter && (

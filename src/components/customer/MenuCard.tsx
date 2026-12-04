@@ -24,7 +24,9 @@ import type {
 } from "../../types/Menu";
 
 import { useCart } from "../../context/CartContext";
+import { supportsFoodTypeCategory } from "../../data/categories";
 import { formatCurrency } from "../../utils/formatCurrency";
+import { resolveMenuItemImage } from "../../utils/menuImages";
 
 interface MenuCardProps {
   item: MenuItem;
@@ -234,10 +236,10 @@ export default function MenuCard({ item }: MenuCardProps) {
     showAddedFeedback();
   }
 
-  // Only Food and Snacks display Veg / Non-Veg.
-  const supportsFoodType =
-    item.category === "food" ||
-    item.category === "snacks";
+  const supportsFoodType = supportsFoodTypeCategory(item.category);
+  const resolvedImage = resolveMenuItemImage(item);
+  const isTodaysSpecial =
+    item.isTodaysSpecial === true || item.category === "specials";
 
   return (
     <article className="menu-card">
@@ -247,10 +249,11 @@ export default function MenuCard({ item }: MenuCardProps) {
         className="menu-card-image-link"
       >
         <div className="menu-card-image">
-          {item.image && !imageFailed ? (
+          {resolvedImage && !imageFailed ? (
             <img
-              src={item.image}
+              src={resolvedImage}
               alt={item.name}
+              loading="lazy"
               onError={() => setImageFailed(true)}
             />
           ) : (
@@ -271,21 +274,31 @@ export default function MenuCard({ item }: MenuCardProps) {
             <h3>{item.name}</h3>
           </Link>
 
-          {item.isAvailable ? (
-            <span className="availability available">
-              <Check size={14} />
-              Available
-            </span>
-          ) : (
-            <span className="availability unavailable">
-              <X size={14} />
-              Unavailable
-            </span>
-          )}
+          <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+            {isTodaysSpecial && (
+              <span
+                className="availability available"
+                style={{ background: "#fef3c7", color: "#92400e" }}
+              >
+                ★ Today&apos;s Special
+              </span>
+            )}
+            {item.isAvailable ? (
+              <span className="availability available">
+                <Check size={14} />
+                Available
+              </span>
+            ) : (
+              <span className="availability unavailable">
+                <X size={14} />
+                Unavailable
+              </span>
+            )}
+          </div>
         </div>
 
         <p className="menu-card-description">
-          {item.description?.trim() || "Freshly prepared at Smart Cafe."}
+          {item.description?.trim() || "Freshly prepared at Aroma Bakery."}
         </p>
 
         {supportsFoodType && item.foodType && (

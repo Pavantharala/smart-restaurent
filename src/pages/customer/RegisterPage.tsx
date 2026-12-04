@@ -11,7 +11,7 @@ export default function RegisterPage() {
   return (
     <main className="login-page">
       <section className="login-card">
-        <h1>Smart Cafe</h1>
+        <h1>Aroma Bakery</h1>
         <h2>Registration is unavailable</h2>
 
         <p>

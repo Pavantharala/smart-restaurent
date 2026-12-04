@@ -28,9 +28,10 @@ const SETTINGS_STORAGE_KEY = "smart-cafe-settings";
 
 const DEFAULT_SETTINGS: CafeSettings = {
   // Restaurant information
-  restaurantName: "Smart Cafe",
-  restaurantPhone: "",
-  restaurantAddress: "",
+  restaurantName: "Aroma Bakery",
+  restaurantPhone: "99514 94666",
+  restaurantAddress:
+    "# 3-1-778, Opp: Court, Vavilalapally, Karimnagar - 505 001",
 
   // Restaurant operating controls
   restaurantOpen: true,
@@ -83,14 +84,17 @@ const DEFAULT_SETTINGS: CafeSettings = {
   // Payment configuration
   upiPaymentsEnabled: false,
   upiId: "",
-  upiPayeeName: "Smart Cafe",
+  upiPayeeName: "Aroma Bakery",
   upiQrImage: "",
-  paymentDisplayName: "Smart Cafe Payments",
+  paymentDisplayName: "Aroma Bakery Payments",
   paymentInstructions:
     "Complete your payment using the payment option provided.",
 
   cardPaymentsEnabled: false,
   counterPaymentsEnabled: true,
+
+  // Admin-managed custom categories
+  customCategories: [],
 };
 
 // =========================================================
@@ -186,6 +190,61 @@ function normalizeUpiId(value: unknown): string {
   return upiPattern.test(upiId) ? upiId : "";
 }
 
+function normalizeLegacyBrandText(
+  value: string,
+  legacyValues: string[],
+  replacement: string,
+): string {
+  const trimmed = value.trim();
+  if (!trimmed || legacyValues.includes(trimmed.toLowerCase())) {
+    return replacement;
+  }
+  return trimmed;
+}
+
+function normalizeCustomCategories(
+  rawCategories: unknown,
+): NonNullable<CafeSettings["customCategories"]> {
+  if (!Array.isArray(rawCategories)) {
+    return [];
+  }
+
+  const seen = new Set<string>();
+  const valid: NonNullable<CafeSettings["customCategories"]> = [];
+
+  for (const entry of rawCategories) {
+    if (!entry || typeof entry !== "object") continue;
+    const rec = entry as Record<string, unknown>;
+    const id =
+      typeof rec.id === "string"
+        ? rec.id
+            .trim()
+            .toLowerCase()
+            .replace(/[^a-z0-9-]+/g, "-")
+            .replace(/^-+|-+$/g, "")
+        : "";
+    const name = typeof rec.name === "string" ? rec.name.trim() : "";
+
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+
+    valid.push({
+      id,
+      name: name.slice(0, 48),
+      icon:
+        typeof rec.icon === "string" && rec.icon.trim()
+          ? rec.icon.trim().slice(0, 8)
+          : "🍽️",
+      description:
+        typeof rec.description === "string"
+          ? rec.description.trim().slice(0, 120)
+          : "",
+    });
+  }
+
+  return valid;
+}
+
 // =========================================================
 // NORMALIZE SAVED SETTINGS
 // =========================================================
@@ -216,23 +275,29 @@ function normalizeSettings(
     ...merged,
 
     // Restaurant information
-    restaurantName: safeText(
-      merged.restaurantName,
+    restaurantName: normalizeLegacyBrandText(
+      safeText(
+        merged.restaurantName,
+        DEFAULT_SETTINGS.restaurantName,
+        120,
+      ),
+      ["smart cafe", "smart restaurant", "smart restro", "smart-restaurent"],
       DEFAULT_SETTINGS.restaurantName,
-      120,
     ),
 
-    restaurantPhone: safeText(
-      merged.restaurantPhone,
-      DEFAULT_SETTINGS.restaurantPhone,
-      30,
-    ),
+    restaurantPhone:
+      safeText(
+        merged.restaurantPhone,
+        DEFAULT_SETTINGS.restaurantPhone,
+        30,
+      ) || DEFAULT_SETTINGS.restaurantPhone,
 
-    restaurantAddress: safeText(
-      merged.restaurantAddress,
-      DEFAULT_SETTINGS.restaurantAddress,
-      500,
-    ),
+    restaurantAddress:
+      safeText(
+        merged.restaurantAddress,
+        DEFAULT_SETTINGS.restaurantAddress,
+        500,
+      ) || DEFAULT_SETTINGS.restaurantAddress,
 
     // Restaurant controls
     restaurantOpen: safeBoolean(
@@ -402,10 +467,14 @@ function normalizeSettings(
 
     upiId: normalizeUpiId(merged.upiId),
 
-    upiPayeeName: safeText(
-      merged.upiPayeeName,
+    upiPayeeName: normalizeLegacyBrandText(
+      safeText(
+        merged.upiPayeeName,
+        DEFAULT_SETTINGS.upiPayeeName,
+        100,
+      ),
+      ["smart cafe", "restro"],
       DEFAULT_SETTINGS.upiPayeeName,
-      100,
     ),
 
     upiQrImage: safeText(
@@ -414,10 +483,14 @@ function normalizeSettings(
       400000,
     ),
 
-    paymentDisplayName: safeText(
-      merged.paymentDisplayName,
+    paymentDisplayName: normalizeLegacyBrandText(
+      safeText(
+        merged.paymentDisplayName,
+        DEFAULT_SETTINGS.paymentDisplayName,
+        100,
+      ),
+      ["smart cafe payments"],
       DEFAULT_SETTINGS.paymentDisplayName,
-      100,
     ),
 
     paymentInstructions: safeText(
@@ -435,6 +508,8 @@ function normalizeSettings(
       merged.counterPaymentsEnabled,
       DEFAULT_SETTINGS.counterPaymentsEnabled,
     ),
+
+    customCategories: normalizeCustomCategories(merged.customCategories),
   };
 }
 

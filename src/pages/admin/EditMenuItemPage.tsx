@@ -11,6 +11,13 @@ import {
   useMenu,
   type CreateMenuItemInput,
 } from "../../context/MenuContext";
+import { useSettings } from "../../context/SettingsContext";
+import {
+  getAllMenuCategories,
+  getSubCategoriesForCategory,
+  normalizeSubCategorySlug,
+  supportsFoodTypeCategory,
+} from "../../data/categories";
 
 import type {
   FoodType,
@@ -35,16 +42,7 @@ import type {
 // - Preserve existing menu item data.
 // ============================================================
 
-const CATEGORY_OPTIONS: {
-  value: MenuCategory;
-  label: string;
-}[] = [
-  { value: "food", label: "Food" },
-  { value: "drinks", label: "Drinks" },
-  { value: "snacks", label: "Snacks" },
-  { value: "desserts", label: "Desserts" },
-  { value: "specials", label: "Specials" },
-];
+// Dynamic categories are loaded from src/data/categories and SettingsContext.
 
 const sectionStyle = {
   padding: "20px",
@@ -129,12 +127,19 @@ function EditMenuItemForm({
 }) {
   const navigate = useNavigate();
 
-  const { updateMenuItem } = useMenu();
+  const { menuItems, updateMenuItem } = useMenu();
+  const { settings } = useSettings();
+
+  const categoryOptions = getAllMenuCategories(
+    settings.customCategories,
+    menuItems,
+  );
 
   // Initialize the form directly from the selected menu item.
   const [form, setForm] = useState<CreateMenuItemInput>(() => ({
     name: item.name,
     category: item.category,
+    subCategory: item.subCategory ?? "",
     foodType: item.foodType,
     description: item.description ?? "",
     details: item.details ?? "",
@@ -142,6 +147,7 @@ function EditMenuItemForm({
     originalPrice: item.originalPrice,
     image: item.image ?? "",
     isAvailable: item.isAvailable,
+    isTodaysSpecial: Boolean(item.isTodaysSpecial),
     preparationTime: item.preparationTime ?? 0,
     tags: item.tags ?? [],
     customizations: (item.customizations ?? []).map(
@@ -891,12 +897,13 @@ function EditMenuItemForm({
     const cleanedData: Partial<Omit<MenuItem, "id">> = {
       name,
       category: form.category,
+      ...(normalizeSubCategorySlug(form.subCategory)
+        ? { subCategory: normalizeSubCategorySlug(form.subCategory) }
+        : { subCategory: "" }),
 
-      foodType:
-        form.category === "drinks" ||
-        form.category === "desserts"
-          ? undefined
-          : form.foodType ?? ("veg" as FoodType),
+      foodType: !supportsFoodTypeCategory(form.category)
+        ? undefined
+        : form.foodType ?? ("veg" as FoodType),
 
       description: form.description?.trim() ?? "",
       details: form.details?.trim() ?? "",
@@ -904,6 +911,7 @@ function EditMenuItemForm({
       originalPrice,
       image: form.image?.trim() ?? "",
       isAvailable: form.isAvailable,
+      isTodaysSpecial: Boolean(form.isTodaysSpecial),
       preparationTime,
       tags,
 
@@ -1020,15 +1028,39 @@ function EditMenuItemForm({
             }
             style={inputStyle}
           >
-            {CATEGORY_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
+            {categoryOptions.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.icon} {option.name}
               </option>
             ))}
           </select>
 
-          {form.category !== "drinks" &&
-            form.category !== "desserts" && (
+          <label htmlFor="menu-subcategory" style={labelStyle}>
+            Subcategory
+          </label>
+
+          <input
+            id="menu-subcategory"
+            type="text"
+            list="edit-menu-subcategory-options"
+            value={form.subCategory ?? ""}
+            onChange={(event) =>
+              updateField("subCategory", event.target.value)
+            }
+            placeholder="Example: Pizza, Burgers, Momo's..."
+            style={inputStyle}
+          />
+          <datalist id="edit-menu-subcategory-options">
+            {getSubCategoriesForCategory(form.category, menuItems, true).map(
+              (sub) => (
+                <option key={sub.id} value={sub.id}>
+                  {sub.name}
+                </option>
+              ),
+            )}
+          </datalist>
+
+          {supportsFoodTypeCategory(form.category) && (
               <>
                 <label htmlFor="menu-food-type" style={labelStyle}>
                   Food Type
@@ -1955,6 +1987,23 @@ function EditMenuItemForm({
             }
           />
           Available for customers
+        </label>
+
+        <label
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+          }}
+        >
+          <input
+            type="checkbox"
+            checked={Boolean(form.isTodaysSpecial)}
+            onChange={(event) =>
+              updateField("isTodaysSpecial", event.target.checked)
+            }
+          />
+          ★ Feature in Today&apos;s Special (Displays on Home Page)
         </label>
 
         {/* ACTIONS */}

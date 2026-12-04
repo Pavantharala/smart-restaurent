@@ -125,7 +125,7 @@ function PageLoader() {
         fontSize: "14px",
       }}
     >
-      Loading Smart Cafe...
+      Loading Aroma Bakery...
     </main>
   );
 }
@@ -182,7 +182,7 @@ function ProtectedRoute({
 
         <p>
           Your account does not have permission to access
-          this section of Smart Cafe.
+          this section of Aroma Bakery.
         </p>
 
         <p>

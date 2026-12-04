@@ -10,6 +10,13 @@ import {
   useMenu,
   type CreateMenuItemInput,
 } from "../../context/MenuContext";
+import { useSettings } from "../../context/SettingsContext";
+import {
+  getAllMenuCategories,
+  getSubCategoriesForCategory,
+  normalizeSubCategorySlug,
+  supportsFoodTypeCategory,
+} from "../../data/categories";
 
 import type {
   FoodType,
@@ -42,20 +49,7 @@ import type {
 // They are converted into numbers only when saving.
 // ============================================================
 
-// ============================================================
-// CATEGORY OPTIONS
-// ============================================================
-
-const CATEGORY_OPTIONS: {
-  value: MenuCategory;
-  label: string;
-}[] = [
-  { value: "food", label: "Food" },
-  { value: "drinks", label: "Drinks" },
-  { value: "snacks", label: "Snacks" },
-  { value: "desserts", label: "Desserts" },
-  { value: "specials", label: "Specials" },
-];
+// Dynamic categories are loaded from src/data/categories and SettingsContext.
 
 // ============================================================
 // IMAGE CONFIGURATION
@@ -70,6 +64,7 @@ const MAX_IMAGE_SIZE = 1024 * 1024; // 1 MB
 const INITIAL_FORM: CreateMenuItemInput = {
   name: "",
   category: "food",
+  subCategory: "pizza",
   foodType: "veg",
   description: "",
   details: "",
@@ -123,7 +118,13 @@ export default function AddMenuItemPage() {
   // MENU CONTEXT
   // ==========================================================
 
-  const { addMenuItem } = useMenu();
+  const { menuItems, addMenuItem } = useMenu();
+  const { settings } = useSettings();
+
+  const categoryOptions = getAllMenuCategories(
+    settings.customCategories,
+    menuItems,
+  );
 
   // ==========================================================
   // MAIN FORM STATE
@@ -131,6 +132,12 @@ export default function AddMenuItemPage() {
 
   const [form, setForm] =
     useState<CreateMenuItemInput>(INITIAL_FORM);
+
+  const subCategoryOptions = getSubCategoriesForCategory(
+    form.category,
+    menuItems,
+    true,
+  );
 
   // ==========================================================
   // TEMPORARY NUMBER INPUT STATE
@@ -297,15 +304,16 @@ const handleImageUpload = (
   // ==========================================================
 
   const handleCategoryChange = (category: MenuCategory) => {
+    const nextSubs = getSubCategoriesForCategory(category, menuItems, true);
     setForm((previous) => ({
       ...previous,
       category,
+      subCategory: nextSubs[0]?.id ?? "",
 
       // Drinks and desserts don't use Veg / Non-Veg.
-      foodType:
-        category === "drinks" || category === "desserts"
-          ? undefined
-          : previous.foodType ?? "veg",
+      foodType: !supportsFoodTypeCategory(category)
+        ? undefined
+        : previous.foodType ?? "veg",
     }));
   };
 
@@ -753,13 +761,14 @@ const handleImageUpload = (
     const menuItem: CreateMenuItemInput = {
       name,
       category: form.category,
+      ...(normalizeSubCategorySlug(form.subCategory)
+        ? { subCategory: normalizeSubCategorySlug(form.subCategory) }
+        : {}),
 
       // Drinks and desserts don't store foodType.
-      foodType:
-        form.category === "drinks" ||
-        form.category === "desserts"
-          ? undefined
-          : form.foodType ?? "veg",
+      foodType: !supportsFoodTypeCategory(form.category)
+        ? undefined
+        : form.foodType ?? "veg",
 
       description: form.description?.trim() || "",
       details: form.details?.trim() || "",
@@ -767,6 +776,7 @@ const handleImageUpload = (
       originalPrice,
       image: form.image?.trim() || "",
       isAvailable: form.isAvailable,
+      ...(form.isTodaysSpecial ? { isTodaysSpecial: true } : {}),
       preparationTime,
       tags,
 
@@ -920,15 +930,34 @@ const handleImageUpload = (
             }
             style={inputStyle}
           >
-            {CATEGORY_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
+            {categoryOptions.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.icon} {option.name}
               </option>
             ))}
           </select>
 
-          {form.category !== "drinks" &&
-            form.category !== "desserts" && (
+          <label style={labelStyle}>Subcategory</label>
+
+          <input
+            type="text"
+            list="add-menu-subcategory-options"
+            value={form.subCategory ?? ""}
+            onChange={(event) =>
+              updateField("subCategory", event.target.value)
+            }
+            placeholder="Example: Pizza, Burgers, Momo's..."
+            style={inputStyle}
+          />
+          <datalist id="add-menu-subcategory-options">
+            {subCategoryOptions.map((sub) => (
+              <option key={sub.id} value={sub.id}>
+                {sub.name}
+              </option>
+            ))}
+          </datalist>
+
+          {supportsFoodTypeCategory(form.category) && (
               <>
                 <label style={labelStyle}>Food Type</label>
 
@@ -1597,6 +1626,24 @@ const handleImageUpload = (
           />
 
           Available for customers
+        </label>
+
+        <label
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+          }}
+        >
+          <input
+            type="checkbox"
+            checked={Boolean(form.isTodaysSpecial)}
+            onChange={(event) =>
+              updateField("isTodaysSpecial", event.target.checked)
+            }
+          />
+
+          ★ Feature in Today&apos;s Special (Displays on Home Page)
         </label>
 
         {/* ==================================================

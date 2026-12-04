@@ -34,7 +34,9 @@ import {
 
 import { useMenu } from "../../context/MenuContext";
 import { useCart } from "../../context/CartContext";
+import { formatCategoryName, supportsFoodTypeCategory } from "../../data/categories";
 import { formatCurrency } from "../../utils/formatCurrency";
+import { resolveMenuItemImage } from "../../utils/menuImages";
 import { useSettings } from "../../context/SettingsContext";
 
 import type {
@@ -150,9 +152,8 @@ export default function ProductDetailsPage() {
       ? Number(product.originalPrice)
       : null;
 
-  const supportsFoodType =
-    product.category === "food" ||
-    product.category === "snacks";
+  const supportsFoodType = supportsFoodTypeCategory(product.category);
+  const resolvedProductImage = resolveMenuItemImage(product);
 
   const customizationTotal =
     selectedCustomizations.reduce(
@@ -272,12 +273,12 @@ export default function ProductDetailsPage() {
         {/* Product image */}
         <div className="product-details-image-section">
           <div className="product-details-image-frame">
-            {image && !imageFailed ? (
+            {resolvedProductImage && !imageFailed ? (
               <img
-                src={image}
+                src={resolvedProductImage}
                 alt={product.name}
                 className="product-details-image"
-                onError={() => setFailedImageSrc(image)}
+                onError={() => setFailedImageSrc(resolvedProductImage)}
               />
             ) : (
               <div className="product-details-image-placeholder">
@@ -299,8 +300,10 @@ export default function ProductDetailsPage() {
             )}
 
             <div className="product-details-image-caption">
-              <span>SMART CAFE</span>
-              <span>MADE WITH CARE</span>
+              <span>{settings.restaurantName.toUpperCase()}</span>
+              <span>
+                {formatCategoryName(product.category, settings.customCategories)}
+              </span>
             </div>
           </div>
         </div>

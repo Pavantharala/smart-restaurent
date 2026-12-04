@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Coffee, Sparkles } from "lucide-react";
 
-import { useSettings } from "../../context/SettingsContext";
-
 import "./WelcomeSplash.css";
 
 const SPLASH_FADE_START_MS = 1750;
@@ -14,15 +12,11 @@ interface WelcomeSplashProps {
 }
 
 export default function WelcomeSplash({ skip = false }: WelcomeSplashProps) {
-  const { settings } = useSettings();
-
   const [visible, setVisible] = useState(() => !skip);
   const [exiting, setExiting] = useState(false);
 
   const fadeTimerRef = useRef<number | null>(null);
   const unmountTimerRef = useRef<number | null>(null);
-
-  const restaurantName = settings.restaurantName?.trim() || "Smart Cafe";
 
   const clearTimers = useCallback(() => {
     if (fadeTimerRef.current !== null) {
@@ -87,7 +81,7 @@ export default function WelcomeSplash({ skip = false }: WelcomeSplashProps) {
     <div
       className={`welcome-splash ${exiting ? "is-exiting" : ""}`}
       role="dialog"
-      aria-label={`Welcome to ${restaurantName}`}
+      aria-label="Welcome to Aroma Bakers"
       onClick={dismiss}
     >
       <div className="welcome-splash-backdrop" aria-hidden="true" />
@@ -107,12 +101,12 @@ export default function WelcomeSplash({ skip = false }: WelcomeSplashProps) {
           <Sparkles size={13} />
         </div>
 
-        <h1 className="welcome-splash-title">{restaurantName}</h1>
+        <h1 className="welcome-splash-title">Aroma Bakers</h1>
 
         <div className="welcome-splash-divider" aria-hidden="true" />
 
         <p className="welcome-splash-tagline">
-          Food &bull; Games &bull; Experience
+          Aroma Sweets &amp; Bakery &bull; Fresh Food &bull; Delight
         </p>
 
         <div className="welcome-splash-loader" aria-hidden="true">

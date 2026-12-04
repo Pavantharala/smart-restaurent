@@ -42,7 +42,7 @@ export default function CustomerLayout() {
     window.scrollTo(0, 0);
   }, [pathname]);
 
-  const restaurantName = settings.restaurantName?.trim() || "Smart Cafe";
+  const restaurantName = settings.restaurantName?.trim() || "Aroma Bakery";
   const openingHours =
     settings.restaurantOpeningTime && settings.restaurantClosingTime
       ? `${settings.restaurantOpeningTime} – ${settings.restaurantClosingTime}`
@@ -55,11 +55,11 @@ export default function CustomerLayout() {
       />
       <header className="customer-header">
         <Link to="/" className="customer-brand">
-          <span className="customer-brand-icon">SC</span>
+          <span className="customer-brand-icon">AB</span>
 
           <div>
             <strong>{restaurantName}</strong>
-            <small>Food | Games | Experience</small>
+            <small>Sweets &amp; Bakery | Fresh Kitchen</small>
           </div>
         </Link>
 
@@ -107,7 +107,7 @@ export default function CustomerLayout() {
               Phone: {settings.restaurantPhone?.trim() || "Available at counter"}
             </p>
             <p>
-              Address: {settings.restaurantAddress?.trim() || "Smart Cafe Dine-In & Takeaway"}
+              Address: {settings.restaurantAddress?.trim() || "# 3-1-778, Opp: Court, Vavilalapally, Karimnagar"}
             </p>
           </div>
 

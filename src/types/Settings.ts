@@ -69,7 +69,15 @@ export interface CafeSettings {
   paymentDisplayName: string;
   paymentInstructions: string;
 
-  // Other payment methods
+// Other payment methods
   cardPaymentsEnabled: boolean;
   counterPaymentsEnabled: boolean;
+
+  // Admin-managed custom menu categories
+  customCategories?: {
+    id: string;
+    name: string;
+    icon: string;
+    description: string;
+  }[];
 }

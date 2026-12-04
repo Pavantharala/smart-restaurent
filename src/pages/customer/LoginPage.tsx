@@ -87,7 +87,7 @@ export default function LoginPage() {
     return (
       <main className="login-page">
         <section className="login-card">
-          <h1>Smart Cafe</h1>
+          <h1>Aroma Bakery</h1>
           <p>Checking authentication...</p>
         </section>
       </main>
@@ -97,11 +97,11 @@ export default function LoginPage() {
   return (
     <main className="login-page">
       <section className="login-card">
-        <h1>Smart Cafe</h1>
+        <h1>Aroma Bakery</h1>
         <h2>Staff, Kitchen & Admin Login</h2>
 
         <p>
-          Sign in using your authorized Smart Cafe account.
+          Sign in using your authorized Aroma Bakery account.
         </p>
 
         <form onSubmit={handleSubmit}>

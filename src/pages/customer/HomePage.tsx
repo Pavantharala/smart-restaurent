@@ -28,6 +28,8 @@ import { useMenu } from "../../context/MenuContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useLuckyDraw } from "../../context/LuckyDrawContext";
 import { useOrder } from "../../context/OrderContext";
+import { formatCategoryName } from "../../data/categories";
+import { resolveMenuItemImage } from "../../utils/menuImages";
 
 import "./HomePage.css";
 
@@ -54,6 +56,12 @@ export default function HomePage() {
         minute: "2-digit",
       })
     : "";
+
+  const todaysSpecialItems = menuItems.filter(
+    (item) =>
+      item.isAvailable &&
+      (item.isTodaysSpecial === true || item.category === "specials"),
+  );
 
   // Display up to four available menu items.
   const featuredItems = menuItems
@@ -117,8 +125,8 @@ export default function HomePage() {
           </h1>
 
           <p className="home-v2-hero-description">
-            Discover delicious food, refreshing drinks and
-            exciting games. Everything you love about a cafe,
+            Freshly baked sweets, sizzling starters, milkshakes, pizzas and
+            exciting games. Everything you love at Aroma Sweets &amp; Bakery,
             brought together in one place.
           </p>
 
@@ -175,9 +183,9 @@ export default function HomePage() {
 
             <Gamepad2 size={20} />
 
-            <div>
+              <div>
               <strong>Eat. Play. Enjoy.</strong>
-              <small>More than just a cafe</small>
+              <small>Aroma Sweets &amp; Bakery</small>
             </div>
 
           </div>
@@ -245,6 +253,97 @@ export default function HomePage() {
               View Lucky Draw
               <ArrowRight size={17} />
             </Link>
+          </div>
+        </section>
+      )}
+
+      {/* =====================================================
+          TODAY'S SPECIAL (ADMIN-MANAGED)
+      ===================================================== */}
+
+      {todaysSpecialItems.length > 0 && (
+        <section
+          className="home-v2-specials-section"
+          aria-label="Today's Special"
+        >
+          <div className="home-v2-section-heading home-v2-heading-row">
+            <div>
+              <span className="home-v2-section-label">
+                CHEF&apos;S PICK • {settings.restaurantName.toUpperCase()}
+              </span>
+              <h2>Today&apos;s Special</h2>
+              <p>
+                Handpicked daily specials curated by {settings.restaurantName}.
+              </p>
+            </div>
+
+            <Link to="/menu" className="home-v2-view-all">
+              Order Special
+              <ArrowRight size={17} />
+            </Link>
+          </div>
+
+          <div className="home-v2-food-grid">
+            {todaysSpecialItems.map((item) => {
+              const itemImage = resolveMenuItemImage(item);
+              const specialKey = `special-${item.id}`;
+              return (
+                <Link
+                  key={specialKey}
+                  to={`/menu/${item.id}`}
+                  className="home-v2-food-card home-v2-special-card"
+                >
+                  <div className="home-v2-food-image">
+                    {itemImage && !failedImages[specialKey] ? (
+                      <img
+                        src={itemImage}
+                        alt={item.name}
+                        loading="lazy"
+                        onError={() =>
+                          setFailedImages((prev) => ({
+                            ...prev,
+                            [specialKey]: true,
+                          }))
+                        }
+                      />
+                    ) : (
+                      <div className="home-v2-food-placeholder">
+                        <Sparkles size={42} />
+                      </div>
+                    )}
+
+                    <span className="home-v2-special-tag">
+                      ★ Today&apos;s Special
+                    </span>
+                  </div>
+
+                  <div className="home-v2-food-content">
+                    <span className="home-v2-food-category">
+                      {formatCategoryName(
+                        item.category,
+                        settings.customCategories,
+                      )}
+                    </span>
+
+                    <h3>{item.name}</h3>
+
+                    <p>
+                      {item.description ||
+                        "Freshly prepared daily special."}
+                    </p>
+
+                    <div className="home-v2-food-bottom">
+                      <strong>₹{item.price}</strong>
+
+                      <span>
+                        Order Now
+                        <ArrowRight size={15} />
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+              );
+            })}
           </div>
         </section>
       )}
@@ -348,8 +447,9 @@ export default function HomePage() {
 
           <div className="home-v2-food-grid">
 
-            {featuredItems.map((item) => (
-
+            {featuredItems.map((item) => {
+              const itemImage = resolveMenuItemImage(item);
+              return (
               <Link
                 key={item.id}
                 to={`/menu/${item.id}`}
@@ -358,11 +458,12 @@ export default function HomePage() {
 
                 <div className="home-v2-food-image">
 
-                  {item.image && !failedImages[item.id] ? (
+                  {itemImage && !failedImages[item.id] ? (
 
                     <img
-                      src={item.image}
+                      src={itemImage}
                       alt={item.name}
+                      loading="lazy"
                       onError={() =>
                         setFailedImages((prev) => ({
                           ...prev,
@@ -388,7 +489,10 @@ export default function HomePage() {
                 <div className="home-v2-food-content">
 
                   <span className="home-v2-food-category">
-                    {item.category}
+                    {formatCategoryName(
+                      item.category,
+                      settings.customCategories,
+                    )}
                   </span>
 
                   <h3>
@@ -416,8 +520,8 @@ export default function HomePage() {
                 </div>
 
               </Link>
-
-            ))}
+              );
+            })}
 
           </div>
 
@@ -450,7 +554,7 @@ export default function HomePage() {
         <div>
 
           <span className="home-v2-section-label">
-            YOUR CAFE EXPERIENCE
+            YOUR BAKERY EXPERIENCE
           </span>
 
           <h2>
@@ -459,7 +563,7 @@ export default function HomePage() {
 
           <p>
             Keep track of your orders, enjoy your gaming sessions
-            and make your next cafe visit special.
+            and make your next visit special.
           </p>
 
         </div>

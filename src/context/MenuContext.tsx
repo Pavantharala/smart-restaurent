@@ -31,6 +31,12 @@ import {
 } from "react";
 
 import { initialMenu } from "../data/menu";
+import {
+  inferSubCategory,
+  normalizeMenuCategory,
+  supportsFoodTypeCategory,
+} from "../data/categories";
+import { resolveMenuItemImage } from "../utils/menuImages";
 import { useAuth } from "./AuthContext";
 
 import {
@@ -58,8 +64,8 @@ const MENU_STORAGE_KEY = "smart-cafe-menu";
 const MENU_VERSION_STORAGE_KEY =
   "smart-cafe-menu-version";
 
-// Version 4 introduces grouped add-ons.
-const MENU_DATA_VERSION = 4;
+// Version 8 adds subcategories under Food, Drinks, Desserts, and Snacks.
+const MENU_DATA_VERSION = 8;
 
 // ============================================================
 // ADMIN MENU INPUT
@@ -102,6 +108,10 @@ interface MenuContextValue {
     id: string,
   ) => Promise<void>;
 
+  toggleTodaysSpecial: (
+    id: string,
+  ) => Promise<void>;
+
   migrateLocalMenuToFirestore: () => Promise<{
     created: number;
     skipped: number;
@@ -139,11 +149,8 @@ function isValidCategory(
   category: unknown,
 ): category is MenuCategory {
   return (
-    category === "food" ||
-    category === "drinks" ||
-    category === "snacks" ||
-    category === "desserts" ||
-    category === "specials"
+    typeof category === "string" &&
+    category.trim().length > 0
   );
 }
 
@@ -459,24 +466,64 @@ function validateCustomizationGroup(
 function normalizeMenuItem(
   item: MenuItem,
 ): MenuItem {
-  const category = isValidCategory(item.category)
-    ? item.category
+  const rawCategory = isValidCategory(item.category)
+    ? item.category.trim().toLowerCase()
     : "food";
+  const category = normalizeMenuCategory(rawCategory);
+  const wasLegacySpecial = rawCategory === "specials";
+
+  const resolvedFoodType =
+    supportsFoodTypeCategory(category) && isValidFoodType(item.foodType)
+      ? item.foodType
+      : undefined;
+
+  const {
+    foodType: _droppedFoodType,
+    isTodaysSpecial: rawSpecial,
+    ...restItem
+  } = item;
+
+  const resolvedImage = resolveMenuItemImage({
+    id: typeof item.id === "string" ? item.id.trim() : undefined,
+    name: typeof item.name === "string" ? item.name.trim() : "",
+    category,
+    foodType: resolvedFoodType,
+    image: typeof item.image === "string" ? item.image.trim() : undefined,
+  });
+
+  const resolvedId =
+    typeof item.id === "string" && item.id.trim()
+      ? item.id.trim()
+      : generateMenuItemId();
+
+  const resolvedName =
+    typeof item.name === "string" ? item.name.trim() : "";
+
+  const resolvedSubCategory = inferSubCategory({
+    id: resolvedId,
+    name: resolvedName,
+    category,
+    subCategory:
+      typeof item.subCategory === "string" ? item.subCategory : undefined,
+    foodType: resolvedFoodType,
+  });
 
   const normalized: MenuItem = {
-    ...item,
+    ...restItem,
 
-    id:
-      typeof item.id === "string" && item.id.trim()
-        ? item.id.trim()
-        : generateMenuItemId(),
+    id: resolvedId,
 
-    name:
-      typeof item.name === "string"
-        ? item.name.trim()
-        : "",
+    name: resolvedName,
 
     category,
+
+    ...(resolvedSubCategory ? { subCategory: resolvedSubCategory } : {}),
+
+    ...(resolvedFoodType ? { foodType: resolvedFoodType } : {}),
+
+    ...(rawSpecial === true || wasLegacySpecial
+      ? { isTodaysSpecial: true }
+      : {}),
 
     price:
       typeof item.price === "number" &&
@@ -502,9 +549,7 @@ function normalizeMenuItem(
       ? { originalPrice: Math.max(0, item.originalPrice) }
       : {}),
 
-    ...(typeof item.image === "string"
-      ? { image: item.image.trim() }
-      : {}),
+    image: resolvedImage,
 
     ...(typeof item.preparationTime === "number" &&
     Number.isFinite(item.preparationTime)
@@ -829,10 +874,30 @@ export function MenuProvider({
             ),
           ) || 1;
 
+        const defaultMenu = getDefaultMenu();
+
         if (storedVersion < MENU_DATA_VERSION) {
           console.info(
-            `Migrating Smart Cafe menu from version ${storedVersion} to version ${MENU_DATA_VERSION}.`,
+            `Migrating Aroma Bakery menu from version ${storedVersion} to version ${MENU_DATA_VERSION}.`,
           );
+          const migratedExisting = migrateMenu(parsedMenu);
+          const existingIds = new Set(migratedExisting.map((item) => item.id));
+          const mergedMenu = [
+            ...migratedExisting,
+            ...defaultMenu.filter((item) => !existingIds.has(item.id)),
+          ];
+
+          localStorage.setItem(
+            MENU_STORAGE_KEY,
+            JSON.stringify(getMenuForLocalCache(mergedMenu)),
+          );
+
+          localStorage.setItem(
+            MENU_VERSION_STORAGE_KEY,
+            String(MENU_DATA_VERSION),
+          );
+
+          return mergedMenu;
         }
 
         const migratedMenu = migrateMenu(parsedMenu);
@@ -913,6 +978,20 @@ export function MenuProvider({
           return;
         }
 
+        const hasAromaCatalog = migratedMenu.some((item) =>
+          item.id.startsWith("aroma-"),
+        );
+
+        if (!hasAromaCatalog) {
+          const firestoreIds = new Set(migratedMenu.map((item) => item.id));
+          const defaultMenu = getDefaultMenu();
+          cacheMenu([
+            ...migratedMenu,
+            ...defaultMenu.filter((item) => !firestoreIds.has(item.id)),
+          ]);
+          return;
+        }
+
         cacheMenu(migratedMenu);
       },
       (error) => {
@@ -949,9 +1028,15 @@ export function MenuProvider({
     skipped: number;
   }> => {
     const adminUid = getVerifiedAdminUid();
+    const defaultMenu = getDefaultMenu();
+    const combinedIds = new Set(defaultMenu.map((item) => item.id));
+    const itemsToMigrate = [
+      ...menuItems.filter((item) => !combinedIds.has(item.id)),
+      ...defaultMenu,
+    ];
 
     return migrateMenuItemsToFirestore(
-      menuItems,
+      itemsToMigrate,
       adminUid,
     );
   };
@@ -1137,6 +1222,49 @@ export function MenuProvider({
   };
 
   // ==========================================================
+  // TOGGLE TODAY'S SPECIAL
+  // ==========================================================
+
+  const toggleTodaysSpecial = async (
+    id: string,
+  ): Promise<void> => {
+    const adminUid = getVerifiedAdminUid();
+
+    const existingItem =
+      menuItems.find(
+        (item) => item.id === id,
+      );
+
+    if (!existingItem) {
+      return;
+    }
+
+    const nextSpecial = !existingItem.isTodaysSpecial;
+    const updatedItem: MenuItem = {
+      ...existingItem,
+      isTodaysSpecial: nextSpecial,
+    };
+
+    if (!nextSpecial) {
+      delete updatedItem.isTodaysSpecial;
+    }
+
+    await saveMenuItemToFirestore(
+      updatedItem,
+      adminUid,
+    );
+
+    cacheMenu(
+      menuItems.map(
+        (item) =>
+          item.id === id
+            ? updatedItem
+            : item,
+      ),
+    );
+  };
+
+  // ==========================================================
   // CONTEXT VALUE
   // ==========================================================
 
@@ -1148,6 +1276,7 @@ export function MenuProvider({
     updateMenuItem,
     deleteMenuItem,
     toggleMenuItemAvailability,
+    toggleTodaysSpecial,
     migrateLocalMenuToFirestore,
   };
 

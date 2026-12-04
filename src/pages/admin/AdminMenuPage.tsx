@@ -2,6 +2,15 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { useMenu } from "../../context/MenuContext";
+import { useSettings } from "../../context/SettingsContext";
+import {
+  formatCategoryName,
+  formatSubCategoryName,
+  getAllMenuCategories,
+  getSubCategoriesForCategory,
+  inferSubCategory,
+} from "../../data/categories";
+import { resolveMenuItemImage } from "../../utils/menuImages";
 
 import type {
   MenuCategory,
@@ -47,37 +56,8 @@ type AvailabilityFilter =
 
 type CategoryFilter =
   | "all"
+  | "__todays_special__"
   | MenuCategory;
-
-const CATEGORY_OPTIONS: {
-  value: CategoryFilter;
-  label: string;
-}[] = [
-  {
-    value: "all",
-    label: "All Categories",
-  },
-  {
-    value: "food",
-    label: "Food",
-  },
-  {
-    value: "drinks",
-    label: "Drinks",
-  },
-  {
-    value: "snacks",
-    label: "Snacks",
-  },
-  {
-    value: "desserts",
-    label: "Desserts",
-  },
-  {
-    value: "specials",
-    label: "Specials",
-  },
-];
 
 // ============================================================
 // ADMIN MENU PAGE
@@ -91,17 +71,31 @@ export default function AdminMenuPage() {
   const navigate = useNavigate();
 
   // ----------------------------------------------------------
-  // MENU CONTEXT
+  // MENU & SETTINGS CONTEXT
   // ----------------------------------------------------------
 
   const {
     menuItems,
     toggleMenuItemAvailability,
+    toggleTodaysSpecial,
     deleteMenuItem,
     migrateLocalMenuToFirestore,
   } = useMenu();
+  const { settings, updateSettings } = useSettings();
 
   const [isMigrating, setIsMigrating] = useState(false);
+
+  // Admin category manager state
+  const [showCategoryManager, setShowCategoryManager] = useState(false);
+  const [newCategoryName, setNewCategoryName] = useState("");
+  const [newCategoryIcon, setNewCategoryIcon] = useState("🍽️");
+  const [newCategoryDesc, setNewCategoryDesc] = useState("");
+  const [isSavingCategory, setIsSavingCategory] = useState(false);
+
+  const allCategories = useMemo(
+    () => getAllMenuCategories(settings.customCategories, menuItems),
+    [settings.customCategories, menuItems],
+  );
 
   // ----------------------------------------------------------
   // FILTER STATE
@@ -112,6 +106,9 @@ export default function AdminMenuPage() {
 
   const [categoryFilter, setCategoryFilter] =
     useState<CategoryFilter>("all");
+
+  const [subCategoryFilter, setSubCategoryFilter] =
+    useState<string>("all");
 
   const [
     availabilityFilter,
@@ -130,38 +127,18 @@ export default function AdminMenuPage() {
   const unavailableCount =
     menuItems.length - availableCount;
 
-  const categoryCounts = useMemo(() => {
-    return {
-      food: menuItems.filter(
-        (item) =>
-          item.category === "food",
-      ).length,
-
-      drinks: menuItems.filter(
-        (item) =>
-          item.category === "drinks",
-      ).length,
-
-      snacks: menuItems.filter(
-        (item) =>
-          item.category === "snacks",
-      ).length,
-
-      desserts: menuItems.filter(
-        (item) =>
-          item.category === "desserts",
-      ).length,
-
-      specials: menuItems.filter(
-        (item) =>
-          item.category === "specials",
-      ).length,
-    };
-  }, [menuItems]);
-
   // ==========================================================
   // FILTERED MENU
   // ==========================================================
+
+  const todaysSpecialItems = useMemo(
+    () =>
+      menuItems.filter(
+        (item) =>
+          item.isTodaysSpecial === true || item.category === "specials",
+      ),
+    [menuItems],
+  );
 
   const filteredMenuItems =
     useMemo(() => {
@@ -205,11 +182,23 @@ export default function AdminMenuPage() {
           // --------------------------------------------------
 
           const matchesCategory =
-            categoryFilter === "all" ||
-            item.category ===
-              categoryFilter;
+            categoryFilter === "all"
+              ? true
+              : categoryFilter === "__todays_special__"
+                ? item.isTodaysSpecial === true ||
+                  item.category === "specials"
+                : item.category === categoryFilter;
 
           if (!matchesCategory) {
+            return false;
+          }
+
+          if (
+            categoryFilter !== "all" &&
+            categoryFilter !== "__todays_special__" &&
+            subCategoryFilter !== "all" &&
+            inferSubCategory(item) !== subCategoryFilter
+          ) {
             return false;
           }
 
@@ -234,6 +223,7 @@ export default function AdminMenuPage() {
       menuItems,
       searchTerm,
       categoryFilter,
+      subCategoryFilter,
       availabilityFilter,
     ]);
 
@@ -296,7 +286,7 @@ const handleMenuMigration = async () => {
   if (isMigrating) return;
 
   const confirmed = window.confirm(
-    `Migrate ${menuItems.length} local menu items to Firestore?\n\n` +
+    "Sync all Aroma Bakery PDF menu items to Firestore?\n\n" +
       "Only missing documents will be created.\n" +
       "Existing Firestore documents will NOT be overwritten.\n\n" +
       "Continue?",
@@ -310,9 +300,9 @@ const handleMenuMigration = async () => {
     const result = await migrateLocalMenuToFirestore();
 
     window.alert(
-      `Menu migration completed.\n\n` +
+      `Aroma Bakery menu sync completed.\n\n` +
         `Created: ${result.created}\n` +
-        `Skipped: ${result.skipped}`,
+        `Skipped (already in cloud): ${result.skipped}`,
     );
   } catch (error) {
     console.error("Menu migration failed:", error);
@@ -325,6 +315,72 @@ const handleMenuMigration = async () => {
   } finally {
     setIsMigrating(false);
   }
+};
+
+const handleAddCategory = async () => {
+  const name = newCategoryName.trim();
+  if (!name) {
+    window.alert("Please enter a category name.");
+    return;
+  }
+
+  const id = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+  if (!id) {
+    window.alert("Please enter a valid category name.");
+    return;
+  }
+
+  if (allCategories.some((cat) => cat.id === id)) {
+    window.alert(`Category "${name}" already exists.`);
+    return;
+  }
+
+  setIsSavingCategory(true);
+  try {
+    const nextCustom = [
+      ...(settings.customCategories ?? []),
+      {
+        id,
+        name,
+        icon: newCategoryIcon.trim() || "🍽️",
+        description: newCategoryDesc.trim(),
+      },
+    ];
+    const saved = await updateSettings({ customCategories: nextCustom });
+    if (!saved) {
+      throw new Error("Could not save new category.");
+    }
+    setNewCategoryName("");
+    setNewCategoryIcon("🍽️");
+    setNewCategoryDesc("");
+  } catch (error) {
+    window.alert(
+      error instanceof Error
+        ? error.message
+        : "Unable to save category.",
+    );
+  } finally {
+    setIsSavingCategory(false);
+  }
+};
+
+const handleRemoveCustomCategory = async (categoryId: string) => {
+  const inUse = menuItems.some((item) => item.category === categoryId);
+  if (inUse) {
+    window.alert(
+      "Cannot delete this category while menu items are still assigned to it.",
+    );
+    return;
+  }
+
+  const nextCustom = (settings.customCategories ?? []).filter(
+    (cat) => cat.id !== categoryId,
+  );
+  await updateSettings({ customCategories: nextCustom });
 };
 
   // ==========================================================
@@ -388,44 +444,201 @@ const handleMenuMigration = async () => {
           </p>
         </div>
 
-        {/* ==================================================
-            ADD BUTTON
-        ================================================== */}
+        <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={() => navigate("/admin/menu/add")}
+            style={{
+              padding: "12px 18px",
+              border: "none",
+              borderRadius: "8px",
+              cursor: "pointer",
+              fontWeight: 700,
+              background: "#6b1028",
+              color: "#fff",
+            }}
+          >
+            + Add Menu Item
+          </button>
 
-        <button
-          type="button"
-          onClick={() =>
-            navigate(
-              "/admin/menu/add",
-            )
-          }
+          <button
+            type="button"
+            onClick={() => setShowCategoryManager((prev) => !prev)}
+            style={{
+              padding: "12px 18px",
+              border: "1px solid #d97706",
+              borderRadius: "8px",
+              cursor: "pointer",
+              fontWeight: 700,
+              background: showCategoryManager ? "#fef3c7" : "#fff",
+              color: "#92400e",
+            }}
+          >
+            {showCategoryManager ? "Close Categories" : "+ Manage Categories"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCategoryFilter("__todays_special__")}
+            style={{
+              padding: "12px 18px",
+              border: "1px solid #b45309",
+              borderRadius: "8px",
+              cursor: "pointer",
+              fontWeight: 700,
+              background:
+                categoryFilter === "__todays_special__" ? "#fef3c7" : "#fff",
+              color: "#92400e",
+            }}
+          >
+            ★ Today&apos;s Special ({todaysSpecialItems.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={handleMenuMigration}
+            disabled={isMigrating || menuItems.length === 0}
+            style={{
+              padding: "12px 18px",
+              border: "1px solid #2563eb",
+              borderRadius: "8px",
+              cursor: isMigrating ? "not-allowed" : "pointer",
+              fontWeight: 700,
+              opacity: isMigrating ? 0.6 : 1,
+            }}
+          >
+            {isMigrating
+              ? "Syncing Menu..."
+              : "Sync Aroma Menu to Cloud"}
+          </button>
+        </div>
+      </div>
+
+      {/* CATEGORY MANAGER PANEL */}
+      {showCategoryManager && (
+        <div
           style={{
-            padding:
-              "12px 18px",
-            border: "none",
-            borderRadius: "8px",
-            cursor: "pointer",
-            fontWeight: 700,
+            marginBottom: "22px",
+            padding: "18px",
+            border: "1px solid rgba(217, 119, 6, 0.35)",
+            borderRadius: "12px",
+            background: "#fffbeb",
           }}
         >
-          + Add Menu Item
-        </button>
-        <button
-  type="button"
-  onClick={handleMenuMigration}
-  disabled={isMigrating || menuItems.length === 0}
-  style={{
-    padding: "12px 18px",
-    border: "1px solid #2563eb",
-    borderRadius: "8px",
-    cursor: isMigrating ? "not-allowed" : "pointer",
-    fontWeight: 700,
-    opacity: isMigrating ? 0.6 : 1,
-  }}
->
-  {isMigrating ? "Migrating..." : "Migrate Menu to Firestore"}
-</button>
-      </div>
+          <h2 style={{ margin: "0 0 8px", fontSize: "18px" }}>
+            Manage Menu Categories ({allCategories.length})
+          </h2>
+          <p style={{ margin: "0 0 14px", fontSize: "13px", opacity: 0.78 }}>
+            Add new categories cleanly; they appear immediately on customer Menu
+            filters and Add/Edit Menu Item forms.
+          </p>
+
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "10px",
+              marginBottom: "14px",
+            }}
+          >
+            <input
+              type="text"
+              value={newCategoryName}
+              onChange={(e) => setNewCategoryName(e.target.value)}
+              placeholder="Category name (e.g. Bakery Cakes)"
+              style={{
+                flex: "1 1 220px",
+                padding: "10px 12px",
+                borderRadius: "8px",
+                border: "1px solid #ccc",
+              }}
+            />
+            <input
+              type="text"
+              value={newCategoryIcon}
+              onChange={(e) => setNewCategoryIcon(e.target.value)}
+              placeholder="Emoji"
+              style={{
+                width: "80px",
+                padding: "10px 12px",
+                borderRadius: "8px",
+                border: "1px solid #ccc",
+                textAlign: "center",
+              }}
+            />
+            <input
+              type="text"
+              value={newCategoryDesc}
+              onChange={(e) => setNewCategoryDesc(e.target.value)}
+              placeholder="Short description (optional)"
+              style={{
+                flex: "1 1 240px",
+                padding: "10px 12px",
+                borderRadius: "8px",
+                border: "1px solid #ccc",
+              }}
+            />
+            <button
+              type="button"
+              onClick={handleAddCategory}
+              disabled={isSavingCategory}
+              style={{
+                padding: "10px 16px",
+                borderRadius: "8px",
+                border: "none",
+                background: "#92400e",
+                color: "#fff",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              {isSavingCategory ? "Saving..." : "Save Category"}
+            </button>
+          </div>
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+            {allCategories.map((cat) => {
+              const isCustom = (settings.customCategories ?? []).some(
+                (c) => c.id === cat.id,
+              );
+              return (
+                <span
+                  key={cat.id}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    padding: "5px 10px",
+                    borderRadius: "999px",
+                    border: "1px solid rgba(146, 64, 14, 0.25)",
+                    background: "#fff",
+                    fontSize: "13px",
+                    fontWeight: 600,
+                  }}
+                >
+                  {cat.icon} {cat.name}
+                  {isCustom && (
+                    <button
+                      type="button"
+                      onClick={() => void handleRemoveCustomCategory(cat.id)}
+                      title="Delete custom category"
+                      style={{
+                        border: "none",
+                        background: "transparent",
+                        color: "#b91c1c",
+                        cursor: "pointer",
+                        fontWeight: 700,
+                      }}
+                    >
+                      ×
+                    </button>
+                  )}
+                </span>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* ====================================================
           SUMMARY CARDS
@@ -530,45 +743,43 @@ const handleMenuMigration = async () => {
           </h2>
         </div>
 
-        {/* FOOD */}
+        {/* TODAY'S SPECIAL */}
 
         <div
           style={{
             padding: "18px",
-            border:
-              "1px solid #ddd",
-            borderRadius:
-              "10px",
+            border: "1px solid #d97706",
+            borderRadius: "10px",
+            background: "#fffbeb",
           }}
         >
           <p
             style={{
               margin: 0,
-              opacity: 0.65,
+              color: "#92400e",
+              fontWeight: 600,
             }}
           >
-            Food
+            ★ Today&apos;s Special
           </p>
 
           <h2
             style={{
-              margin:
-                "6px 0 0",
+              margin: "6px 0 0",
+              color: "#92400e",
             }}
           >
-            {categoryCounts.food}
+            {todaysSpecialItems.length}
           </h2>
         </div>
 
-        {/* DRINKS */}
+        {/* CATEGORIES */}
 
         <div
           style={{
             padding: "18px",
-            border:
-              "1px solid #ddd",
-            borderRadius:
-              "10px",
+            border: "1px solid #ddd",
+            borderRadius: "10px",
           }}
         >
           <p
@@ -577,16 +788,15 @@ const handleMenuMigration = async () => {
               opacity: 0.65,
             }}
           >
-            Drinks
+            Categories
           </p>
 
           <h2
             style={{
-              margin:
-                "6px 0 0",
+              margin: "6px 0 0",
             }}
           >
-            {categoryCounts.drinks}
+            {allCategories.length}
           </h2>
         </div>
       </div>
@@ -632,12 +842,13 @@ const handleMenuMigration = async () => {
 
         <select
           value={categoryFilter}
-          onChange={(event) =>
+          onChange={(event) => {
             setCategoryFilter(
               event.target
                 .value as CategoryFilter,
-            )
-          }
+            );
+            setSubCategoryFilter("all");
+          }}
           style={{
             width: "100%",
             padding:
@@ -651,21 +862,44 @@ const handleMenuMigration = async () => {
               "#fff",
           }}
         >
-          {CATEGORY_OPTIONS.map(
-            (option) => (
+          <option value="all">All Categories</option>
+          <option value="__todays_special__">★ Today&apos;s Special Only</option>
+          {allCategories.map(
+            (cat) => (
               <option
-                key={
-                  option.value
-                }
-                value={
-                  option.value
-                }
+                key={cat.id}
+                value={cat.id}
               >
-                {option.label}
+                {cat.icon} {cat.name}
               </option>
             ),
           )}
         </select>
+
+        {categoryFilter !== "all" &&
+          categoryFilter !== "__todays_special__" && (
+            <select
+              value={subCategoryFilter}
+              onChange={(event) => setSubCategoryFilter(event.target.value)}
+              style={{
+                width: "100%",
+                padding: "12px 14px",
+                border: "1px solid #ccc",
+                borderRadius: "8px",
+                fontSize: "14px",
+                background: "#fff",
+              }}
+            >
+              <option value="all">All Subcategories</option>
+              {getSubCategoriesForCategory(categoryFilter, menuItems, true).map(
+                (sub) => (
+                  <option key={sub.id} value={sub.id}>
+                    {sub.name}
+                  </option>
+                ),
+              )}
+            </select>
+          )}
 
         {/* AVAILABILITY */}
 
@@ -822,45 +1056,17 @@ const handleMenuMigration = async () => {
                     IMAGE
                 ========================================== */}
 
-                {item.image ? (
-                  <img
-                    src={
-                      item.image
-                    }
-                    alt={
-                      item.name
-                    }
-                    style={{
-                      width:
-                        "100%",
-                      height:
-                        "180px",
-                      objectFit:
-                        "cover",
-                      display:
-                        "block",
-                    }}
-                  />
-                ) : (
-                  <div
-                    style={{
-                      height:
-                        "180px",
-                      display:
-                        "flex",
-                      alignItems:
-                        "center",
-                      justifyContent:
-                        "center",
-                      background:
-                        "#f3f3f3",
-                      color:
-                        "#777",
-                    }}
-                  >
-                    No Image
-                  </div>
-                )}
+                <img
+                  src={resolveMenuItemImage(item)}
+                  alt={item.name}
+                  loading="lazy"
+                  style={{
+                    width: "100%",
+                    height: "180px",
+                    objectFit: "cover",
+                    display: "block",
+                  }}
+                />
 
                 {/* ==========================================
                     INFORMATION
@@ -868,29 +1074,54 @@ const handleMenuMigration = async () => {
 
                 <div
                   style={{
-                    padding:
-                      "18px",
+                    padding: "18px",
                   }}
                 >
-                  {/* CATEGORY */}
+                  {/* CATEGORY & SPECIAL BADGE */}
 
-                  <p
+                  <div
                     style={{
-                      margin: 0,
-                      fontSize:
-                        "12px",
-                      fontWeight:
-                        700,
-                      textTransform:
-                        "uppercase",
-                      letterSpacing:
-                        "0.06em",
-                      opacity:
-                        0.6,
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "8px",
+                      flexWrap: "wrap",
                     }}
                   >
-                    {item.category}
-                  </p>
+                    <p
+                      style={{
+                        margin: 0,
+                        fontSize: "12px",
+                        fontWeight: 700,
+                        textTransform: "uppercase",
+                        letterSpacing: "0.06em",
+                        opacity: 0.6,
+                      }}
+                    >
+                      {formatCategoryName(
+                        item.category,
+                        settings.customCategories,
+                      )}
+                      {inferSubCategory(item)
+                        ? ` • ${formatSubCategoryName(inferSubCategory(item))}`
+                        : ""}
+                    </p>
+
+                    {(item.isTodaysSpecial || item.category === "specials") && (
+                      <span
+                        style={{
+                          padding: "3px 9px",
+                          borderRadius: "999px",
+                          background: "#fef3c7",
+                          color: "#92400e",
+                          fontSize: "11px",
+                          fontWeight: 800,
+                        }}
+                      >
+                        ★ Today&apos;s Special
+                      </span>
+                    )}
+                  </div>
 
                   {/* NAME */}
 
@@ -1105,6 +1336,38 @@ const handleMenuMigration = async () => {
                       {item.isAvailable
                         ? "Disable"
                         : "Enable"}
+                    </button>
+
+                    {/* TODAY'S SPECIAL TOGGLE */}
+
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await toggleTodaysSpecial(item.id);
+                        } catch (error) {
+                          window.alert(
+                            error instanceof Error
+                              ? error.message
+                              : "Unable to update Today's Special.",
+                          );
+                        }
+                      }}
+                      style={{
+                        background: item.isTodaysSpecial
+                          ? "#fef3c7"
+                          : "#fff",
+                        color: item.isTodaysSpecial ? "#92400e" : "#374151",
+                        border: "1px solid #d97706",
+                        borderRadius: "6px",
+                        padding: "6px 10px",
+                        cursor: "pointer",
+                        fontWeight: 700,
+                      }}
+                    >
+                      {item.isTodaysSpecial
+                        ? "★ Today's Special"
+                        : "☆ Set Today's Special"}
                     </button>
 
                     {/* DELETE */}
