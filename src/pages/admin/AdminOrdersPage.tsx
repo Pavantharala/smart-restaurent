@@ -15,6 +15,7 @@ import { Link, useLocation } from "react-router-dom";
 import { useMemo, useState } from "react";
 
 import { useOrder } from "../../context/OrderContext";
+import { useMenu } from "../../context/MenuContext";
 
 import type {
   OrderStatus,
@@ -24,6 +25,7 @@ import type {
 import {
   getNextOrderStatuses,
 } from "../../utils/orderStatus";
+import { partitionOrderItems } from "../../utils/kitchenItems";
 
 import "./AdminOrdersPage.css";
 
@@ -181,6 +183,7 @@ export default function AdminOrdersPage() {
     cancelOrder,
     confirmPayment,
   } = useOrder();
+  const { getItemById } = useMenu();
 
   // =======================================================
   // SEARCH
@@ -702,6 +705,20 @@ export default function AdminOrdersPage() {
 
                   <p className="admin-order-type">
                     {formatOrderType(order.type)}
+                    {(() => {
+                      const { kitchenItems, staffCounterItems } =
+                        partitionOrderItems(order.items, getItemById);
+                      if (
+                        staffCounterItems.length > 0 &&
+                        kitchenItems.length === 0
+                      ) {
+                        return " • Drinks & Desserts Only (Staff, Not Kitchen)";
+                      }
+                      if (staffCounterItems.length > 0) {
+                        return " • Includes Staff Drinks & Desserts";
+                      }
+                      return "";
+                    })()}
                   </p>
 
                   <p className="admin-order-created">

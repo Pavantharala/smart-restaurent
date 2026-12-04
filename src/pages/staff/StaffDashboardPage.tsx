@@ -10,6 +10,7 @@ import {
   Utensils,
 } from "lucide-react";
 
+import { useMenu } from "../../context/MenuContext";
 import { useOrder } from "../../context/OrderContext";
 import { useTable } from "../../context/TableContext";
 import { useQueue } from "../../context/QueueContext";
@@ -17,6 +18,10 @@ import { useReservation } from "../../context/ReservationContext";
 import { useGaming } from "../../context/GamingContext";
 import { useSettings } from "../../context/SettingsContext";
 import { formatCurrency } from "../../utils/formatCurrency";
+import {
+  getOrderStaffCounterItems,
+  orderRequiresKitchen,
+} from "../../utils/kitchenItems";
 
 import "./StaffDashboardPage.css";
 
@@ -28,6 +33,7 @@ function formatOrderLabel(status: string): string {
 
 export default function StaffDashboardPage() {
   const { settings } = useSettings();
+  const { getItemById } = useMenu();
   const { orders } = useOrder();
   const { tables, getTableById } = useTable();
   const { queue } = useQueue();
@@ -106,8 +112,24 @@ export default function StaffDashboardPage() {
         session.status === "active" || session.status === "closing",
     ).length;
 
+    const staffCounterOrders = activeOrders
+      .filter((order) => order.status !== "served")
+      .map((order) => {
+        const staffCounterItems = getOrderStaffCounterItems(
+          order,
+          getItemById,
+        );
+        return {
+          order,
+          staffCounterItems,
+          needsKitchen: orderRequiresKitchen(order, getItemById),
+        };
+      })
+      .filter((entry) => entry.staffCounterItems.length > 0);
+
     return {
       activeOrders,
+      staffCounterOrders,
       preparingOrReady,
       pendingPaymentCount: pendingPaymentOrders.length,
       pendingAmount,
@@ -120,7 +142,7 @@ export default function StaffDashboardPage() {
       activeReservations,
       activeGaming,
     };
-  }, [orders, tables, queue, reservations, sessions]);
+  }, [orders, tables, queue, reservations, sessions, getItemById]);
 
   return (
     <section className="staff-dashboard">
@@ -236,6 +258,76 @@ export default function StaffDashboardPage() {
           </p>
         </article>
       </div>
+
+      {/* STAFF COUNTER QUEUE: COOLDRINKS & DESSERTS */}
+      <section className="staff-panel staff-counter-panel">
+        <div className="staff-panel-header">
+          <div>
+            <h2>Cooldrinks &amp; Desserts • Staff Service</h2>
+            <p className="staff-counter-note">
+              Only food items go to Kitchen — cooldrinks and desserts are routed
+              here for Staff to serve.
+            </p>
+          </div>
+          <Link to="/staff/orders" className="staff-panel-link">
+            Open Orders →
+          </Link>
+        </div>
+
+        {summary.staffCounterOrders.length === 0 ? (
+          <p className="staff-empty-text">
+            No pending cooldrinks or desserts orders for staff service right now.
+          </p>
+        ) : (
+          <div className="staff-orders-list">
+            {summary.staffCounterOrders.slice(0, 8).map(
+              ({ order, staffCounterItems, needsKitchen }) => {
+                const table = order.tableId
+                  ? getTableById(order.tableId)
+                  : undefined;
+
+                return (
+                  <div key={`${order.id}-counter`} className="staff-order-row">
+                    <div className="staff-order-main">
+                      <span className="staff-order-id">{order.id}</span>
+                      <span className="staff-order-sub">
+                        {order.customer.name} •{" "}
+                        {order.type === "dine-in"
+                          ? table
+                            ? `Table ${table.number}`
+                            : "Dine In"
+                          : formatOrderLabel(order.type)}
+                      </span>
+                      <span className="staff-counter-items-line">
+                        {staffCounterItems
+                          .map((item) => `${item.quantity} × ${item.name}`)
+                          .join(", ")}
+                      </span>
+                    </div>
+
+                    <div className="staff-order-right">
+                      <span className="staff-pill staff-counter-pill">
+                        {needsKitchen
+                          ? "Staff Counter + Kitchen Food"
+                          : "Staff Only (No Kitchen)"}
+                      </span>
+                      <span className={`staff-pill status-${order.status}`}>
+                        {formatOrderLabel(order.status)}
+                      </span>
+                      <Link
+                        to={`/staff/orders/${encodeURIComponent(order.id)}`}
+                        className="staff-btn-secondary"
+                      >
+                        Serve / Open
+                      </Link>
+                    </div>
+                  </div>
+                );
+              },
+            )}
+          </div>
+        )}
+      </section>
 
       {/* LIVE WORKSPACE PANELS */}
       <div className="staff-panels-grid">

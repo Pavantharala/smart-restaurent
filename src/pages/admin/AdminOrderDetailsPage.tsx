@@ -23,6 +23,7 @@ import {
 
 import { useAuth } from "../../context/AuthContext";
 import { useOrder } from "../../context/OrderContext";
+import { useMenu } from "../../context/MenuContext";
 
 import type {
   OrderStatus,
@@ -32,6 +33,10 @@ import type {
 import {
   getNextOrderStatuses,
 } from "../../utils/orderStatus";
+import {
+  isStaffCounterItem,
+  orderRequiresKitchen,
+} from "../../utils/kitchenItems";
 
 // ==========================================================
 // FORMAT HELPERS
@@ -189,6 +194,69 @@ export default function AdminOrderDetailsPage() {
   const navigate = useNavigate();
 
   const { role } = useAuth();
+  const { getItemById } = useMenu();
+
+  function renderOrderItemRow(
+    item: NonNullable<ReturnType<typeof getOrderById>>["items"][number],
+    index: number,
+    compact = false,
+  ) {
+    const isStaffItem = isStaffCounterItem(item, getItemById);
+
+    return (
+      <div
+        key={`${item.menuItemId}-${item.name}-${index}`}
+        style={{
+          display: "flex",
+          justifyContent: "space-between",
+          gap: compact ? "12px" : "16px",
+          padding: compact ? "8px 0" : "10px 0",
+          borderBottom: compact ? "1px solid #e5e5e5" : "1px solid #eee",
+        }}
+      >
+        <div>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "8px",
+            }}
+          >
+            <strong>{item.name}</strong>
+            {isStaffItem && (
+              <span
+                style={{
+                  padding: "2px 8px",
+                  borderRadius: "999px",
+                  background: "rgba(217, 119, 6, 0.14)",
+                  color: "#92400e",
+                  fontSize: "11px",
+                  fontWeight: 700,
+                }}
+              >
+                Staff Counter • Drinks / Desserts
+              </span>
+            )}
+          </div>
+
+          <p
+            style={{
+              margin: "4px 0 0",
+              color: "#666",
+              ...(compact ? { fontSize: "13px" } : {}),
+            }}
+          >
+            Quantity: {item.quantity}
+          </p>
+        </div>
+
+        <strong>
+          {formatCurrency(item.unitPrice * item.quantity)}
+        </strong>
+      </div>
+    );
+  }
 
   // Admin returns to Admin Orders.
   // Staff returns to the Staff Dashboard.
@@ -693,41 +761,29 @@ export default function AdminOrderDetailsPage() {
       >
         <h2>Original Order Items</h2>
 
+        {!orderRequiresKitchen(currentOrder, getItemById) && (
+          <p
+            style={{
+              margin: "0 0 12px",
+              padding: "9px 12px",
+              borderRadius: "8px",
+              background: "rgba(217, 119, 6, 0.1)",
+              color: "#92400e",
+              fontSize: "13px",
+              fontWeight: 600,
+            }}
+          >
+            Cooldrinks &amp; Desserts Only — routed to Staff (Counter), not sent to Kitchen.
+          </p>
+        )}
+
         {currentOrder.items.length === 0 ? (
           <p>No original order items found.</p>
         ) : (
           <div style={{ display: "grid", gap: "10px" }}>
-            {currentOrder.items.map((item, index) => (
-              <div
-                key={`${item.name}-${index}`}
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  gap: "16px",
-                  padding: "10px 0",
-                  borderBottom: "1px solid #eee",
-                }}
-              >
-                <div>
-                  <strong>{item.name}</strong>
-
-                  <p
-                    style={{
-                      margin: "4px 0 0",
-                      color: "#666",
-                    }}
-                  >
-                    Quantity: {item.quantity}
-                  </p>
-                </div>
-
-                <strong>
-                  {formatCurrency(
-                    item.unitPrice * item.quantity,
-                  )}
-                </strong>
-              </div>
-            ))}
+            {currentOrder.items.map((item, index) =>
+              renderOrderItemRow(item, index),
+            )}
           </div>
         )}
       </div>
@@ -858,38 +914,9 @@ export default function AdminOrderDetailsPage() {
                   <h4>Items</h4>
 
                   <div style={{ display: "grid", gap: "8px" }}>
-                    {batch.items.map((item, itemIndex) => (
-                      <div
-                        key={`${item.name}-${itemIndex}`}
-                        style={{
-                          display: "flex",
-                          justifyContent: "space-between",
-                          gap: "12px",
-                          padding: "8px 0",
-                          borderBottom: "1px solid #e5e5e5",
-                        }}
-                      >
-                        <div>
-                          <strong>{item.name}</strong>
-
-                          <p
-                            style={{
-                              margin: "4px 0 0",
-                              color: "#666",
-                              fontSize: "13px",
-                            }}
-                          >
-                            Quantity: {item.quantity}
-                          </p>
-                        </div>
-
-                        <strong>
-                          {formatCurrency(
-                            item.unitPrice * item.quantity,
-                          )}
-                        </strong>
-                      </div>
-                    ))}
+                    {batch.items.map((item, itemIndex) =>
+                      renderOrderItemRow(item, itemIndex, true),
+                    )}
                   </div>
 
                   {/* Batch payment */}

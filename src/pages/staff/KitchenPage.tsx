@@ -27,6 +27,7 @@ import {
 import {
   Check,
   ChefHat,
+  CupSoda,
   PackageCheck,
   Utensils,
   ClipboardList,
@@ -36,6 +37,12 @@ import {
 import {
   useOrder,
 } from "../../context/OrderContext";
+import { useMenu } from "../../context/MenuContext";
+
+import {
+  orderRequiresKitchen,
+  partitionOrderItems,
+} from "../../utils/kitchenItems";
 
 import KitchenOrderCard from "../../components/kitchen/KitchenOrderCard";
 
@@ -59,6 +66,7 @@ export default function KitchenPage() {
     orders,
     updateOrderStatus,
   } = useOrder();
+  const { getItemById } = useMenu();
 
   const [activeFilter, setActiveFilter] =
     useState<KitchenFilter>("all");
@@ -70,11 +78,12 @@ export default function KitchenPage() {
   // Sort newest first so staff can access recent orders
   // immediately, even when there are hundreds of orders.
   //
-  // Payment-pending and terminal orders are excluded.
+  // Payment-pending, terminal, and staff-only orders
+  // (cooldrinks & desserts) are excluded from kitchen.
   // =======================================================
 
-  const kitchenOrders = useMemo(() => {
-    return orders
+  const { kitchenOrders, staffOnlyCounterOrders } = useMemo(() => {
+    const activeEligibleOrders = orders
       .filter((order) =>
         [
           "confirmed",
@@ -94,7 +103,23 @@ export default function KitchenPage() {
           ? timeDifference
           : b.id.localeCompare(a.id);
       });
-  }, [orders]);
+
+    const withKitchenItems = [];
+    const staffOnly = [];
+
+    for (const order of activeEligibleOrders) {
+      if (orderRequiresKitchen(order, getItemById)) {
+        withKitchenItems.push(order);
+      } else {
+        staffOnly.push(order);
+      }
+    }
+
+    return {
+      kitchenOrders: withKitchenItems,
+      staffOnlyCounterOrders: staffOnly,
+    };
+  }, [orders, getItemById]);
 
   // =======================================================
   // SUMMARY COUNTS
@@ -297,9 +322,50 @@ export default function KitchenPage() {
             opacity: 0.7,
           }}
         >
-          Accept, prepare, and serve customer orders.
-          Newest orders appear first.
+          Accept, prepare, and serve food orders in the kitchen.
+          Cooldrinks and desserts are routed to Staff.
         </p>
+
+        <div
+          style={{
+            marginTop: "12px",
+            padding: "11px 14px",
+            borderRadius: "10px",
+            border: "1px solid rgba(217, 119, 6, 0.35)",
+            background: "rgba(217, 119, 6, 0.08)",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "10px",
+            fontSize: "13px",
+          }}
+        >
+          <span
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "8px",
+              fontWeight: 600,
+            }}
+          >
+            <CupSoda size={16} />
+            Only food items come to Kitchen — Cooldrinks &amp; Desserts are sent directly to Staff.
+          </span>
+
+          {staffOnlyCounterOrders.length > 0 && (
+            <span
+              style={{
+                fontWeight: 600,
+                opacity: 0.85,
+              }}
+            >
+              {staffOnlyCounterOrders.length} drinks/desserts{" "}
+              {staffOnlyCounterOrders.length === 1 ? "order" : "orders"}{" "}
+              routed to Staff ({staffOnlyCounterOrders.map((o) => o.id).join(", ")})
+            </span>
+          )}
+        </div>
       </div>
 
       {/* SUMMARY CARDS */}
@@ -540,17 +606,26 @@ export default function KitchenPage() {
             gap: "16px",
           }}
         >
-          {filteredOrders.map((order) => (
-            <KitchenOrderCard
-              key={order.id}
-              order={order}
-              onAccept={handleAcceptOrder}
-              onCancel={handleCancelOrder}
-              onStartPreparing={handleStartPreparing}
-              onMarkReady={handleMarkReady}
-              onMarkServed={handleMarkServed}
-            />
-          ))}
+          {filteredOrders.map((order) => {
+            const { kitchenItems, staffCounterItems } = partitionOrderItems(
+              order.items,
+              getItemById,
+            );
+
+            return (
+              <KitchenOrderCard
+                key={order.id}
+                order={order}
+                kitchenItems={kitchenItems}
+                staffCounterItems={staffCounterItems}
+                onAccept={handleAcceptOrder}
+                onCancel={handleCancelOrder}
+                onStartPreparing={handleStartPreparing}
+                onMarkReady={handleMarkReady}
+                onMarkServed={handleMarkServed}
+              />
+            );
+          })}
         </div>
       )}
     </section>

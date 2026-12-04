@@ -10,6 +10,8 @@
 // kitchen status while retaining the original order ID.
 //
 
+import type { MenuCategory } from "./Menu";
+
 export interface OrderCustomization {
   id: string;
   name: string;
@@ -19,6 +21,7 @@ export interface OrderCustomization {
 export interface OrderItem {
   menuItemId: string;
   name: string;
+  category?: MenuCategory;
   basePrice: number;
   customizations: OrderCustomization[];
   unitPrice: number;

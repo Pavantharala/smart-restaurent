@@ -3,12 +3,13 @@ import {
   Check,
   CircleX,
   Clock,
+  CupSoda,
   PackageCheck,
   Play,
   Utensils,
 } from "lucide-react";
 
-import type { Order } from "../../types/Order";
+import type { Order, OrderItem } from "../../types/Order";
 import { formatCurrency } from "../../utils/formatCurrency";
 
 import "./KitchenOrderCard.css";
@@ -19,6 +20,8 @@ import "./KitchenOrderCard.css";
 
 interface KitchenOrderCardProps {
   order: Order;
+  kitchenItems?: OrderItem[];
+  staffCounterItems?: OrderItem[];
   onAccept: (orderId: string) => void;
   onCancel: (orderId: string) => void;
   onStartPreparing: (orderId: string) => void;
@@ -70,6 +73,8 @@ function getStatusClass(status: Order["status"]): string {
 
 export default function KitchenOrderCard({
   order,
+  kitchenItems,
+  staffCounterItems = [],
   onAccept,
   onCancel,
   onStartPreparing,
@@ -77,6 +82,7 @@ export default function KitchenOrderCard({
   onMarkServed,
 }: KitchenOrderCardProps) {
   const statusClass = getStatusClass(order.status);
+  const itemsForKitchen = kitchenItems ?? order.items;
 
   return (
     <article className="kitchen-order-card">
@@ -121,53 +127,85 @@ export default function KitchenOrderCard({
         </span>
       </div>
 
-      {/* Order items */}
+      {/* Order items (Kitchen items only) */}
       <div className="kitchen-order-items">
         <h4>
           <Utensils size={16} />
-          Items
+          Kitchen Items
         </h4>
 
-        {order.items.map((item, index) => (
-          <div
-            className="kitchen-order-item"
-            key={`${item.menuItemId}-${index}`}
-          >
-            <div>
-              <strong>
-                {item.quantity} × {item.name}
-              </strong>
+        {itemsForKitchen.length === 0 ? (
+          <p className="kitchen-items-empty-note">
+            No kitchen food items in base order — check additional items batch.
+          </p>
+        ) : (
+          itemsForKitchen.map((item, index) => (
+            <div
+              className="kitchen-order-item"
+              key={`${item.menuItemId}-${index}`}
+            >
+              <div>
+                <strong>
+                  {item.quantity} × {item.name}
+                </strong>
 
-              {item.customizations &&
-                item.customizations.length > 0 && (
-                  <ul className="kitchen-customizations">
-                    {item.customizations.map(
-                      (customization, customizationIndex) => (
-                        <li
-                          key={`${customization.name}-${customizationIndex}`}
-                        >
-                          {customization.name}
-                        </li>
-                      ),
-                    )}
-                  </ul>
+                {item.customizations &&
+                  item.customizations.length > 0 && (
+                    <ul className="kitchen-customizations">
+                      {item.customizations.map(
+                        (customization, customizationIndex) => (
+                          <li
+                            key={`${customization.name}-${customizationIndex}`}
+                          >
+                            {customization.name}
+                          </li>
+                        ),
+                      )}
+                    </ul>
+                  )}
+
+                {item.specialInstructions && (
+                  <p className="kitchen-special-instructions">
+                    Note: {item.specialInstructions}
+                  </p>
                 )}
+              </div>
 
-              {item.specialInstructions && (
-                <p className="kitchen-special-instructions">
-                  Note: {item.specialInstructions}
-                </p>
-              )}
+              <span>
+                {formatCurrency(
+                  item.unitPrice * item.quantity,
+                )}
+              </span>
             </div>
+          ))
+        )}
+      </div>
 
-            <span>
-              {formatCurrency(
-                item.unitPrice * item.quantity,
-              )}
+      {/* Staff Counter notice (cooldrinks & desserts handled by staff) */}
+      {staffCounterItems.length > 0 && (
+        <div className="kitchen-counter-drinks">
+          <div className="kitchen-counter-drinks-header">
+            <span className="kitchen-counter-drinks-title">
+              <CupSoda size={15} />
+              Cooldrinks &amp; Desserts (Not in Kitchen)
+            </span>
+            <span className="kitchen-counter-drinks-badge">
+              Sent to Staff
             </span>
           </div>
-        ))}
-      </div>
+
+          <ul className="kitchen-counter-drinks-list">
+            {staffCounterItems.map((item, index) => (
+              <li key={`${item.menuItemId}-staff-${index}`}>
+                <span>
+                  {item.quantity} × {item.name}
+                </span>
+                <span>Served by Staff</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Display order total only; payment is handled separately. */}
       <div className="kitchen-order-total">
