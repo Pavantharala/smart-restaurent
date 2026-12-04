@@ -12,12 +12,14 @@
  // =========================================================
 
 import type {
+  CafeTable,
   TableReservation,
   TableStatus,
 } from "../../types/Table";
 
 import { useState } from "react";
 import { useTable } from "../../context/TableContext";
+import { useOrder } from "../../context/OrderContext";
 
 import { useReservation } from "../../context/ReservationContext";
 
@@ -64,7 +66,105 @@ export default function TablesPage() {
   const {
     tables,
     updateTableStatus,
+    releaseTable,
+    makeTableAvailable,
   } = useTable();
+
+  const { orders, completeOrderForTableRelease } = useOrder();
+
+  const [releasingTableId, setReleasingTableId] = useState<string | null>(null);
+
+  const findActiveOrderForTable = (table: CafeTable) => {
+    if (table.orderId) {
+      const linked = orders.find((order) => order.id === table.orderId);
+      if (
+        linked &&
+        linked.status !== "completed" &&
+        linked.status !== "cancelled"
+      ) {
+        return linked;
+      }
+    }
+
+    return orders.find(
+      (order) =>
+        order.type === "dine-in" &&
+        order.tableId === table.id &&
+        order.status !== "completed" &&
+        order.status !== "cancelled",
+    );
+  };
+
+  const handleSetTableAvailable = async (tableId: string) => {
+    const table = tables.find((item) => item.id === tableId);
+    if (!table) return;
+
+    const activeOrder = findActiveOrderForTable(table);
+
+    if (table.status === "cleaning" && !activeOrder && !table.orderId) {
+      const confirmed = window.confirm(
+        `Has Table ${table.number} been cleaned and is it ready for customers?`,
+      );
+      if (!confirmed) return;
+
+      if (!releaseTable(table.id)) {
+        makeTableAvailable(table.id);
+      }
+      return;
+    }
+
+    const promptMessage = activeOrder
+      ? `Table ${table.number} has active order ${activeOrder.id}. Complete its order (and mark paid) and set Table ${table.number} to Available?`
+      : `Set Table ${table.number} directly to Available?`;
+
+    const confirmed = window.confirm(promptMessage);
+    if (!confirmed) return;
+
+    setReleasingTableId(table.id);
+
+    try {
+      if (activeOrder) {
+        const completed = await completeOrderForTableRelease(activeOrder.id);
+        if (!completed) {
+          window.alert(
+            `Could not complete order ${activeOrder.id}. Please check order details or permissions.`,
+          );
+          return;
+        }
+      }
+
+      if (!makeTableAvailable(table.id)) {
+        window.alert(
+          `Unable to change Table ${table.number} to Available. Please refresh and try again.`,
+        );
+      }
+    } finally {
+      setReleasingTableId(null);
+    }
+  };
+
+  const handleStatusChange = (
+    tableId: string,
+    requestedStatus: TableStatus,
+  ) => {
+    const table = tables.find((item) => item.id === tableId);
+    if (!table || table.status === requestedStatus) return;
+
+    if (requestedStatus === "available") {
+      void handleSetTableAvailable(table.id);
+      return;
+    }
+
+    const activeOrder = findActiveOrderForTable(table);
+    if (activeOrder && requestedStatus !== "occupied") {
+      window.alert(
+        `Table ${table.number} has active order ${activeOrder.id}. Use "Complete Order & Set Available" or complete the order first.`,
+      );
+      return;
+    }
+
+    updateTableStatus(table.id, requestedStatus);
+  };
 
   // =======================================================
   // RESERVATION CONTEXT
@@ -431,6 +531,35 @@ export default function TablesPage() {
                 {/* STATUS CONTROL */}
 
                 <div className="staff-table-actions">
+                  {table.status !== "available" && (
+                    <button
+                      type="button"
+                      disabled={releasingTableId === table.id}
+                      onClick={() => void handleSetTableAvailable(table.id)}
+                      style={{
+                        marginBottom: "10px",
+                        width: "100%",
+                        padding: "10px 14px",
+                        border: "1px solid #2b6e44",
+                        borderRadius: "10px",
+                        background: "#2b6e44",
+                        color: "#ffffff",
+                        fontSize: "13px",
+                        fontWeight: 700,
+                        cursor:
+                          releasingTableId === table.id
+                            ? "not-allowed"
+                            : "pointer",
+                      }}
+                    >
+                      {releasingTableId === table.id
+                        ? "Updating..."
+                        : findActiveOrderForTable(table)
+                          ? "Complete Order & Set Available"
+                          : "Set Available"}
+                    </button>
+                  )}
+
                   <label htmlFor={`status-${table.id}`}>
                     Update Physical Status
                   </label>
@@ -438,8 +567,9 @@ export default function TablesPage() {
                   <select
                     id={`status-${table.id}`}
                     value={table.status}
+                    disabled={releasingTableId === table.id}
                     onChange={(event) =>
-                      updateTableStatus(
+                      handleStatusChange(
                         table.id,
                         event.target.value as TableStatus,
                       )

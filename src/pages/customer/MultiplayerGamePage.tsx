@@ -3,7 +3,13 @@ import { useSearchParams } from "react-router-dom";
 import { useGaming } from "../../context/GamingContext";
 import { useOrder } from "../../context/OrderContext";
 import { multiplayerGames } from "../../games/gameRegistry";
-import { ReactionBattleGame, TicTacToeGame } from "../../games/multiplayer";
+import {
+  ConnectFourGame,
+  LudoGame,
+  ReactionBattleGame,
+  SnakesAndLaddersGame,
+  TicTacToeGame,
+} from "../../games/multiplayer";
 import { GameHeader, GameTimer } from "../../games/shared";
 
 
@@ -132,6 +138,23 @@ export default function MultiplayerGamePage() {
     gamingSession.status === "active" &&
     remainingSeconds > 0;
 
+  const renderMultiplayerGame = (playable: boolean) => {
+    switch (selectedGame.id) {
+      case "ludo":
+        return <LudoGame isPlayable={playable} />;
+      case "connect-four":
+        return <ConnectFourGame isPlayable={playable} />;
+      case "snakes-and-ladders":
+        return <SnakesAndLaddersGame isPlayable={playable} />;
+      case "reaction-battle":
+        return <ReactionBattleGame isPlayable={playable} />;
+      case "tic-tac-toe":
+        return <TicTacToeGame isPlayable={playable} />;
+      default:
+        return null;
+    }
+  };
+
   return (
     <main
       style={{
@@ -168,18 +191,11 @@ export default function MultiplayerGamePage() {
             started.
           </p>
 
-          <ReactionBattleGame isPlayable={false} />
+          {renderMultiplayerGame(false)}
         </section>
       ) : (
         <section style={{ marginTop: "24px" }}>
-          {selectedGame.id === "reaction-battle" && (
-            <ReactionBattleGame isPlayable={isPlayable} />
-          )}
-
-          {selectedGame.id === "tic-tac-toe" && (
-            <TicTacToeGame isPlayable={isPlayable}
-            />
-          )}
+          {renderMultiplayerGame(isPlayable)}
         </section>
       )}
     </main>

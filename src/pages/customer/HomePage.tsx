@@ -19,20 +19,41 @@ import {
   Gamepad2,
   ShoppingBag,
   Sparkles,
+  Trophy,
   UtensilsCrossed,
 } from "lucide-react";
 
 import { useMenu } from "../../context/MenuContext";
 // Read the restaurant name configured by the admin.
 import { useSettings } from "../../context/SettingsContext";
+import { useLuckyDraw } from "../../context/LuckyDrawContext";
+import { useOrder } from "../../context/OrderContext";
 
 import "./HomePage.css";
 
 export default function HomePage() {
-  // Read existing menu and restaurant settings.
+  // Read existing menu, lucky draw, and restaurant settings.
   const { menuItems } = useMenu();
   const { settings } = useSettings();
+  const { winner, prizes } = useLuckyDraw();
+  const { orders } = useOrder();
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+
+  const isMyWinningOrder = Boolean(
+    winner && orders.some((order) => order.id === winner.orderId),
+  );
+
+  const featuredPrize = prizes.find((prize) => prize.active);
+
+  const formattedWinnerDate = winner?.drawnAt
+    ? new Date(winner.drawnAt).toLocaleString("en-IN", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+      })
+    : "";
 
   // Display up to four available menu items.
   const featuredItems = menuItems
@@ -164,6 +185,69 @@ export default function HomePage() {
         </div>
 
       </section>
+
+      {/* =====================================================
+          LUCKY DRAW WINNER ANNOUNCEMENT
+      ===================================================== */}
+
+      {winner && (
+        <section
+          className="home-v2-winner-section"
+          aria-label="Official Lucky Draw Winner"
+        >
+          <div className="home-v2-winner-card">
+            <div className="home-v2-winner-glow" aria-hidden="true" />
+
+            <div className="home-v2-winner-medallion" aria-hidden="true">
+              <Trophy size={30} strokeWidth={1.8} />
+            </div>
+
+            <div className="home-v2-winner-body">
+              <div className="home-v2-winner-eyebrow">
+                <Sparkles size={13} />
+                <span>OFFICIAL LUCKY DRAW WINNER</span>
+                {isMyWinningOrder && (
+                  <span className="home-v2-winner-yours-tag">
+                    Your Order Won!
+                  </span>
+                )}
+              </div>
+
+              <h2>
+                {isMyWinningOrder
+                  ? "Congratulations! You Won the Lucky Draw!"
+                  : `Congratulations to Our ${settings.restaurantName} Lucky Draw Winner!`}
+              </h2>
+
+              <div className="home-v2-winner-meta">
+                <div className="home-v2-winner-ticket">
+                  <span>Winning Order ID</span>
+                  <strong>{winner.orderId}</strong>
+                </div>
+
+                {formattedWinnerDate && (
+                  <div className="home-v2-winner-detail">
+                    <span>Announced</span>
+                    <strong>{formattedWinnerDate}</strong>
+                  </div>
+                )}
+
+                {featuredPrize && (
+                  <div className="home-v2-winner-detail">
+                    <span>Featured Prize</span>
+                    <strong>{featuredPrize.name}</strong>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <Link to="/lucky-draw" className="home-v2-winner-cta">
+              View Lucky Draw
+              <ArrowRight size={17} />
+            </Link>
+          </div>
+        </section>
+      )}
 
       {/* =====================================================
           2. CUSTOMER QUICK ACTIONS

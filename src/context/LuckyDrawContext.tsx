@@ -369,10 +369,6 @@ useEffect(() => {
     return;
   }
 
-  if (!user && !customerUid) {
-    return;
-  }
-
   const targetDb = user ? db : customerDb;
 
   return subscribeToLuckyDrawWinner(
@@ -385,7 +381,7 @@ useEffect(() => {
     },
     targetDb,
   );
-}, [user, customerUid, loading]);
+}, [user, loading]);
 
   // Subscribe to shared Lucky Draw prizes.
   useEffect(() => {

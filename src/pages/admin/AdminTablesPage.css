@@ -110,6 +110,37 @@
   }
 }
 
+.admin-table-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.admin-table-release-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid #2b6e44;
+  border-radius: 10px;
+  background: #2b6e44;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.2s ease, opacity 0.2s ease;
+}
+
+.admin-table-release-btn:hover:not(:disabled) {
+  background: #225836;
+}
+
+.admin-table-release-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 /* =========================================================
    PRINT LAYOUT
    ========================================================= */

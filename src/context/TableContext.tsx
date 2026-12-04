@@ -132,6 +132,8 @@ interface TableContextType {
 
   releaseTable: (tableId: string) => boolean;
 
+  makeTableAvailable: (tableId: string) => boolean;
+
   getTableById: (tableId: string) => CafeTable | undefined;
 }
 
@@ -2040,6 +2042,63 @@ export function TableProvider({
   };
 
   // =======================================================
+  // DIRECTLY SET TABLE TO AVAILABLE (STAFF / ADMIN)
+  // =======================================================
+
+  const makeTableAvailable = (tableId: string): boolean => {
+    const currentTable = tablesRef.current.find(
+      (table) => table.id === tableId,
+    );
+
+    if (!currentTable) {
+      return false;
+    }
+
+    const committed = commitTables((currentTables) =>
+      currentTables.map((table) =>
+        table.id === tableId
+          ? {
+              ...table,
+              orderId: undefined,
+              status: "available",
+              cleaningStartedAt: undefined,
+            }
+          : table,
+      ),
+    );
+
+    if (!committed) return false;
+
+    const updatedTable = tablesRef.current.find(
+      (table) => table.id === tableId,
+    );
+
+    const becameAvailable =
+      updatedTable !== undefined &&
+      updatedTable.orderId === undefined &&
+      updatedTable.status === "available";
+
+    if (becameAvailable) {
+      syncStaffTableUpdate(tableId, (current) => ({
+        ...current,
+        orderId: undefined,
+        status: "available",
+        cleaningStartedAt: undefined,
+      }));
+
+      recordStaffHistoryEvent({
+        dedupeKey: `table-available-${tableId}-${Date.now()}`,
+        category: "table",
+        title: "Table Marked Available",
+        description: `Table ${updatedTable.number} was updated to available.`,
+        entityId: tableId,
+      });
+    }
+
+    return becameAvailable;
+  };
+
+  // =======================================================
   // GET TABLE BY ID
   // =======================================================
 
@@ -2080,6 +2139,7 @@ export function TableProvider({
     cancelTableOrder,
     completeTableOrder,
     releaseTable,
+    makeTableAvailable,
 
       getTableById,
   };

@@ -32,7 +32,7 @@ import type {
   OrderAdditionBatch,
 } from "../types/Order";
 
-import type { MenuItem } from "../types/Menu";
+import type { MenuCategory, MenuItem } from "../types/Menu";
 
 import { canChangeOrderStatus } from "../utils/orderStatus";
 import { recordStaffHistoryEvent } from "../utils/staffHistory";
@@ -128,6 +128,7 @@ export interface CreateOrderInput {
     cartItemId?: string;
     menuItemId: string;
     name: string;
+    category?: MenuCategory;
     basePrice: number;
     customizations?: {
       id: string;
@@ -191,6 +192,10 @@ interface OrderContextType {
   confirmAdditionalPayment: (
     orderId: string,
     batchId: string,
+  ) => Promise<boolean>;
+
+  completeOrderForTableRelease: (
+    orderId: string,
   ) => Promise<boolean>;
 }
 
@@ -263,9 +268,12 @@ function loadOrders(): Order[] {
 
 function convertCartItemToOrderItem(
   item: CreateOrderInput["items"][number],
+  getItemById?: (id: string) => MenuItem | undefined,
 ): OrderItem {
   const basePrice = Number(item.basePrice);
   const unitPrice = Number(item.unitPrice);
+  const category =
+    item.category ?? getItemById?.(item.menuItemId)?.category;
 
   const customizations =
     item.customizations?.map((customization) => ({
@@ -277,6 +285,7 @@ function convertCartItemToOrderItem(
   return {
     menuItemId: item.menuItemId,
     name: item.name,
+    ...(category ? { category } : {}),
     basePrice: Number.isFinite(basePrice) ? basePrice : 0,
     customizations,
     unitPrice,
@@ -1063,8 +1072,8 @@ const paymentMethodEnabled =
 
     const now = new Date().toISOString();
 
-    const orderItems: OrderItem[] = input.items.map(
-      convertCartItemToOrderItem,
+    const orderItems: OrderItem[] = input.items.map((item) =>
+      convertCartItemToOrderItem(item, getItemById),
     );
 
     const subtotal = orderItems.reduce(
@@ -1466,8 +1475,9 @@ if (isStaffOrder) {
       throw new Error(menuValidationError);
     }
 
-    const batchItems: OrderItem[] =
-      input.items.map(convertCartItemToOrderItem);
+    const batchItems: OrderItem[] = input.items.map((item) =>
+      convertCartItemToOrderItem(item, getItemById),
+    );
 
     const subtotal = batchItems.reduce(
       (total, item) =>
@@ -2538,6 +2548,124 @@ async function confirmAdditionalPayment(
 }
 
 
+  async function completeOrderForTableRelease(
+    orderId: string,
+  ): Promise<boolean> {
+    if (role !== "staff" && role !== "admin") {
+      return false;
+    }
+
+    const currentOrder = orders.find((order) => order.id === orderId);
+
+    if (!currentOrder) {
+      return false;
+    }
+
+    if (
+      currentOrder.status === "completed" ||
+      currentOrder.status === "cancelled"
+    ) {
+      return true;
+    }
+
+    const ownerUid = (
+      currentOrder as Order & { ownerUid?: string }
+    ).ownerUid;
+
+    if (!ownerUid) {
+      return false;
+    }
+
+    const now = new Date().toISOString();
+
+    try {
+      const savedOrder = await updateFirestoreOrderTransaction(
+        orderId,
+        ownerUid,
+        (latestOrder) => {
+          if (
+            latestOrder.status === "completed" ||
+            latestOrder.status === "cancelled"
+          ) {
+            return latestOrder;
+          }
+
+          const updatedBatches = (latestOrder.additionalBatches ?? []).map(
+            (batch) =>
+              batch.status === "cancelled"
+                ? batch
+                : {
+                    ...batch,
+                    paymentStatus: "paid" as const,
+                    status: "served" as const,
+                    updatedAt: now,
+                  },
+          );
+
+          const eligibleAdditionalSubtotal = updatedBatches
+            .filter(
+              (batch) =>
+                batch.paymentStatus === "paid" &&
+                batch.status !== "cancelled",
+            )
+            .reduce((total, batch) => total + batch.subtotal, 0);
+
+          return {
+            ...latestOrder,
+            paymentStatus: "paid" as const,
+            status: "completed" as const,
+            additionalBatches: updatedBatches,
+            luckyDrawEligibleSubtotal:
+              latestOrder.subtotal + eligibleAdditionalSubtotal,
+            updatedAt: now,
+          };
+        },
+      );
+
+      setFirestoreOrders((previousOrders) =>
+        previousOrders.map((existingOrder) =>
+          existingOrder.id === orderId ? savedOrder : existingOrder,
+        ),
+      );
+
+      recordStaffHistoryEvent({
+        dedupeKey: `order-completed-table-release-${orderId}-${now}`,
+        category: "order",
+        title: "Order Completed for Table Release",
+        description: `Order ${orderId} was completed so its table could be made available.`,
+        entityId: orderId,
+      });
+
+      try {
+        cleanupGamingForOrder(savedOrder);
+      } catch (error) {
+        console.error("Smart Cafe: Gaming cleanup failed:", error);
+      }
+
+      try {
+        notifyOrderLifecycle(savedOrder, "completed");
+      } catch (error) {
+        console.error("Smart Cafe: Queue cleanup failed:", error);
+      }
+
+      if (savedOrder.reservationId) {
+        try {
+          completeReservationForOrder(savedOrder.reservationId, savedOrder.id);
+        } catch (error) {
+          console.error("Smart Cafe: Reservation cleanup failed:", error);
+        }
+      }
+
+      return true;
+    } catch (error) {
+      console.error(
+        "Smart Cafe: Failed to complete order for table release:",
+        error,
+      );
+      return false;
+    }
+  }
+
     // ==========================================================
   // PROVIDER VALUE
   // ==========================================================
@@ -2553,6 +2681,7 @@ async function confirmAdditionalPayment(
     cancelOrder,
     confirmPayment,
     confirmAdditionalPayment,
+    completeOrderForTableRelease,
   };
 
   return (

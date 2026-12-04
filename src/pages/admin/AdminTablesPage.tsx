@@ -13,7 +13,8 @@ import {
 import { QRCodeSVG } from "qrcode.react";
 
 import { useTable } from "../../context/TableContext";
-import type { TableStatus } from "../../types/Table";
+import { useOrder } from "../../context/OrderContext";
+import type { CafeTable, TableStatus } from "../../types/Table";
 import AddTableForm from "../../components/admin/AddTableForm";
 
 import "./AdminTablesPage.css";
@@ -24,7 +25,12 @@ export default function AdminTablesPage() {
     updateTableStatus,
     setTableEnabled,
     releaseTable,
+    makeTableAvailable,
   } = useTable();
+
+  const { orders, completeOrderForTableRelease } = useOrder();
+
+  const [releasingTableId, setReleasingTableId] = useState<string | null>(null);
 
   // Tracks whether one table or all table QR codes should print.
   const [printTarget, setPrintTarget] = useState<
@@ -103,6 +109,84 @@ export default function AdminTablesPage() {
     }
   };
 
+  const findActiveOrderForTable = (table: CafeTable) => {
+    if (table.orderId) {
+      const linked = orders.find((order) => order.id === table.orderId);
+      if (
+        linked &&
+        linked.status !== "completed" &&
+        linked.status !== "cancelled"
+      ) {
+        return linked;
+      }
+    }
+
+    return orders.find(
+      (order) =>
+        order.type === "dine-in" &&
+        order.tableId === table.id &&
+        order.status !== "completed" &&
+        order.status !== "cancelled",
+    );
+  };
+
+  const handleSetTableAvailable = async (tableId: string) => {
+    const table = tables.find((item) => item.id === tableId);
+
+    if (!table) {
+      console.error("Smart Cafe: Table not found:", tableId);
+      return;
+    }
+
+    const activeOrder = findActiveOrderForTable(table);
+
+    if (table.status === "cleaning" && !activeOrder && !table.orderId) {
+      const confirmed = window.confirm(
+        `Has Table ${table.number} been cleaned and is it ready for customers?`,
+      );
+
+      if (!confirmed) return;
+
+      const released = releaseTable(table.id);
+      if (!released) {
+        makeTableAvailable(table.id);
+      }
+      return;
+    }
+
+    const promptMessage = activeOrder
+      ? `Table ${table.number} has active order ${activeOrder.id}. Complete its order (and mark paid) and set Table ${table.number} to Available?`
+      : `Set Table ${table.number} directly to Available?`;
+
+    const confirmed = window.confirm(promptMessage);
+    if (!confirmed) return;
+
+    setReleasingTableId(table.id);
+
+    try {
+      if (activeOrder) {
+        const completed = await completeOrderForTableRelease(activeOrder.id);
+
+        if (!completed) {
+          window.alert(
+            `Could not complete order ${activeOrder.id} in Firestore. Please check permissions or try from Orders.`,
+          );
+          return;
+        }
+      }
+
+      const freed = makeTableAvailable(table.id);
+
+      if (!freed) {
+        window.alert(
+          `Unable to change Table ${table.number} to Available. Please refresh and try again.`,
+        );
+      }
+    } finally {
+      setReleasingTableId(null);
+    }
+  };
+
   const handleStatusChange = (
     tableId: string,
     requestedStatus: TableStatus,
@@ -116,41 +200,17 @@ export default function AdminTablesPage() {
 
     if (table.status === requestedStatus) return;
 
-    if (requestedStatus === "available" && table.orderId) {
-      window.alert(
-        `Table ${table.number} is connected to order ${table.orderId}. Complete or cancel the order first.`,
-      );
+    if (requestedStatus === "available") {
+      void handleSetTableAvailable(table.id);
       return;
     }
 
-    if (
-      requestedStatus === "available" &&
-      table.status !== "cleaning"
-    ) {
+    const activeOrder = findActiveOrderForTable(table);
+
+    if (activeOrder && requestedStatus !== "occupied") {
       window.alert(
-        `Table ${table.number} must be marked Cleaning before it can become Available.`,
+        `Table ${table.number} has active order ${activeOrder.id}. Use "Complete Order & Set Available" or complete the order first.`,
       );
-      return;
-    }
-
-    if (
-      requestedStatus === "available" &&
-      table.status === "cleaning"
-    ) {
-      const confirmed = window.confirm(
-        `Has Table ${table.number} been cleaned and is it ready for customers?`,
-      );
-
-      if (!confirmed) return;
-
-      const released = releaseTable(table.id);
-
-      if (!released) {
-        window.alert(
-          `Unable to release Table ${table.number}. Check its current status and order connection.`,
-        );
-      }
-
       return;
     }
 
@@ -389,6 +449,22 @@ export default function AdminTablesPage() {
 
                 {/* Physical table status */}
                 <div className="admin-table-actions">
+                  {table.status !== "available" && (
+                    <button
+                      type="button"
+                      className="admin-table-release-btn"
+                      disabled={releasingTableId === table.id}
+                      onClick={() => void handleSetTableAvailable(table.id)}
+                    >
+                      <CheckCircle size={16} />
+                      {releasingTableId === table.id
+                        ? "Updating..."
+                        : findActiveOrderForTable(table)
+                          ? "Complete Order & Set Available"
+                          : "Set Available"}
+                    </button>
+                  )}
+
                   <label htmlFor={`status-${table.id}`}>
                     Change Physical Status
                   </label>
@@ -396,6 +472,7 @@ export default function AdminTablesPage() {
                   <select
                     id={`status-${table.id}`}
                     value={table.status}
+                    disabled={releasingTableId === table.id}
                     onChange={(event) =>
                       handleStatusChange(
                         table.id,

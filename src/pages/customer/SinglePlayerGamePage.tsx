@@ -8,6 +8,7 @@ import { useOrder } from "../../context/OrderContext";
 import { singlePlayerGames } from "../../games/gameRegistry";
 
 import {
+  Game2048,
   MemoryMatchGame,
   TargetTapGame,
 } from "../../games/single-player";
@@ -355,6 +356,10 @@ export default function SinglePlayerGamePage() {
             {selectedGame.id === "memory-match" && (
               <MemoryMatchGame isPlayable={false} />
             )}
+
+            {selectedGame.id === "cafe-2048" && (
+              <Game2048 isPlayable={false} />
+            )}
           </section>
         )}
 
@@ -382,6 +387,14 @@ export default function SinglePlayerGamePage() {
 
             {selectedGame.id === "memory-match" && (
               <MemoryMatchGame
+                isPlayable={isPlayable}
+              />
+            )}
+
+            {/* 2048 SLIDE */}
+
+            {selectedGame.id === "cafe-2048" && (
+              <Game2048
                 isPlayable={isPlayable}
               />
             )}
