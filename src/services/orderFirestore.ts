@@ -13,6 +13,11 @@ import {
 } from "firebase/firestore";
 
 import { db } from "../firebase";
+import {
+  prepareInventoryDeductionsInTransaction,
+  type StockDeductionActorMetadata,
+  type StockDeductionRequest,
+} from "./inventoryFirestore";
 
 import type {
   Order,
@@ -109,9 +114,15 @@ function prepareOrder(order: FirestoreOrder): FirestoreOrder {
 // Default: primary Staff/Admin Firestore.
 // Customer checkout will explicitly pass customerDb.
 
+export interface OrderInventoryDeductionOptions {
+  items: StockDeductionRequest[];
+  metadata: StockDeductionActorMetadata;
+}
+
 export async function createFirestoreOrder(
   order: FirestoreOrder,
   firestore: Firestore = db,
+  inventoryDeduction?: OrderInventoryDeductionOptions,
 ): Promise<void> {
   const prepared = prepareOrder(order);
 
@@ -128,7 +139,24 @@ export async function createFirestoreOrder(
       throw new Error("This order ID already exists.");
     }
 
-    transaction.set(orderRef, prepared);
+    const commitInventory =
+      inventoryDeduction && !prepared.inventoryDeducted
+        ? await prepareInventoryDeductionsInTransaction(
+            transaction,
+            firestore,
+            inventoryDeduction.items,
+          )
+        : null;
+
+    const finalOrder = commitInventory
+      ? prepareOrder({ ...prepared, inventoryDeducted: true })
+      : prepared;
+
+    transaction.set(orderRef, finalOrder);
+
+    if (commitInventory && inventoryDeduction) {
+      commitInventory(inventoryDeduction.metadata);
+    }
   });
 }
 
@@ -185,6 +213,7 @@ export async function updateFirestoreOrderTransaction(
     currentOrder: FirestoreOrder,
   ) => FirestoreOrder,
   firestore: Firestore = db,
+  inventoryDeduction?: OrderInventoryDeductionOptions,
 ): Promise<FirestoreOrder> {
   const orderRef = doc(
     firestore,
@@ -209,6 +238,14 @@ export async function updateFirestoreOrderTransaction(
       );
     }
 
+    const commitInventory = inventoryDeduction
+      ? await prepareInventoryDeductionsInTransaction(
+          transaction,
+          firestore,
+          inventoryDeduction.items,
+        )
+      : null;
+
     const updatedOrder = prepareOrder(
       updateOrder(currentOrder),
     );
@@ -229,6 +266,10 @@ export async function updateFirestoreOrderTransaction(
     } = updatedOrder;
 
     transaction.update(orderRef, orderFields);
+
+    if (commitInventory && inventoryDeduction) {
+      commitInventory(inventoryDeduction.metadata);
+    }
 
     return updatedOrder;
   });

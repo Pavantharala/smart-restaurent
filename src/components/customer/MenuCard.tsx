@@ -22,8 +22,13 @@ import type {
   MenuCustomization,
   MenuItem,
 } from "../../types/Menu";
+import {
+  buildOrderMoreUrl,
+  readReplacementParams,
+} from "../../utils/addToOrderUrl";
 
 import { useCart } from "../../context/CartContext";
+import { useInventory } from "../../context/InventoryContext";
 import { supportsFoodTypeCategory } from "../../data/categories";
 import { formatCurrency } from "../../utils/formatCurrency";
 import { resolveMenuItemImage } from "../../utils/menuImages";
@@ -33,16 +38,40 @@ interface MenuCardProps {
 }
 
 export default function MenuCard({ item }: MenuCardProps) {
-  const { addItem } = useCart();
+  const { addItem, items: cartItems } = useCart();
+  const { getInventoryForItem } = useInventory();
 
-  // Read the existing order ID from the menu URL.
+  const inventoryEntry = getInventoryForItem(item.id);
+  const isTracked = Boolean(inventoryEntry?.trackInventory);
+  const totalStockLeft = isTracked
+    ? Math.max(0, inventoryEntry?.stockQuantity ?? 0)
+    : null;
+  const qtyAlreadyInCart = cartItems.reduce(
+    (sum, entry) =>
+      entry.menuItemId === item.id ? sum + entry.quantity : sum,
+    0,
+  );
+  const remainingAddableStock =
+    totalStockLeft !== null
+      ? Math.max(0, totalStockLeft - qtyAlreadyInCart)
+      : null;
+  const isOutOfStock = totalStockLeft !== null && totalStockLeft <= 0;
+  const isLowStock =
+    isTracked &&
+    totalStockLeft !== null &&
+    totalStockLeft > 0 &&
+    totalStockLeft <= (inventoryEntry?.lowStockThreshold ?? 5);
+  const canOrderItem = item.isAvailable && !isOutOfStock;
+
+  // Read the existing order ID and replacement parameters from the menu URL.
   const [searchParams] = useSearchParams();
-  const addToOrderId = searchParams.get("addToOrder");
+  const replacementParams = readReplacementParams(searchParams);
 
-  // Preserve the order ID when opening product details.
-  const productDetailsUrl = addToOrderId
-    ? `/menu/${item.id}?addToOrder=${encodeURIComponent(addToOrderId)}`
-    : `/menu/${item.id}`;
+  // Preserve the order ID and replacement metadata when opening product details.
+  const productDetailsUrl = buildOrderMoreUrl(
+    `/menu/${item.id}`,
+    replacementParams,
+  );
 
   // Selected customization options for each group.
   const [selectedOptions, setSelectedOptions] =
@@ -84,7 +113,12 @@ export default function MenuCard({ item }: MenuCardProps) {
   }
 
   function increaseQuantity() {
-    setQuantity((current) => current + 1);
+    setQuantity((current) => {
+      if (remainingAddableStock !== null && current >= remainingAddableStock) {
+        return current;
+      }
+      return current + 1;
+    });
   }
 
   // Handle customization option selection.
@@ -161,6 +195,23 @@ export default function MenuCard({ item }: MenuCardProps) {
   // Validate customizations and add the selected quantity.
   function handleAddToCart() {
     setValidationError("");
+
+    if (!canOrderItem) {
+      setValidationError("This item is currently out of stock.");
+      return;
+    }
+
+    if (
+      remainingAddableStock !== null &&
+      quantity > remainingAddableStock
+    ) {
+      setValidationError(
+        remainingAddableStock <= 0
+          ? `Maximum available stock (${totalStockLeft}) is already in your cart.`
+          : `Only ${remainingAddableStock} more ${inventoryEntry?.unit || "unit(s)"} available to add.`,
+      );
+      return;
+    }
 
     // Ordinary items do not need customization validation.
     if (customizationGroups.length === 0) {
@@ -283,15 +334,20 @@ export default function MenuCard({ item }: MenuCardProps) {
                 ★ Today&apos;s Special
               </span>
             )}
-            {item.isAvailable ? (
-              <span className="availability available">
-                <Check size={14} />
-                Available
-              </span>
-            ) : (
+            {!item.isAvailable ? (
               <span className="availability unavailable">
                 <X size={14} />
                 Unavailable
+              </span>
+            ) : isOutOfStock ? (
+              <span className="availability unavailable">
+                <X size={14} />
+                Out of Stock
+              </span>
+            ) : (
+              <span className="availability available">
+                <Check size={14} />
+                {isLowStock ? `Only ${totalStockLeft} left` : "Available"}
               </span>
             )}
           </div>
@@ -463,7 +519,7 @@ export default function MenuCard({ item }: MenuCardProps) {
                 type="button"
                 aria-label="Decrease quantity"
                 onClick={decreaseQuantity}
-                disabled={!item.isAvailable || quantity <= 1}
+                disabled={!canOrderItem || quantity <= 1}
               >
                 <Minus size={15} />
               </button>
@@ -474,7 +530,11 @@ export default function MenuCard({ item }: MenuCardProps) {
                 type="button"
                 aria-label="Increase quantity"
                 onClick={increaseQuantity}
-                disabled={!item.isAvailable}
+                disabled={
+                  !canOrderItem ||
+                  (remainingAddableStock !== null &&
+                    quantity >= remainingAddableStock)
+                }
               >
                 <Plus size={15} />
               </button>
@@ -485,7 +545,7 @@ export default function MenuCard({ item }: MenuCardProps) {
               type="button"
               className={`add-to-cart-button${justAdded ? " is-added" : ""}`}
               onClick={handleAddToCart}
-              disabled={!item.isAvailable}
+              disabled={!canOrderItem || remainingAddableStock === 0}
             >
               {justAdded ? (
                 <>
@@ -495,7 +555,13 @@ export default function MenuCard({ item }: MenuCardProps) {
               ) : (
                 <>
                   <Plus size={18} />
-                  {item.isAvailable ? "Add" : "Unavailable"}
+                  {!item.isAvailable
+                    ? "Unavailable"
+                    : isOutOfStock
+                      ? "Out of Stock"
+                      : remainingAddableStock === 0
+                        ? "Max in Cart"
+                        : "Add"}
                 </>
               )}
             </button>

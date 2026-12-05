@@ -34,9 +34,15 @@ import {
 
 import { useMenu } from "../../context/MenuContext";
 import { useCart } from "../../context/CartContext";
+import { useInventory } from "../../context/InventoryContext";
 import { formatCategoryName, supportsFoodTypeCategory } from "../../data/categories";
 import { formatCurrency } from "../../utils/formatCurrency";
 import { resolveMenuItemImage } from "../../utils/menuImages";
+import {
+  buildOrderMoreUrl,
+  readReplacementParams,
+} from "../../utils/addToOrderUrl";
+import ProductReviewsSection from "../../components/reviews/ProductReviewsSection";
 import { useSettings } from "../../context/SettingsContext";
 
 import type {
@@ -51,23 +57,22 @@ export default function ProductDetailsPage() {
   const { itemId } = useParams<{ itemId: string }>();
 
   const [searchParams] = useSearchParams();
-  const addToOrderId = searchParams.get("addToOrder");
+  const replacementParams = readReplacementParams(searchParams);
+  const addToOrderId = replacementParams.addToOrderId;
 
-  const menuUrl = addToOrderId
-    ? `/menu?addToOrder=${encodeURIComponent(addToOrderId)}`
-    : "/menu";
+  const menuUrl = buildOrderMoreUrl("/menu", replacementParams);
 
-  const cartUrl = addToOrderId
-    ? `/cart?addToOrder=${encodeURIComponent(addToOrderId)}`
-    : "/cart";
+  const cartUrl = buildOrderMoreUrl("/cart", replacementParams);
 
   const { menuItems } = useMenu();
 
   const {
     addItem,
+    items: cartItems,
     itemCount,
     subtotal,
   } = useCart();
+  const { getInventoryForItem } = useInventory();
 
   const [quantity, setQuantity] = useState(1);
 
@@ -194,8 +199,32 @@ export default function ProductDetailsPage() {
     });
   }
 
+  const productInventory = product ? getInventoryForItem(product.id) : undefined;
+  const productTrackedStock =
+    productInventory?.trackInventory
+      ? Math.max(0, productInventory.stockQuantity)
+      : null;
+  const qtyAlreadyInCart = product
+    ? cartItems.reduce(
+        (sum, entry) =>
+          entry.menuItemId === product.id ? sum + entry.quantity : sum,
+        0,
+      )
+    : 0;
+  const remainingAddableStock =
+    productTrackedStock !== null
+      ? Math.max(0, productTrackedStock - qtyAlreadyInCart)
+      : null;
+  const isOutOfStock = productTrackedStock !== null && productTrackedStock <= 0;
+  const canOrderProduct = Boolean(product?.isAvailable) && !isOutOfStock;
+
   function increaseQuantity() {
-    setQuantity((current) => current + 1);
+    setQuantity((current) => {
+      if (remainingAddableStock !== null && current >= remainingAddableStock) {
+        return current;
+      }
+      return current + 1;
+    });
   }
 
   function decreaseQuantity() {
@@ -205,7 +234,11 @@ export default function ProductDetailsPage() {
   }
 
   function handleAddToCart() {
-    if (!product || !product.isAvailable) {
+    if (!product || !canOrderProduct) {
+      return;
+    }
+
+    if (remainingAddableStock !== null && quantity > remainingAddableStock) {
       return;
     }
 
@@ -525,6 +558,11 @@ export default function ProductDetailsPage() {
                 type="button"
                 onClick={increaseQuantity}
                 aria-label="Increase quantity"
+                disabled={
+                  !canOrderProduct ||
+                  (remainingAddableStock !== null &&
+                    quantity >= remainingAddableStock)
+                }
               >
                 <Plus size={17} />
               </button>
@@ -565,15 +603,19 @@ export default function ProductDetailsPage() {
             type="button"
             className="product-details-add-button"
             onClick={handleAddToCart}
-            disabled={!product.isAvailable}
+            disabled={!canOrderProduct || remainingAddableStock === 0}
           >
             {addedToCart ? <Check size={20} /> : <ShoppingCart size={20} />}
 
             {!product.isAvailable
               ? "Currently Unavailable"
-              : addedToCart
-                ? "Added to Cart"
-                : "Add to Cart"}
+              : isOutOfStock
+                ? "Out of Stock"
+                : remainingAddableStock === 0
+                  ? "Max Available in Cart"
+                  : addedToCart
+                    ? "Added to Cart"
+                    : "Add to Cart"}
           </button>
 
           <Link
@@ -662,6 +704,14 @@ export default function ProductDetailsPage() {
           </div>
         </section>
       )}
+
+      {/* Verified Customer Product Reviews */}
+      <ProductReviewsSection
+        scope="product"
+        menuItemId={product.id}
+        title={`Reviews for ${product.name}`}
+        subtitle="Ratings submitted exclusively from completed verified orders."
+      />
 
       {/* Live cart summary */}
       {itemCount > 0 && (

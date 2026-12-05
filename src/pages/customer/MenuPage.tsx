@@ -20,6 +20,10 @@ import {
 
 import MenuCard from "../../components/customer/MenuCard";
 import { useSettings } from "../../context/SettingsContext";
+import {
+  buildOrderMoreUrl,
+  readReplacementParams,
+} from "../../utils/addToOrderUrl";
 
 import {
   useCart,
@@ -51,14 +55,12 @@ export default function MenuPage() {
   const navigate = useNavigate();
   const { settings } = useSettings();
 
-  // Preserve the existing order ID when the customer
-  // is adding more items to an existing order.
+  // Preserve the existing order ID and replacement metadata when adding items.
   const [searchParams] = useSearchParams();
-  const addToOrderId = searchParams.get("addToOrder");
+  const replacementParams = readReplacementParams(searchParams);
+  const addToOrderId = replacementParams.addToOrderId;
 
-  const cartUrl = addToOrderId
-    ? `/cart?addToOrder=${encodeURIComponent(addToOrderId)}`
-    : "/cart";
+  const cartUrl = buildOrderMoreUrl("/cart", replacementParams);
 
   const [search, setSearch] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -237,9 +239,7 @@ export default function MenuPage() {
     setShowSuggestions(false);
     setActiveSuggestion(-1);
 
-    const productUrl = addToOrderId
-      ? `/menu/${itemId}?addToOrder=${encodeURIComponent(addToOrderId)}`
-      : `/menu/${itemId}`;
+    const productUrl = buildOrderMoreUrl(`/menu/${itemId}`, replacementParams);
 
     navigate(productUrl);
   }
@@ -313,8 +313,18 @@ export default function MenuPage() {
 
           {addToOrderId && (
             <p>
-              Adding items to existing order:{" "}
-              <strong>{addToOrderId}</strong>
+              {replacementParams.replaceName ? (
+                <>
+                  Choosing replacement for{" "}
+                  <strong>{replacementParams.replaceName}</strong> on order:{" "}
+                  <strong>{addToOrderId}</strong>
+                </>
+              ) : (
+                <>
+                  Adding items to existing order:{" "}
+                  <strong>{addToOrderId}</strong>
+                </>
+              )}
             </p>
           )}
         </div>

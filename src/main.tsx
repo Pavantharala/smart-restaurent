@@ -17,6 +17,8 @@ import { AuthProvider } from "./context/AuthContext";
 import { TableProvider } from "./context/TableContext";
 import { SettingsProvider } from "./context/SettingsContext";
 import { MenuProvider } from "./context/MenuContext";
+import { InventoryProvider } from "./context/InventoryContext";
+import { PosProvider } from "./context/PosContext";
 import { CartProvider } from "./context/CartContext";
 import { GamingProvider } from "./context/GamingContext";
 import { ReservationProvider } from "./context/ReservationContext";
@@ -36,19 +38,23 @@ createRoot(document.getElementById("root")!).render(
       <SettingsProvider>
         <TableProvider>
           <MenuProvider>
-            <CartProvider>
-              <GamingProvider>
-                <ReservationProvider>
-                  <OrderProvider>
-                    <QueueProvider>
-                      <LuckyDrawProvider>
-                        <App />
-                      </LuckyDrawProvider>
-                    </QueueProvider>
-                  </OrderProvider>
-                </ReservationProvider>
-              </GamingProvider>
-            </CartProvider>
+            <InventoryProvider>
+              <PosProvider>
+                <CartProvider>
+                  <GamingProvider>
+                    <ReservationProvider>
+                      <OrderProvider>
+                        <QueueProvider>
+                          <LuckyDrawProvider>
+                            <App />
+                          </LuckyDrawProvider>
+                        </QueueProvider>
+                      </OrderProvider>
+                    </ReservationProvider>
+                  </GamingProvider>
+                </CartProvider>
+              </PosProvider>
+            </InventoryProvider>
           </MenuProvider>
         </TableProvider>
       </SettingsProvider>

@@ -19,8 +19,13 @@ import {
 } from "react-router-dom";
 
 import { useCart } from "../../context/CartContext";
+import { useInventory } from "../../context/InventoryContext";
 import { formatCurrency } from "../../utils/formatCurrency";
 import { useSettings } from "../../context/SettingsContext";
+import {
+  buildOrderMoreUrl,
+  readReplacementParams,
+} from "../../utils/addToOrderUrl";
 
 import "./CartPage.css";
 
@@ -35,21 +40,19 @@ export default function CartPage() {
     removeItem,
     clearCart,
   } = useCart();
+  const { getInventoryForItem } = useInventory();
 
   const [searchParams] = useSearchParams();
+  const replacementParams = readReplacementParams(searchParams);
 
   // If present, this means the customer is adding items
   // to an existing order instead of creating a new order.
-  const addToOrderId = searchParams.get("addToOrder");
+  const addToOrderId = replacementParams.addToOrderId;
 
-  // Preserve the existing order ID while navigating.
-  const menuUrl = addToOrderId
-    ? `/menu?addToOrder=${encodeURIComponent(addToOrderId)}`
-    : "/menu";
+  // Preserve the existing order ID & replacement context while navigating.
+  const menuUrl = buildOrderMoreUrl("/menu", replacementParams);
 
-  const checkoutUrl = addToOrderId
-    ? `/checkout?addToOrder=${encodeURIComponent(addToOrderId)}`
-    : "/checkout";
+  const checkoutUrl = buildOrderMoreUrl("/checkout", replacementParams);
 
   // ----------------------------------------------------------
   // EMPTY CART
@@ -162,7 +165,22 @@ export default function CartPage() {
 
           <div className="cart-items">
 
-            {items.map((item) => (
+            {items.map((item) => {
+              const itemInv = getInventoryForItem(item.menuItemId);
+              const trackedLimit = itemInv?.trackInventory
+                ? Math.max(0, itemInv.stockQuantity)
+                : null;
+              const qtySameMenuItem = items.reduce(
+                (sum, entry) =>
+                  entry.menuItemId === item.menuItemId
+                    ? sum + entry.quantity
+                    : sum,
+                0,
+              );
+              const reachedStockCap =
+                trackedLimit !== null && qtySameMenuItem >= trackedLimit;
+
+              return (
               <article
                 key={item.cartItemId}
                 className="cart-item"
@@ -267,11 +285,17 @@ export default function CartPage() {
                             item.quantity + 1,
                           )
                         }
+                        disabled={reachedStockCap}
                         aria-label={`Increase ${item.name}`}
                       >
                         <Plus size={15} />
                       </button>
                     </div>
+                    {trackedLimit !== null && qtySameMenuItem > trackedLimit && (
+                      <small style={{ color: "#b91c1c", fontWeight: 600 }}>
+                        Only {trackedLimit} {itemInv?.unit || "pcs"} left in stock
+                      </small>
+                    )}
 
                     <strong className="cart-item-total-mobile">
                       {formatCurrency(
@@ -307,7 +331,8 @@ export default function CartPage() {
                 </div>
 
               </article>
-            ))}
+              );
+            })}
 
           </div>
 

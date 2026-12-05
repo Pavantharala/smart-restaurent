@@ -1,0 +1,52 @@
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:63: getItemsByCategory: (
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:67: getItemById: (
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:71: addMenuItem: (
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:75: updateMenuItem: (
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:80: deleteMenuItem: (id: string) => void;
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:82: toggleMenuItemAvailability: (
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:96: interface MenuProviderProps {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:733: export function MenuProvider({
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:735: }: MenuProviderProps) {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:884: const getItemsByCategory = (
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:889: const getItemById = (
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:898: const addMenuItem = (
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:931: const updateMenuItem = (
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:965: const deleteMenuItem = (id: string) => {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:979: const toggleMenuItemAvailability = (id: string) => {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:1005: getItemsByCategory,
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:1006: getItemById,
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:1007: addMenuItem,
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:1008: updateMenuItem,
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:1009: deleteMenuItem,
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:1010: toggleMenuItemAvailability,
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:1024: export function useMenu() {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:1029: "useMenu must be used inside a MenuProvider",
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx:332: getItemById: (id: string) => MenuItem | undefined,
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx:337: const menuItem = getItemById(cartItem.menuItemId);
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx:445: const { getItemById } = useMenu();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx:662: validateCurrentMenuItems(input, getItemById);
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx:1175: getItemById,
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AddMenuItemPage.tsx:115: export default function AddMenuItemPage() {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AddMenuItemPage.tsx:126: const { addMenuItem } = useMenu();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AddMenuItemPage.tsx:788: addMenuItem(menuItem);
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AdminDashboardPage.tsx:208: const { menuItems } = useMenu();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AdminLuckyDrawPage.tsx:89: const { menuItems } = useMenu();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AdminMenuPage.tsx:35: // useMenu()
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AdminMenuPage.tsx:99: toggleMenuItemAvailability,
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AdminMenuPage.tsx:100: deleteMenuItem,
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AdminMenuPage.tsx:101: } = useMenu();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AdminMenuPage.tsx:247: // deleteMenuItem().
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AdminMenuPage.tsx:283: deleteMenuItem(id);
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AdminMenuPage.tsx:1032: toggleMenuItemAvailability(
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\EditMenuItemPage.tsx:84: const { getItemById } = useMenu();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\EditMenuItemPage.tsx:86: const item = itemId ? getItemById(itemId) : undefined;
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\EditMenuItemPage.tsx:132: const { updateMenuItem } = useMenu();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\EditMenuItemPage.tsx:922: updateMenuItem(item.id, cleanedData);
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\customer\HomePage.tsx:33: const { menuItems } = useMenu();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\customer\MenuPage.tsx:49: const { menuItems } = useMenu();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\customer\ProductDetailsPage.tsx:45: const { menuItems } = useMenu();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\App.tsx:78: const AddMenuItemPage = lazy(() => import("./pages/admin/AddMenuItemPage"));
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\App.tsx:318: <Route path="menu/add" element={<AddMenuItemPage />} />
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\main.tsx:19: import { MenuProvider } from "./context/MenuContext";
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\main.tsx:38: <MenuProvider>
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\main.tsx:52: </MenuProvider>

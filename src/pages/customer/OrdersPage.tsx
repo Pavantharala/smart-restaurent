@@ -20,6 +20,7 @@ import { useOrder } from "../../context/OrderContext";
 import { useTable } from "../../context/TableContext";
 import { useSettings } from "../../context/SettingsContext";
 import { formatCurrency } from "../../utils/formatCurrency";
+import { isItemUnavailableOrCancelled } from "../../utils/orderCancellation";
 
 import "./OrdersPage.css";
 
@@ -271,6 +272,24 @@ function OrderCard({
         <p className="order-status-message">
           {statusMessage}
         </p>
+
+        {(order.pendingItemActionCount ?? 0) > 0 && (
+          <div
+            style={{
+              marginTop: "10px",
+              padding: "10px 12px",
+              borderRadius: "10px",
+              background: "#fffbeb",
+              border: "1px solid #f59e0b",
+              color: "#92400e",
+              fontSize: "12px",
+              fontWeight: 700,
+            }}
+          >
+            {order.pendingItemActionCount} item(s) marked unavailable — open
+            Order Details to accept cancellation or choose a replacement item.
+          </div>
+        )}
       </div>
 
       {/* ORDER INFORMATION */}
@@ -318,22 +337,35 @@ function OrderCard({
       <div className="customer-order-items">
         <h3>Ordered Items</h3>
 
-        {order.items.map((item, index) => (
-          <div
-            key={`${order.id}-${item.menuItemId}-${index}`}
-            className="customer-order-item"
-          >
-            <span className="customer-order-item-name">
-              {item.name} × {item.quantity}
-            </span>
+        {order.items.map((item, index) => {
+          const itemRemoved = isItemUnavailableOrCancelled(item);
+          return (
+            <div
+              key={`${order.id}-${item.menuItemId}-${index}`}
+              className="customer-order-item"
+              style={itemRemoved ? { opacity: 0.65 } : undefined}
+            >
+              <span
+                className="customer-order-item-name"
+                style={
+                  itemRemoved ? { textDecoration: "line-through" } : undefined
+                }
+              >
+                {item.name} × {item.quantity}{" "}
+                {itemRemoved ? "(Unavailable/Cancelled)" : ""}
+              </span>
 
-            <strong className="customer-order-item-price">
-              {formatCurrency(
-                item.unitPrice * item.quantity,
-              )}
-            </strong>
-          </div>
-        ))}
+              <strong
+                className="customer-order-item-price"
+                style={
+                  itemRemoved ? { textDecoration: "line-through" } : undefined
+                }
+              >
+                {formatCurrency(item.unitPrice * item.quantity)}
+              </strong>
+            </div>
+          );
+        })}
 
         {(order.additionalBatches ?? []).flatMap((batch) =>
           batch.items.map((item, idx) => (

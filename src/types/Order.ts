@@ -18,7 +18,13 @@ export interface OrderCustomization {
   price: number;
 }
 
+export type OrderItemStatus = "active" | "unavailable" | "cancelled";
+
+export type KitchenPrepStatus = "queued" | "preparing" | "ready" | "completed";
+export type KitchenPriority = "normal" | "priority" | "rush";
+
 export interface OrderItem {
+  lineId?: string;
   menuItemId: string;
   name: string;
   category?: MenuCategory;
@@ -28,6 +34,35 @@ export interface OrderItem {
   quantity: number;
   specialInstructions?: string;
   image?: string;
+  itemStatus?: OrderItemStatus;
+  prepStatus?: KitchenPrepStatus;
+  prepUpdatedAt?: string;
+  cancellationReason?: string;
+  cancelledByUid?: string;
+  cancelledByRole?: "admin" | "staff" | "kitchen";
+  unavailableAt?: string;
+  customerAcknowledgedAt?: string;
+  cancelledAt?: string;
+}
+
+export interface OrderItemCancellationRecord {
+  id: string;
+  targetType: "original" | "batch";
+  batchId?: string;
+  itemIndex: number;
+  lineId?: string;
+  menuItemId: string;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  itemTotalBeforeTax: number;
+  reason: string;
+  staffUid: string;
+  staffRole: "admin" | "staff" | "kitchen";
+  markedUnavailableAt: string;
+  customerAcknowledgedAt?: string;
+  refundEligibleAmount: number;
+  refundStatus: "none" | "pending-manual-refund" | "refunded";
 }
 
 export type PaymentStatus =
@@ -57,6 +92,39 @@ export type PaymentMethod =
   | "upi"
   | "card"
   | "counter";
+
+export type PaymentVerificationStatus =
+  | "not-submitted"
+  | "submitted-pending-verification"
+  | "verified"
+  | "rejected";
+
+export interface BatchUpiSubmission {
+  reference: string;
+  verificationStatus: PaymentVerificationStatus;
+  submittedAt: string;
+}
+
+export interface PaymentRecord {
+  id: string;
+  orderId: string;
+  posTransactionId?: string;
+  ownerUid?: string;
+  targetType: "original" | "batch" | "pos";
+  batchId?: string;
+  method: "upi" | "counter" | "cash" | "card";
+  amountExpected: number;
+  amountReceived: number;
+  transactionReference?: string;
+  verificationStatus: PaymentVerificationStatus;
+  submittedByUid?: string;
+  submittedAt?: string;
+  verifiedByUid?: string;
+  verifiedByEmail?: string;
+  verifiedAt?: string;
+  notes?: string;
+  createdAt: string;
+}
 
 export interface OrderCustomer {
   name: string;
@@ -90,11 +158,38 @@ export interface OrderAdditionBatch {
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethod;
 
+  // Manual UPI / Cash verification fields.
+  paymentReference?: string;
+  paymentVerificationStatus?: PaymentVerificationStatus;
+  paymentSubmittedAt?: string;
+  verifiedByUid?: string;
+  verifiedByEmail?: string;
+  verifiedAt?: string;
+  paymentNotes?: string;
+
   // Price snapshot for this additional batch.
   subtotal: number;
   gstRate: number;
   taxAmount: number;
   totalAmount: number;
+
+  // Preserved original prices & item cancellation adjustments.
+  originalSubtotal?: number;
+  originalTaxAmount?: number;
+  originalTotalAmount?: number;
+  collectedAmount?: number;
+  eligibleRefundAmount?: number;
+
+  // Phase 4 & 10: Replacement / Parcel service metadata.
+  serviceType?: "dine-in" | "takeaway";
+  isReplacement?: boolean;
+  replacesItemNames?: string[];
+  replacesItemIndex?: number;
+  replacesTargetType?: "original" | "batch";
+  replacesBatchId?: string;
+  originalBatchTotalBeforeCredit?: number;
+  cancelledCreditApplied?: number;
+  inventoryDeducted?: boolean;
 
   createdAt: string;
   updatedAt: string;
@@ -129,6 +224,17 @@ export interface Order {
   // Payment information for the original order.
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethod;
+  paymentReference?: string;
+  paymentVerificationStatus?: PaymentVerificationStatus;
+  paymentSubmittedAt?: string;
+  verifiedByUid?: string;
+  verifiedByEmail?: string;
+  verifiedAt?: string;
+  paymentNotes?: string;
+  batchPaymentReferences?: Record<string, BatchUpiSubmission>;
+  paymentRecords?: PaymentRecord[];
+  isSplitPayment?: boolean;
+  refundedAmount?: number;
 
   // Original order price snapshot.
 subtotal: number;
@@ -146,6 +252,15 @@ luckyDrawEligibleSubtotal?: number;
   // Original order total including GST (after any reservation credit).
   totalAmount: number;
 
+  // Preserved original bill & item-level cancellation balances.
+  originalSubtotal?: number;
+  originalTaxAmount?: number;
+  originalTotalAmount?: number;
+  collectedAmount?: number;
+  eligibleRefundAmount?: number;
+  pendingItemActionCount?: number;
+  itemCancellations?: OrderItemCancellationRecord[];
+
   // Paid reservation advance claimed against this order.
   reservationCreditApplied?: number;
 
@@ -155,6 +270,9 @@ luckyDrawEligibleSubtotal?: number;
   reservationId?: string;
   queueEntryId?: string;
   gamingSessionId?: string;
+  inventoryDeducted?: boolean;
+  priority?: KitchenPriority;
+  priorityUpdatedAt?: string;
 
   createdAt: string;
   updatedAt: string;

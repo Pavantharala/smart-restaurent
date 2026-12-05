@@ -9,6 +9,7 @@ import { Link, Outlet, useLocation } from "react-router-dom";
 
 import { useSettings } from "../context/SettingsContext";
 import { useCart } from "../context/CartContext";
+import { useOrder } from "../context/OrderContext";
 import WelcomeSplash from "../components/customer/WelcomeSplash";
 
 import "./CustomerLayout.css";
@@ -36,7 +37,15 @@ function RouteLoader() {
 export default function CustomerLayout() {
   const { settings } = useSettings();
   const { itemCount } = useCart();
+  const { orders } = useOrder();
   const { pathname } = useLocation();
+
+  const orderNeedingItemAction = orders.find(
+    (order) =>
+      order.status !== "completed" &&
+      order.status !== "cancelled" &&
+      (order.pendingItemActionCount ?? 0) > 0,
+  );
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -83,6 +92,44 @@ export default function CustomerLayout() {
       </header>
 
       <div className="customer-content">
+        {orderNeedingItemAction && (
+          <div
+            role="status"
+            style={{
+              background: "#fffbeb",
+              borderBottom: "1px solid #f59e0b",
+              padding: "10px 18px",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "10px",
+              fontSize: "13px",
+              color: "#92400e",
+            }}
+          >
+            <span>
+              <strong>Item Unavailable Notice:</strong>{" "}
+              {orderNeedingItemAction.pendingItemActionCount} item(s) on Order #
+              {orderNeedingItemAction.id} became unavailable. Your bill has been
+              adjusted — review and continue or add a replacement.
+            </span>
+            <Link
+              to={`/orders/${encodeURIComponent(orderNeedingItemAction.id)}`}
+              style={{
+                padding: "6px 12px",
+                borderRadius: "8px",
+                background: "#b45309",
+                color: "#ffffff",
+                fontWeight: 700,
+                textDecoration: "none",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Review Order →
+            </Link>
+          </div>
+        )}
         <Suspense fallback={<RouteLoader />}>
           <Outlet />
         </Suspense>

@@ -1,0 +1,219 @@
+﻿
+src\context\AuthContext.tsx:71:    const saved = 
+sessionStorage.getItem(STORAGE_KEY);
+src\context\AuthContext.tsx:112:  const userDocument = await 
+getDoc(
+src\context\AuthContext.tsx:113:    doc(db, "users", uid),
+src\context\AuthContext.tsx:294:      sessionStorage.setItem(
+src\context\AuthContext.tsx:326:        
+sessionStorage.removeItem(STORAGE_KEY);
+src\context\AuthContext.tsx:490:        
+sessionStorage.removeItem(STORAGE_KEY);
+src\context\CartContext.tsx:10:// - Cart persistence using 
+localStorage
+src\context\CartContext.tsx:198:      const savedCart = 
+localStorage.getItem(CART_STORAGE_KEY);
+src\context\CartContext.tsx:228:      localStorage.setItem(
+src\context\CustomerContext.tsx:75:    const stored = 
+localStorage.getItem(CUSTOMER_STORAGE_KEY);
+src\context\CustomerContext.tsx:124:        
+localStorage.setItem(
+src\context\CustomerContext.tsx:129:        
+localStorage.removeItem(CUSTOMER_STORAGE_KEY);
+src\context\GamingContext.tsx:107:// Validate saved data 
+before trusting localStorage.
+src\context\GamingContext.tsx:180:    const saved = 
+localStorage.getItem(
+src\context\GamingContext.tsx:262:        
+localStorage.setItem(
+src\context\LuckyDrawContext.tsx:18:  
+subscribeToAdminLuckyDrawEntries,
+src\context\LuckyDrawContext.tsx:19:  
+subscribeToCustomerLuckyDrawEntries,
+src\context\LuckyDrawContext.tsx:27:  
+subscribeToLuckyDrawCampaign,
+src\context\LuckyDrawContext.tsx:32:  
+subscribeToLuckyDrawWinner,
+src\context\LuckyDrawContext.tsx:78:    const saved = 
+localStorage.getItem(key);
+src\context\LuckyDrawContext.tsx:93:    
+localStorage.setItem(key, JSON.stringify(value));
+src\context\LuckyDrawContext.tsx:287:    return 
+subscribeToLuckyDrawCampaign(
+src\context\LuckyDrawContext.tsx:316:        return 
+subscribeToAdminLuckyDrawEntries(
+src\context\LuckyDrawContext.tsx:322:      return 
+subscribeToCustomerLuckyDrawEntries(
+src\context\LuckyDrawContext.tsx:343:  return 
+subscribeToLuckyDrawWinner(
+src\context\MenuContext.tsx:10:// - Existing menu and 
+localStorage data
+src\context\MenuContext.tsx:37:  subscribeToMenu,
+src\context\MenuContext.tsx:789:          
+localStorage.getItem(MENU_STORAGE_KEY);
+src\context\MenuContext.tsx:794:          
+localStorage.setItem(
+src\context\MenuContext.tsx:799:          
+localStorage.setItem(
+src\context\MenuContext.tsx:812:          
+localStorage.setItem(
+src\context\MenuContext.tsx:817:          
+localStorage.setItem(
+src\context\MenuContext.tsx:827:            
+localStorage.getItem(
+src\context\MenuContext.tsx:840:        localStorage.setItem(
+src\context\MenuContext.tsx:845:        localStorage.setItem(
+src\context\MenuContext.tsx:867:      localStorage.setItem(
+src\context\MenuContext.tsx:872:      localStorage.setItem(
+src\context\MenuContext.tsx:895:    const unsubscribe = 
+subscribeToMenu(
+src\context\OrderContext.tsx:14:  subscribeToCustomerOrders,
+src\context\OrderContext.tsx:15:  subscribeToStaffOrders,
+src\context\OrderContext.tsx:138:// Existing localStorage 
+orders are kept as legacy records.
+src\context\OrderContext.tsx:142:    const stored = 
+localStorage.getItem(ORDERS_STORAGE_KEY);
+src\context\OrderContext.tsx:480:  // Historical 
+localStorage orders are read-only.
+src\context\OrderContext.tsx:603:      return 
+subscribeToStaffOrders(
+src\context\OrderContext.tsx:609:    return 
+subscribeToCustomerOrders(
+src\context\QueueContext.tsx:234:      const saved = 
+localStorage.getItem(QUEUE_STORAGE_KEY);
+src\context\QueueContext.tsx:247:      
+localStorage.setItem(QUEUE_STORAGE_KEY, 
+JSON.stringify(updatedQueue));
+src\context\QueueContext.tsx:1551:          
+localStorage.getItem(ORDERS_STORAGE_KEY) || "[]",
+src\context\ReservationContext.tsx:496:        const stored 
+= localStorage.getItem(
+src\context\ReservationContext.tsx:528:      
+localStorage.setItem(
+src\context\SettingsContext.tsx:16:  
+subscribeToPublicSettings,
+src\context\SettingsContext.tsx:445:    const stored = 
+localStorage.getItem(SETTINGS_STORAGE_KEY);
+src\context\SettingsContext.tsx:474:    localStorage.setItem(
+src\context\SettingsContext.tsx:563:    const unsubscribe = 
+subscribeToPublicSettings(
+src\context\TableContext.tsx:131:    const storedOrders = 
+localStorage.getItem(ORDERS_STORAGE_KEY);
+src\context\TableContext.tsx:253:    const savedTables = 
+localStorage.getItem(TABLE_STATUS_KEY);
+src\context\TableContext.tsx:446:      localStorage.setItem(
+src\context\TableContext.tsx:485:      localStorage.setItem(
+src\context\TableContext.tsx:509:      
+localStorage.removeItem(TABLE_SESSION_KEY);
+src\context\TableContext.tsx:524:      localStorage.setItem(
+src\context\TableContext.tsx:662:      const saved = 
+localStorage.getItem(TABLE_SESSION_KEY);
+src\context\TableContext.tsx:670:          
+localStorage.removeItem(TABLE_SESSION_KEY);
+src\context\TableContext.tsx:680:        
+localStorage.removeItem(TABLE_SESSION_KEY);
+src\context\TableContext.tsx:1214:        const saved = 
+localStorage.getItem(TABLE_SESSION_KEY);
+src\context\TableContext.tsx:1419:      const saved = 
+localStorage.getItem(TABLE_SESSION_KEY);
+src\services\luckyDrawCampaignFirestore.ts:4:  onSnapshot,
+src\services\luckyDrawCampaignFirestore.ts:23:export 
+function subscribeToLuckyDrawCampaign(
+src\services\luckyDrawCampaignFirestore.ts:28:  const 
+campaignRef = doc(
+src\services\luckyDrawCampaignFirestore.ts:34:  return 
+onSnapshot(
+src\services\luckyDrawCampaignFirestore.ts:73:  const 
+campaignRef = doc(
+src\services\luckyDrawCampaignFirestore.ts:79:  await 
+setDoc(campaignRef, {
+src\services\luckyDrawFirestore.ts:5:  onSnapshot,
+src\services\luckyDrawFirestore.ts:155:  const orderRef = 
+doc(
+src\services\luckyDrawFirestore.ts:161:  const settingsRef = 
+doc(
+src\services\luckyDrawFirestore.ts:167:  const campaignRef = 
+doc(
+src\services\luckyDrawFirestore.ts:175:  const entryRef = 
+doc(
+src\services\luckyDrawFirestore.ts:181:  return 
+runTransaction(db, async (transaction) => {
+src\services\luckyDrawFirestore.ts:415:export function 
+subscribeToCustomerLuckyDrawEntries(
+src\services\luckyDrawFirestore.ts:428:    collection(db, 
+ENTRIES_COLLECTION),
+src\services\luckyDrawFirestore.ts:432:  return onSnapshot(
+src\services\luckyDrawFirestore.ts:450:export function 
+subscribeToAdminLuckyDrawEntries(
+src\services\luckyDrawFirestore.ts:454:  return onSnapshot(
+src\services\luckyDrawFirestore.ts:455:    collection(db, 
+ENTRIES_COLLECTION),
+src\services\luckyDrawWinnerFirestore.ts:3:  onSnapshot,
+src\services\luckyDrawWinnerFirestore.ts:22:export function 
+subscribeToLuckyDrawWinner(
+src\services\luckyDrawWinnerFirestore.ts:26:  const 
+winnerRef = doc(
+src\services\luckyDrawWinnerFirestore.ts:32:  return 
+onSnapshot(
+src\services\luckyDrawWinnerFirestore.ts:71:  const 
+winnerRef = doc(
+src\services\luckyDrawWinnerFirestore.ts:77:  await 
+setDoc(winnerRef, {
+src\services\menuFirestore.ts:6:  onSnapshot,
+src\services\menuFirestore.ts:77:export function 
+subscribeToMenu(
+src\services\menuFirestore.ts:81:  const menuRef = 
+collection(db, MENU_COLLECTION);
+src\services\menuFirestore.ts:83:  return onSnapshot(
+src\services\menuFirestore.ts:136:  const itemRef = doc(
+src\services\menuFirestore.ts:148:  await setDoc(itemRef, 
+firestoreData);
+src\services\menuFirestore.ts:207:    doc(db, 
+MENU_COLLECTION, itemIds[index]),
+src\services\menuFirestore.ts:210:  return 
+runTransaction(db, async (transaction) => {
+src\services\menuFirestore.ts:275:  const itemRef = doc(
+src\services\menuFirestore.ts:281:  await deleteDoc(itemRef);
+src\services\orderFirestore.ts:6:  onSnapshot,
+src\services\orderFirestore.ts:96:  const orderRef = doc(db, 
+ORDERS_COLLECTION, prepared.id);
+src\services\orderFirestore.ts:98:  await runTransaction(db, 
+async (transaction) => {
+src\services\orderFirestore.ts:114:  const orderRef = 
+doc(db, ORDERS_COLLECTION, prepared.id);
+src\services\orderFirestore.ts:118:  const existingOrder = 
+await getDoc(orderRef);
+src\services\orderFirestore.ts:128:  await 
+updateDoc(orderRef, orderFields);
+src\services\orderFirestore.ts:140:  const orderRef = 
+doc(db, ORDERS_COLLECTION, orderId);
+src\services\orderFirestore.ts:142:  return 
+runTransaction(db, async (transaction) => {
+src\services\orderFirestore.ts:197:  const orderRef = 
+doc(db, ORDERS_COLLECTION, orderId);
+src\services\orderFirestore.ts:198:  const existingOrder = 
+await getDoc(orderRef);
+src\services\orderFirestore.ts:208:  await 
+updateDoc(orderRef, {
+src\services\orderFirestore.ts:216:export function 
+subscribeToCustomerOrders(
+src\services\orderFirestore.ts:222:    collection(db, 
+ORDERS_COLLECTION),
+src\services\orderFirestore.ts:226:  return onSnapshot(
+src\services\orderFirestore.ts:241:export function 
+subscribeToStaffOrders(
+src\services\orderFirestore.ts:245:  return onSnapshot(
+src\services\orderFirestore.ts:246:    collection(db, 
+ORDERS_COLLECTION),
+src\services\settingsFirestore.ts:4:  onSnapshot,
+src\services\settingsFirestore.ts:22:export function 
+subscribeToPublicSettings(
+src\services\settingsFirestore.ts:27:  const settingsRef = 
+doc(
+src\services\settingsFirestore.ts:33:  return onSnapshot(
+src\services\settingsFirestore.ts:75:  const settingsRef = 
+doc(
+src\services\settingsFirestore.ts:81:  await 
+setDoc(settingsRef, {
+
+

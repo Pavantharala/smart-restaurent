@@ -28,6 +28,7 @@ import { useMenu } from "../../context/MenuContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useLuckyDraw } from "../../context/LuckyDrawContext";
 import { useOrder } from "../../context/OrderContext";
+import ProductReviewsSection from "../../components/reviews/ProductReviewsSection";
 import { formatCategoryName } from "../../data/categories";
 import { resolveMenuItemImage } from "../../utils/menuImages";
 
@@ -544,6 +545,17 @@ export default function HomePage() {
         )}
 
       </section>
+
+      {/* =====================================================
+          VERIFIED CUSTOMER REVIEWS
+      ===================================================== */}
+
+      <ProductReviewsSection
+        scope="restaurant"
+        title={`Guest Ratings for ${settings.restaurantName}`}
+        subtitle="Reviews from verified completed cafe visits."
+        limitCount={4}
+      />
 
       {/* =====================================================
           5. CUSTOMER ACTIVITIES

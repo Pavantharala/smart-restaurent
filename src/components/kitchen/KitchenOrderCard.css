@@ -337,3 +337,141 @@
   font-size: 13px;
   opacity: 0.9;
 }
+
+/* ============================================================
+   KDS PRIORITY, WAIT TIME & ITEM PREP CONTROLS (PHASE 9)
+   ============================================================ */
+
+.kitchen-order-card.priority-rush {
+  border-color: #dc2626;
+  box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.14);
+}
+
+.kitchen-order-card.priority-priority {
+  border-color: #d97706;
+  box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.12);
+}
+
+.kitchen-kds-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.kitchen-priority-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.kitchen-priority-badge.rush {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.kitchen-priority-badge.priority {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.kitchen-priority-badge.normal {
+  background: #f5f5f4;
+  color: #57534e;
+}
+
+.kitchen-wait-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(128, 128, 128, 0.12);
+}
+
+.kitchen-wait-badge.overdue {
+  background: #fef2f2;
+  color: #b91c1c;
+}
+
+.kitchen-priority-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.kitchen-priority-btn {
+  border: 1px solid rgba(128, 128, 128, 0.35);
+  background: transparent;
+  color: inherit;
+  border-radius: 7px;
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.kitchen-priority-btn.active {
+  background: #1c1917;
+  color: #ffffff;
+  border-color: #1c1917;
+}
+
+.kitchen-priority-btn.active.rush {
+  background: #dc2626;
+  border-color: #dc2626;
+}
+
+.kitchen-priority-btn.active.priority {
+  background: #d97706;
+  border-color: #d97706;
+}
+
+.kitchen-prep-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+}
+
+.kitchen-prep-btn {
+  border: 1px solid rgba(128, 128, 128, 0.3);
+  background: #ffffff;
+  color: #44403c;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.kitchen-prep-btn.active-queued {
+  background: #f5f5f4;
+  border-color: #78716c;
+  color: #292524;
+}
+
+.kitchen-prep-btn.active-preparing {
+  background: #dbeafe;
+  border-color: #2563eb;
+  color: #1e40af;
+}
+
+.kitchen-prep-btn.active-ready {
+  background: #dcfce7;
+  border-color: #16a34a;
+  color: #166534;
+}
+
+.kitchen-prep-btn.active-completed {
+  background: #166534;
+  border-color: #166534;
+  color: #ffffff;
+}

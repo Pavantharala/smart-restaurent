@@ -96,6 +96,15 @@ const AdminQueuePage = lazy(() => import("./pages/admin/AdminQueuePage"));
 const AdminCustomersPage = lazy(() => import("./pages/admin/AdminCustomersPage"));
 const AdminSettingsPage = lazy(() => import("./pages/admin/AdminSettingsPage"));
 const AdminLuckyDrawPage = lazy(() => import("./pages/admin/AdminLuckyDrawPage"));
+const AdminKitchenPage = lazy(() => import("./pages/admin/AdminKitchenPage"));
+const AdminInventoryPage = lazy(() => import("./pages/admin/AdminInventoryPage"));
+const AdminPosPage = lazy(() => import("./pages/admin/AdminPosPage"));
+const AdminPaymentsPage = lazy(() => import("./pages/admin/AdminPaymentsPage"));
+const AdminReviewsPage = lazy(() => import("./pages/admin/AdminReviewsPage"));
+const AdminReservationsQueuePage = lazy(() => import("./pages/admin/AdminReservationsQueuePage"));
+const AdminReportsPage = lazy(() => import("./pages/admin/AdminReportsPage"));
+const AdminStaffPage = lazy(() => import("./pages/admin/AdminStaffPage"));
+const AdminLogsPage = lazy(() => import("./pages/admin/AdminLogsPage"));
 
 // =========================================================
 // GLOBAL STYLES
@@ -329,6 +338,7 @@ function App() {
               path="orders/:orderId"
               element={<AdminOrderDetailsPage />}
             />
+            <Route path="pos" element={<AdminPosPage />} />
 
             <Route path="tables" element={<TablesPage />} />
             <Route path="queue" element={<QueueManagementPage />} />
@@ -389,6 +399,13 @@ function App() {
               element={<AdminOrderDetailsPage />}
             />
 
+            {/* Kitchen & operations */}
+            <Route path="kitchen" element={<AdminKitchenPage />} />
+            <Route path="inventory" element={<AdminInventoryPage />} />
+            <Route path="pos" element={<AdminPosPage />} />
+            <Route path="payments" element={<AdminPaymentsPage />} />
+            <Route path="reviews" element={<AdminReviewsPage />} />
+
             {/* Table management */}
             <Route path="tables" element={<AdminTablesPage />} />
 
@@ -398,7 +415,11 @@ function App() {
               element={<AdminLuckyDrawPage />}
             />
 
-            {/* Reservation management */}
+            {/* Reservation, Queue & Gaming management */}
+            <Route
+              path="reservations-queue"
+              element={<AdminReservationsQueuePage />}
+            />
             <Route
               path="reservations"
               element={<AdminReservationsPage />}
@@ -413,6 +434,11 @@ function App() {
               path="customers"
               element={<AdminCustomersPage />}
             />
+
+            {/* Business reports, staff & logs */}
+            <Route path="reports" element={<AdminReportsPage />} />
+            <Route path="staff" element={<AdminStaffPage />} />
+            <Route path="logs" element={<AdminLogsPage />} />
 
             {/* Application settings */}
             <Route

@@ -36,9 +36,12 @@ import {
 import {
   isStaffCounterItem,
   orderRequiresKitchen,
-  partitionOrderItems,
+  partitionOrderItemsWithIndex,
 } from "../../utils/kitchenItems";
+import { isItemUnavailableOrCancelled } from "../../utils/orderCancellation";
 import OrderItemThumbnail from "../../components/orders/OrderItemThumbnail";
+import MarkItemUnavailableButton from "../../components/orders/MarkItemUnavailableButton";
+import ManualPaymentVerifyPanel from "../../components/orders/ManualPaymentVerifyPanel";
 
 // ==========================================================
 // FORMAT HELPERS
@@ -198,76 +201,208 @@ export default function AdminOrderDetailsPage() {
   const { role } = useAuth();
   const { getItemById } = useMenu();
 
+  const {
+    getOrderById,
+    updateOrderStatus,
+    cancelOrder,
+    confirmPayment,
+    confirmSplitPayment,
+    confirmAdditionalPayment,
+    updateAdditionalBatchStatus,
+    markOrderItemUnavailable,
+    acknowledgeItemCancellation,
+  } = useOrder();
+
   function renderOrderItemRow(
     item: NonNullable<ReturnType<typeof getOrderById>>["items"][number],
     index: number,
-    compact = false,
+    options?: {
+      compact?: boolean;
+      targetType?: "original" | "batch";
+      batchId?: string;
+      canModify?: boolean;
+    },
   ) {
+    const compact = options?.compact ?? false;
     const isStaffItem = isStaffCounterItem(item, getItemById);
+    const isCancelledOrUnavailable = isItemUnavailableOrCancelled(item);
+    const isAwaitingCustomer =
+      item.itemStatus === "unavailable" && !item.customerAcknowledgedAt;
 
     return (
       <div
-        key={`${item.menuItemId}-${item.name}-${index}`}
+        key={`${item.lineId ?? item.menuItemId}-${item.name}-${index}`}
         style={{
           display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: compact ? "12px" : "16px",
-          padding: compact ? "8px 0" : "10px 0",
+          flexDirection: "column",
+          gap: "8px",
+          padding: compact ? "10px 8px" : "12px 10px",
           borderBottom: compact ? "1px solid #e5e5e5" : "1px solid #eee",
+          ...(isCancelledOrUnavailable
+            ? {
+                background: "rgba(180, 35, 24, 0.04)",
+                borderRadius: "8px",
+              }
+            : {}),
         }}
       >
         <div
           style={{
             display: "flex",
-            alignItems: "center",
-            gap: "12px",
-            minWidth: 0,
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+            gap: compact ? "12px" : "16px",
           }}
         >
-          <OrderItemThumbnail item={item} size={compact ? "sm" : "md"} />
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "12px",
+              minWidth: 0,
+            }}
+          >
+            <OrderItemThumbnail item={item} size={compact ? "sm" : "md"} />
 
-          <div>
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                flexWrap: "wrap",
-                gap: "8px",
-              }}
-            >
-              <strong>{item.name}</strong>
-              {isStaffItem && (
-                <span
+            <div>
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  flexWrap: "wrap",
+                  gap: "8px",
+                }}
+              >
+                <strong
+                  style={
+                    isCancelledOrUnavailable
+                      ? { textDecoration: "line-through", opacity: 0.72 }
+                      : undefined
+                  }
+                >
+                  {item.name}
+                </strong>
+                {isStaffItem && (
+                  <span
+                    style={{
+                      padding: "2px 8px",
+                      borderRadius: "999px",
+                      background: "rgba(217, 119, 6, 0.14)",
+                      color: "#92400e",
+                      fontSize: "11px",
+                      fontWeight: 700,
+                    }}
+                  >
+                    Staff Counter • Drinks / Desserts
+                  </span>
+                )}
+                {isCancelledOrUnavailable && (
+                  <span
+                    style={{
+                      padding: "2px 8px",
+                      borderRadius: "999px",
+                      background: isAwaitingCustomer
+                        ? "rgba(217, 119, 6, 0.16)"
+                        : "rgba(180, 35, 24, 0.12)",
+                      color: isAwaitingCustomer ? "#92400e" : "#991b1b",
+                      fontSize: "11px",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {isAwaitingCustomer
+                      ? "Unavailable · Awaiting Customer"
+                      : "Item Cancelled"}
+                  </span>
+                )}
+              </div>
+
+              <p
+                style={{
+                  margin: "4px 0 0",
+                  color: "#666",
+                  ...(compact ? { fontSize: "13px" } : {}),
+                }}
+              >
+                Quantity: {item.quantity}
+              </p>
+
+              {isCancelledOrUnavailable && item.cancellationReason && (
+                <p
                   style={{
-                    padding: "2px 8px",
-                    borderRadius: "999px",
-                    background: "rgba(217, 119, 6, 0.14)",
-                    color: "#92400e",
-                    fontSize: "11px",
-                    fontWeight: 700,
+                    margin: "4px 0 0",
+                    fontSize: "12px",
+                    color: "#991b1b",
                   }}
                 >
-                  Staff Counter • Drinks / Desserts
-                </span>
+                  Reason: {item.cancellationReason}
+                  {item.cancelledByRole ? ` (${item.cancelledByRole})` : ""}
+                </p>
               )}
             </div>
+          </div>
 
-            <p
-              style={{
-                margin: "4px 0 0",
-                color: "#666",
-                ...(compact ? { fontSize: "13px" } : {}),
-              }}
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              alignItems: "flex-end",
+              gap: "6px",
+            }}
+          >
+            <strong
+              style={
+                isCancelledOrUnavailable
+                  ? { textDecoration: "line-through", opacity: 0.7 }
+                  : undefined
+              }
             >
-              Quantity: {item.quantity}
-            </p>
+              {formatCurrency(item.unitPrice * item.quantity)}
+            </strong>
+
+            {options?.canModify && !isCancelledOrUnavailable && order && (
+              <MarkItemUnavailableButton
+                itemName={item.name}
+                compact
+                onConfirm={async (reason) => {
+                  await markOrderItemUnavailable({
+                    orderId: order.id,
+                    targetType: options.targetType ?? "original",
+                    batchId: options.batchId,
+                    itemIndex: index,
+                    reason,
+                  });
+                }}
+              />
+            )}
+
+            {options?.canModify && isAwaitingCustomer && order && (
+              <button
+                type="button"
+                onClick={() =>
+                  void acknowledgeItemCancellation({
+                    orderId: order.id,
+                    targetType: options.targetType ?? "original",
+                    batchId: options.batchId,
+                    itemIndex: index,
+                  })
+                }
+                style={{
+                  padding: "5px 10px",
+                  borderRadius: "8px",
+                  border: "1px solid #d1d5db",
+                  background: "#ffffff",
+                  color: "#1f2937",
+                  font: "inherit",
+                  fontSize: "11px",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Accept for Walk-in Guest
+              </button>
+            )}
           </div>
         </div>
-
-        <strong>
-          {formatCurrency(item.unitPrice * item.quantity)}
-        </strong>
       </div>
     );
   }
@@ -276,13 +411,6 @@ export default function AdminOrderDetailsPage() {
   // Staff returns to the Staff Dashboard.
   const ordersBackPath =
   role === "admin" ? "/admin/orders" : "/staff/orders";
-  const {
-    getOrderById,
-    updateOrderStatus,
-    cancelOrder,
-    confirmAdditionalPayment,
-    updateAdditionalBatchStatus,
-  } = useOrder();
 
   const order = orderId
     ? getOrderById(orderId)
@@ -381,71 +509,6 @@ export default function AdminOrderDetailsPage() {
         error instanceof Error
           ? error.message
           : "Failed to save the order status.",
-      );
-    }
-  }
-
-  // ========================================================
-  // CONFIRM ADDITIONAL BATCH PAYMENT
-  // ========================================================
-
-  async function handleAdditionalPaymentConfirmation(
-    batch: OrderAdditionBatch,
-  ) {
-    if (batch.paymentMethod === "card") {
-      window.alert(
-        "Card payment cannot be manually confirmed. A live card payment verification integration is required.",
-      );
-
-      return;
-    }
-
-    if (
-      batch.status !== "payment-pending" ||
-      batch.paymentStatus !== "pending"
-    ) {
-      window.alert(
-        "This additional batch is not awaiting payment confirmation.",
-      );
-
-      return;
-    }
-
-    const confirmed = window.confirm(
-      [
-        `Verify payment for additional items in order ${currentOrder.id}?`,
-        "",
-        `Batch: ${batch.id}`,
-        `Method: ${formatPaymentMethod(batch.paymentMethod)}`,
-        `Amount: ${formatCurrency(batch.totalAmount)}`,
-        "",
-        "Only confirm after independently verifying that the payment was received.",
-      ].join("\n"),
-    );
-
-    if (!confirmed) return;
-
-    try {
-      const success = await confirmAdditionalPayment(
-        currentOrder.id,
-        batch.id,
-      );
-
-      if (!success) {
-        window.alert(
-          "Additional payment could not be confirmed. Check the payment status and your staff permissions.",
-        );
-      }
-    } catch (error) {
-      console.error(
-        "Smart Cafe: Additional payment confirmation failed:",
-        error,
-      );
-
-      window.alert(
-        error instanceof Error
-          ? error.message
-          : "Failed to confirm additional payment.",
       );
     }
   }
@@ -748,10 +811,55 @@ export default function AdminOrderDetailsPage() {
           {formatCurrency(currentOrder.totalAmount)}
         </p>
 
+        {currentOrder.paymentReference && (
+          <p>
+            <strong>Transaction Reference / UTR:</strong>{" "}
+            <code>{currentOrder.paymentReference}</code>
+          </p>
+        )}
+
+        {currentOrder.paymentVerificationStatus && (
+          <p>
+            <strong>Verification Status:</strong>{" "}
+            {currentOrder.paymentVerificationStatus.replace(/-/g, " ")}
+          </p>
+        )}
+
+        {currentOrder.paymentStatus === "paid" &&
+          currentOrder.verifiedByEmail && (
+            <p style={{ fontSize: "13px", color: "#166534" }}>
+              <strong>Verified by:</strong> {currentOrder.verifiedByEmail}
+              {currentOrder.verifiedAt
+                ? ` on ${formatDate(currentOrder.verifiedAt)}`
+                : ""}
+              {currentOrder.collectedAmount !== undefined
+                ? ` • Collected: ${formatCurrency(currentOrder.collectedAmount)}`
+                : ""}
+            </p>
+          )}
+
+        {!isOrderTerminal &&
+          currentOrder.paymentStatus === "pending" &&
+          (role === "staff" || role === "admin") && (
+            <ManualPaymentVerifyPanel
+              orderId={currentOrder.id}
+              method={currentOrder.paymentMethod}
+              expectedAmount={currentOrder.totalAmount}
+              customerReference={currentOrder.paymentReference}
+              verificationStatus={currentOrder.paymentVerificationStatus}
+              buttonLabel={`Confirm ${formatPaymentMethod(currentOrder.paymentMethod)} Payment`}
+              onConfirm={(details) => confirmPayment(currentOrder.id, details)}
+              onConfirmSplit={(split) =>
+                confirmSplitPayment(currentOrder.id, split)
+              }
+            />
+          )}
+
         <p
           style={{
             color: "#666",
             fontSize: "13px",
+            marginTop: "12px",
             marginBottom: 0,
           }}
         >
@@ -795,10 +903,8 @@ export default function AdminOrderDetailsPage() {
           <p>No original order items found.</p>
         ) : (
           (() => {
-            const { kitchenItems, staffCounterItems } = partitionOrderItems(
-              currentOrder.items,
-              getItemById,
-            );
+            const { kitchenItems, staffCounterItems } =
+              partitionOrderItemsWithIndex(currentOrder.items, getItemById);
 
             return (
               <div style={{ display: "grid", gap: "14px" }}>
@@ -821,8 +927,11 @@ export default function AdminOrderDetailsPage() {
                       Non-Kitchen Items (Staff: Cooldrinks &amp; Desserts)
                     </h3>
                     <div style={{ display: "grid", gap: "6px" }}>
-                      {staffCounterItems.map((item, index) =>
-                        renderOrderItemRow(item, index),
+                      {staffCounterItems.map(({ item, originalIndex }) =>
+                        renderOrderItemRow(item, originalIndex, {
+                          targetType: "original",
+                          canModify: !isOrderTerminal,
+                        }),
                       )}
                     </div>
                   </div>
@@ -841,8 +950,11 @@ export default function AdminOrderDetailsPage() {
                         Kitchen Items (Food)
                       </h3>
                     )}
-                    {kitchenItems.map((item, index) =>
-                      renderOrderItemRow(item, index),
+                    {kitchenItems.map(({ item, originalIndex }) =>
+                      renderOrderItemRow(item, originalIndex, {
+                        targetType: "original",
+                        canModify: !isOrderTerminal,
+                      }),
                     )}
                   </div>
                 )}
@@ -952,9 +1064,60 @@ export default function AdminOrderDetailsPage() {
                     }}
                   >
                     <div>
-                      <h3 style={{ margin: "0 0 6px" }}>
-                        Additional Batch {index + 1}
+                      <h3 style={{ margin: "0 0 6px", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                        <span>
+                          {batch.isReplacement
+                            ? `Replacement Batch ${index + 1}`
+                            : `Additional Batch ${index + 1}`}
+                        </span>
+                        {batch.serviceType === "takeaway" ? (
+                          <span
+                            style={{
+                              fontSize: "11px",
+                              fontWeight: 700,
+                              padding: "3px 9px",
+                              borderRadius: "999px",
+                              background: "#fef3c7",
+                              color: "#92400e",
+                              border: "1px solid #f59e0b",
+                            }}
+                          >
+                            TAKEAWAY PARCEL (AFTER DINING)
+                          </span>
+                        ) : currentOrder.type === "dine-in" ? (
+                          <span
+                            style={{
+                              fontSize: "11px",
+                              fontWeight: 700,
+                              padding: "3px 9px",
+                              borderRadius: "999px",
+                              background: "#e0f2fe",
+                              color: "#075985",
+                            }}
+                          >
+                            SERVE AT TABLE
+                          </span>
+                        ) : null}
                       </h3>
+
+                      {batch.isReplacement && (
+                        <p
+                          style={{
+                            margin: "0 0 4px",
+                            fontSize: "12px",
+                            fontWeight: 700,
+                            color: "#92400e",
+                          }}
+                        >
+                          Customer-Approved Replacement
+                          {batch.replacesItemNames?.length
+                            ? ` for: ${batch.replacesItemNames.join(", ")}`
+                            : ""}
+                          {(batch.cancelledCreditApplied ?? 0) > 0
+                            ? ` • Credit Applied: ${formatCurrency(batch.cancelledCreditApplied ?? 0)}`
+                            : ""}
+                        </p>
+                      )}
 
                       <p
                         style={{
@@ -979,7 +1142,13 @@ export default function AdminOrderDetailsPage() {
 
                   <div style={{ display: "grid", gap: "8px" }}>
                     {batch.items.map((item, itemIndex) =>
-                      renderOrderItemRow(item, itemIndex, true),
+                      renderOrderItemRow(item, itemIndex, {
+                        compact: true,
+                        targetType: "batch",
+                        batchId: batch.id,
+                        canModify:
+                          !isOrderTerminal && batch.status !== "cancelled",
+                      }),
                     )}
                   </div>
 
@@ -1036,26 +1205,55 @@ export default function AdminOrderDetailsPage() {
                       {formatDate(batch.updatedAt)}
                     </p>
 
+                    {(currentOrder.batchPaymentReferences?.[batch.id]?.reference ||
+                      batch.paymentReference) && (
+                      <p>
+                        <strong>Batch UPI Ref / UTR:</strong>{" "}
+                        <code>
+                          {currentOrder.batchPaymentReferences?.[batch.id]
+                            ?.reference || batch.paymentReference}
+                        </code>
+                      </p>
+                    )}
+
+                    {batch.paymentStatus === "paid" &&
+                      batch.verifiedByEmail && (
+                        <p style={{ fontSize: "13px", color: "#166534" }}>
+                          <strong>Verified by:</strong> {batch.verifiedByEmail}
+                          {batch.verifiedAt
+                            ? ` on ${formatDate(batch.verifiedAt)}`
+                            : ""}
+                          {batch.collectedAmount !== undefined
+                            ? ` • Collected: ${formatCurrency(batch.collectedAmount)}`
+                            : ""}
+                        </p>
+                      )}
+
                     {/* Confirm payment */}
 
                     {canConfirmPayment && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleAdditionalPaymentConfirmation(
-                            batch,
+                      <ManualPaymentVerifyPanel
+                        orderId={currentOrder.id}
+                        method={batch.paymentMethod}
+                        expectedAmount={batch.totalAmount}
+                        customerReference={
+                          currentOrder.batchPaymentReferences?.[batch.id]
+                            ?.reference || batch.paymentReference
+                        }
+                        verificationStatus={
+                          currentOrder.batchPaymentReferences?.[batch.id]
+                            ?.verificationStatus ||
+                          batch.paymentVerificationStatus
+                        }
+                        buttonLabel="Confirm Additional Payment"
+                        onConfirm={(details) =>
+                          confirmAdditionalPayment(
+                            currentOrder.id,
+                            batch.id,
+                            details,
                           )
                         }
-                        style={{
-                          ...buttonStyle,
-                          background: "#166534",
-                          color: "#fff",
-                          border: "1px solid #166534",
-                          marginTop: "8px",
-                        }}
-                      >
-                        Confirm Additional Payment
-                      </button>
+                      />
                     )}
 
                     {/* Card payment warning */}
@@ -1173,45 +1371,134 @@ export default function AdminOrderDetailsPage() {
       </div>
 
       {/* ================================================== */}
-      {/* ORIGINAL BILL SUMMARY */}
+      {/* COMBINED & ORIGINAL BILL SUMMARY */}
       {/* ================================================== */}
 
-      <div
-        style={{
-          padding: "20px",
-          border: "1px solid #ddd",
-          borderRadius: "14px",
-          marginBottom: "20px",
-        }}
-      >
-        <h2>Original Order Bill Summary</h2>
+      {(() => {
+        const activeBatches = additionalBatches.filter(
+          (batch) => batch.status !== "cancelled",
+        );
+        const batchesSubtotal = activeBatches.reduce(
+          (sum, b) => sum + b.subtotal,
+          0,
+        );
+        const batchesTax = activeBatches.reduce(
+          (sum, b) => sum + b.taxAmount,
+          0,
+        );
+        const batchesTotal = activeBatches.reduce(
+          (sum, b) => sum + b.totalAmount,
+          0,
+        );
+        const combinedSubtotal = currentOrder.subtotal + batchesSubtotal;
+        const combinedTax = currentOrder.taxAmount + batchesTax;
+        const combinedTotal = currentOrder.totalAmount + batchesTotal;
+        const paidSoFar =
+          (currentOrder.paymentStatus === "paid"
+            ? currentOrder.collectedAmount ?? currentOrder.totalAmount
+            : 0) +
+          activeBatches
+            .filter((b) => b.paymentStatus === "paid")
+            .reduce((sum, b) => sum + (b.collectedAmount ?? b.totalAmount), 0);
+        const balanceDue = Math.max(
+          0,
+          Math.round((combinedTotal - paidSoFar) * 100) / 100,
+        );
 
-        <p>
-          <strong>Subtotal:</strong>{" "}
-          {formatCurrency(currentOrder.subtotal)}
-        </p>
+        return (
+          <div
+            style={{
+              padding: "20px",
+              border: "1px solid #ddd",
+              borderRadius: "14px",
+              marginBottom: "20px",
+            }}
+          >
+            <h2>
+              {activeBatches.length > 0
+                ? "Combined Order Bill Summary"
+                : "Original Order Bill Summary"}
+            </h2>
 
-        <p>
-          <strong>Tax:</strong>{" "}
-          {formatCurrency(currentOrder.taxAmount)}
-        </p>
+            {currentOrder.originalTotalAmount !== undefined &&
+              currentOrder.originalTotalAmount !== currentOrder.totalAmount && (
+                <p style={{ color: "#6b7280", fontSize: "13px" }}>
+                  <strong>Original Preserved Bill:</strong>{" "}
+                  <span style={{ textDecoration: "line-through" }}>
+                    {formatCurrency(currentOrder.originalTotalAmount)}
+                  </span>
+                </p>
+              )}
 
-        <h2>
-          Original Total:{" "}
-          {formatCurrency(currentOrder.totalAmount)}
-        </h2>
+            <p>
+              <strong>Original Order Subtotal + Tax:</strong>{" "}
+              {formatCurrency(currentOrder.subtotal)} +{" "}
+              {formatCurrency(currentOrder.taxAmount)} ={" "}
+              <strong>{formatCurrency(currentOrder.totalAmount)}</strong>
+            </p>
 
-        <p
-          style={{
-            color: "#666",
-            fontSize: "13px",
-          }}
-        >
-          Additional batch totals are displayed
-          separately above and are not added to or
-          substituted for the original order total.
-        </p>
-      </div>
+            {activeBatches.length > 0 && (
+              <>
+                <p>
+                  <strong>
+                    Added Items ({activeBatches.length}{" "}
+                    {activeBatches.length === 1 ? "batch" : "batches"}):
+                  </strong>{" "}
+                  {formatCurrency(batchesSubtotal)} +{" "}
+                  {formatCurrency(batchesTax)} tax ={" "}
+                  <strong>{formatCurrency(batchesTotal)}</strong>
+                </p>
+
+                <p>
+                  <strong>Combined Subtotal:</strong>{" "}
+                  {formatCurrency(combinedSubtotal)}
+                </p>
+
+                <p>
+                  <strong>Combined Tax (GST):</strong>{" "}
+                  {formatCurrency(combinedTax)}
+                </p>
+              </>
+            )}
+
+            <h2>
+              {activeBatches.length > 0
+                ? "Combined Grand Total: "
+                : "Updated Order Total: "}
+              {formatCurrency(combinedTotal)}
+            </h2>
+
+            <p style={{ fontSize: "14px", color: "#374151" }}>
+              <strong>Paid So Far:</strong> {formatCurrency(paidSoFar)} ·{" "}
+              <strong>Balance Due:</strong>{" "}
+              <span
+                style={{
+                  color: balanceDue > 0 ? "#b45309" : "#15803d",
+                  fontWeight: 700,
+                }}
+              >
+                {formatCurrency(balanceDue)}
+              </span>
+            </p>
+
+            {(currentOrder.eligibleRefundAmount ?? 0) > 0 && (
+              <p
+                style={{
+                  padding: "10px 12px",
+                  borderRadius: "8px",
+                  background: "rgba(180, 35, 24, 0.08)",
+                  color: "#991b1b",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                }}
+              >
+                Eligible Manual Refund (from collected payment):{" "}
+                {formatCurrency(currentOrder.eligibleRefundAmount ?? 0)}
+              </p>
+            )}
+          </div>
+        );
+      })()}
 
       {/* ================================================== */}
       {/* GAMING */}

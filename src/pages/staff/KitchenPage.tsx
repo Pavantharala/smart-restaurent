@@ -1,24 +1,5 @@
-
-// =========================================================
-// SMART CAFE - KITCHEN PAGE
-// =========================================================
-//
-// PURPOSE:
-// - Show active kitchen orders.
-// - Keep the newest orders at the top.
-// - Allow staff to filter orders by workflow status.
-// - Provide quick access to new and active orders.
-//
-// KITCHEN WORKFLOW:
-// Confirmed -> Accepted -> Preparing -> Ready -> Served
-//
-// IMPORTANT:
-// - Payment is handled separately.
-// - Payment status never blocks kitchen preparation.
-// - Completed orders are handled by the order lifecycle.
-// =========================================================
-
 import {
+  useEffect,
   useMemo,
   useState,
   type ReactNode,
@@ -27,60 +8,69 @@ import {
 import {
   Check,
   ChefHat,
-  PackageCheck,
-  Utensils,
   ClipboardList,
+  Flame,
+  History,
+  PackageCheck,
+  RefreshCw,
   RotateCcw,
+  Search,
+  Utensils,
 } from "lucide-react";
 
-import {
-  useOrder,
-} from "../../context/OrderContext";
+import { useOrder } from "../../context/OrderContext";
 import { useMenu } from "../../context/MenuContext";
-
+import { useAuth } from "../../context/AuthContext";
+import type { KitchenPrepStatus, KitchenPriority } from "../../types/Order";
 import {
   orderRequiresKitchen,
-  partitionOrderItems,
+  partitionOrderItemsWithIndex,
 } from "../../utils/kitchenItems";
-
 import KitchenOrderCard from "../../components/kitchen/KitchenOrderCard";
 
-// =========================================================
-// TYPES
-// =========================================================
-
+type KitchenViewMode = "active" | "history";
 type KitchenFilter =
   | "all"
   | "confirmed"
   | "accepted"
   | "preparing"
-  | "ready";
+  | "ready"
+  | "priority"
+  | "batches";
 
-// =========================================================
-// KITCHEN PAGE
-// =========================================================
+function priorityRank(priority?: KitchenPriority): number {
+  if (priority === "rush") return 3;
+  if (priority === "priority") return 2;
+  return 1;
+}
 
 export default function KitchenPage() {
+  const { role } = useAuth();
   const {
     orders,
     updateOrderStatus,
+    markOrderItemUnavailable,
+    updateKitchenItemPrepStatus,
+    updateOrderPriority,
   } = useOrder();
   const { getItemById } = useMenu();
 
-  const [activeFilter, setActiveFilter] =
-    useState<KitchenFilter>("all");
+  const [viewMode, setViewMode] = useState<KitchenViewMode>("active");
+  const [activeFilter, setActiveFilter] = useState<KitchenFilter>("all");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [currentTimeMs, setCurrentTimeMs] = useState(() => Date.now());
 
-  // =======================================================
-  // ACTIVE KITCHEN ORDERS
-  // =======================================================
-  //
-  // Sort newest first so staff can access recent orders
-  // immediately, even when there are hundreds of orders.
-  //
-  // Payment-pending, terminal, and staff-only orders
-  // (cooldrinks & desserts) are excluded from kitchen.
-  // =======================================================
+  // Refresh live ticket wait-time display every 30s cleanly outside render.
+  useEffect(() => {
+    const timerId = window.setInterval(() => {
+      setCurrentTimeMs(Date.now());
+    }, 30_000);
+    return () => window.clearInterval(timerId);
+  }, []);
 
+  const isRestrictedKitchenRole = role === "kitchen";
+
+  // Active KDS tickets sorted by Priority (Rush -> Priority -> Normal) then newest first
   const kitchenOrders = useMemo(() => {
     return orders
       .filter(
@@ -95,81 +85,118 @@ export default function KitchenPage() {
           orderRequiresKitchen(order, getItemById),
       )
       .sort((a, b) => {
+        const pDiff = priorityRank(b.priority) - priorityRank(a.priority);
+        if (pDiff !== 0) return pDiff;
         const timeDifference =
-          new Date(b.createdAt).getTime() -
-          new Date(a.createdAt).getTime();
-
-        // Use order ID as a stable fallback when timestamps match.
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
         return timeDifference !== 0
           ? timeDifference
           : b.id.localeCompare(a.id);
       });
   }, [orders, getItemById]);
 
-  // =======================================================
-  // SUMMARY COUNTS
-  // =======================================================
+  // History KDS tickets (completed, served, or cancelled kitchen orders)
+  const historyOrders = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return orders
+      .filter(
+        (order) =>
+          ["served", "completed", "cancelled"].includes(order.status) &&
+          orderRequiresKitchen(order, getItemById),
+      )
+      .filter((order) => {
+        if (!q) return true;
+        const matchOrder = order.id.toLowerCase().includes(q);
+        const matchGuest = (order.customer?.name ?? "").toLowerCase().includes(q);
+        const matchItem = order.items.some((i) =>
+          i.name.toLowerCase().includes(q),
+        );
+        return matchOrder || matchGuest || matchItem;
+      })
+      .sort(
+        (a, b) =>
+          new Date(b.updatedAt || b.createdAt).getTime() -
+          new Date(a.updatedAt || a.createdAt).getTime(),
+      )
+      .slice(0, 60);
+  }, [orders, getItemById, searchTerm]);
 
+  // Summary counts & real-time notification metrics
   const confirmedCount = kitchenOrders.filter(
     (order) => order.status === "confirmed",
   ).length;
-
   const acceptedCount = kitchenOrders.filter(
     (order) => order.status === "accepted",
   ).length;
-
   const preparingCount = kitchenOrders.filter(
     (order) => order.status === "preparing",
   ).length;
-
   const readyCount = kitchenOrders.filter(
     (order) => order.status === "ready",
   ).length;
-
-  // =======================================================
-  // FILTERED ORDERS
-  // =======================================================
+  const priorityOrRushCount = kitchenOrders.filter(
+    (order) => order.priority === "rush" || order.priority === "priority",
+  ).length;
+  const replacementOrAddedCount = kitchenOrders.filter((order) =>
+    (order.additionalBatches ?? []).some(
+      (b) =>
+        b.status !== "cancelled" &&
+        (order.type !== "takeaway" ||
+          b.status !== "payment-pending" ||
+          b.isReplacement),
+    ),
+  ).length;
 
   const filteredOrders = useMemo(() => {
-    if (activeFilter === "all") {
-      return kitchenOrders;
-    }
+    const q = searchTerm.trim().toLowerCase();
 
-    return kitchenOrders.filter(
-      (order) => order.status === activeFilter,
-    );
-  }, [kitchenOrders, activeFilter]);
+    return kitchenOrders
+      .filter((order) => {
+        if (activeFilter === "all") return true;
+        if (activeFilter === "priority") {
+          return order.priority === "rush" || order.priority === "priority";
+        }
+        if (activeFilter === "batches") {
+          return (order.additionalBatches ?? []).some(
+            (b) =>
+              b.status !== "cancelled" &&
+              (order.type !== "takeaway" ||
+                b.status !== "payment-pending" ||
+                b.isReplacement),
+          );
+        }
+        return order.status === activeFilter;
+      })
+      .filter((order) => {
+        if (!q) return true;
+        const matchOrder = order.id.toLowerCase().includes(q);
+        const matchGuest = (order.customer?.name ?? "").toLowerCase().includes(q);
+        const matchItem = order.items.some((i) =>
+          i.name.toLowerCase().includes(q),
+        );
+        return matchOrder || matchGuest || matchItem;
+      });
+  }, [kitchenOrders, activeFilter, searchTerm]);
 
   const filterLabels: Record<KitchenFilter, string> = {
-    all: "All Active",
+    all: "All Active Tickets",
     confirmed: "New Orders",
     accepted: "Accepted",
     preparing: "Preparing",
     ready: "Ready",
+    priority: "Rush / Priority Tickets",
+    batches: "Additional / Replacement Items",
   };
-
-  // =======================================================
-  // HANDLE KITCHEN ORDER STATUS CHANGES
-  // =======================================================
 
   async function handleAcceptOrder(orderId: string) {
     try {
-      const success = await updateOrderStatus(
-        orderId,
-        "accepted",
-      );
-
+      const success = await updateOrderStatus(orderId, "accepted");
       if (!success) {
-        window.alert(
-          "This order cannot be accepted in its current status.",
-        );
+        window.alert("This order cannot be accepted in its current status.");
       }
     } catch (error) {
-      console.error("Unable to accept order:", error);
       window.alert(
-        error instanceof Error
-          ? error.message
-          : "Unable to accept this order.",
+        error instanceof Error ? error.message : "Unable to accept this order.",
       );
     }
   }
@@ -178,68 +205,40 @@ export default function KitchenPage() {
     const shouldCancel = window.confirm(
       "Are you sure this order should be cancelled?",
     );
-
-    if (!shouldCancel) {
-      return;
-    }
+    if (!shouldCancel) return;
 
     try {
-      const success = await updateOrderStatus(
-        orderId,
-        "cancelled",
-      );
-
+      const success = await updateOrderStatus(orderId, "cancelled");
       if (!success) {
-        window.alert(
-          "This order cannot be cancelled in its current status.",
-        );
+        window.alert("This order cannot be cancelled in its current status.");
       }
     } catch (error) {
-      console.error("Unable to cancel order:", error);
       window.alert(
-        error instanceof Error
-          ? error.message
-          : "Unable to cancel this order.",
+        error instanceof Error ? error.message : "Unable to cancel this order.",
       );
     }
   }
 
   async function handleStartPreparing(orderId: string) {
     try {
-      const success = await updateOrderStatus(
-        orderId,
-        "preparing",
-      );
-
+      const success = await updateOrderStatus(orderId, "preparing");
       if (!success) {
-        window.alert(
-          "This order cannot start preparation yet.",
-        );
+        window.alert("This order cannot start preparation yet.");
       }
     } catch (error) {
-      console.error("Unable to start preparation:", error);
       window.alert(
-        error instanceof Error
-          ? error.message
-          : "Unable to start preparation.",
+        error instanceof Error ? error.message : "Unable to start preparation.",
       );
     }
   }
 
   async function handleMarkReady(orderId: string) {
     try {
-      const success = await updateOrderStatus(
-        orderId,
-        "ready",
-      );
-
+      const success = await updateOrderStatus(orderId, "ready");
       if (!success) {
-        window.alert(
-          "This order cannot be marked ready yet.",
-        );
+        window.alert("This order cannot be marked ready yet.");
       }
     } catch (error) {
-      console.error("Unable to mark order ready:", error);
       window.alert(
         error instanceof Error
           ? error.message
@@ -248,20 +247,70 @@ export default function KitchenPage() {
     }
   }
 
-  async function handleMarkServed(orderId: string) {
+  async function handleMarkItemUnavailable(
+    orderId: string,
+    itemIndex: number,
+    reason: string,
+  ) {
     try {
-      const success = await updateOrderStatus(
+      const success = await markOrderItemUnavailable({
         orderId,
-        "served",
-      );
-
+        targetType: "original",
+        itemIndex,
+        reason,
+      });
       if (!success) {
-        window.alert(
-          "This order cannot be marked served yet.",
-        );
+        window.alert("This item could not be marked unavailable.");
       }
     } catch (error) {
-      console.error("Unable to mark order served:", error);
+      window.alert(
+        error instanceof Error
+          ? error.message
+          : "Unable to mark this item unavailable.",
+      );
+    }
+  }
+
+  async function handleUpdateItemPrepStatus(input: {
+    orderId: string;
+    targetType: "original" | "batch";
+    batchId?: string;
+    itemIndex: number;
+    prepStatus: KitchenPrepStatus;
+  }) {
+    try {
+      await updateKitchenItemPrepStatus(input);
+    } catch (error) {
+      window.alert(
+        error instanceof Error
+          ? error.message
+          : "Could not update item prep status.",
+      );
+    }
+  }
+
+  async function handleChangePriority(
+    orderId: string,
+    priority: KitchenPriority,
+  ) {
+    try {
+      await updateOrderPriority(orderId, priority);
+    } catch (error) {
+      window.alert(
+        error instanceof Error
+          ? error.message
+          : "Could not update order priority.",
+      );
+    }
+  }
+
+  async function handleMarkServed(orderId: string) {
+    try {
+      const success = await updateOrderStatus(orderId, "served");
+      if (!success) {
+        window.alert("This order cannot be marked served yet.");
+      }
+    } catch (error) {
       window.alert(
         error instanceof Error
           ? error.message
@@ -269,315 +318,367 @@ export default function KitchenPage() {
       );
     }
   }
-  // =======================================================
-  // RENDER
-  // =======================================================
+
   return (
     <section className="page-placeholder">
-      {/* HEADER */}
-
+      {/* HEADER & MODE SWITCHER */}
       <div
         style={{
-          marginBottom: "24px",
-        }}
-      >
-        <p
-          style={{
-            margin: 0,
-            fontSize: "13px",
-            fontWeight: 700,
-            letterSpacing: "1px",
-            textTransform: "uppercase",
-          }}
-        >
-          Kitchen
-        </p>
-
-        <h1
-          style={{
-            margin: "6px 0 8px",
-          }}
-        >
-          Kitchen Orders
-        </h1>
-
-        <p
-          style={{
-            margin: 0,
-            opacity: 0.7,
-          }}
-        >
-          Accept, prepare, and serve food orders in the kitchen.
-        </p>
-      </div>
-
-      {/* SUMMARY CARDS */}
-
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns:
-            "repeat(auto-fit, minmax(150px, 1fr))",
+          display: "flex",
+          flexWrap: "wrap",
+          justifyContent: "space-between",
+          alignItems: "flex-start",
           gap: "12px",
           marginBottom: "20px",
         }}
       >
-        <SummaryCard
-          label="New Orders"
-          value={confirmedCount}
-          icon={<PackageCheck size={20} />}
-          selected={activeFilter === "confirmed"}
-          accentColor="#dc2626"
-          onClick={() => setActiveFilter("confirmed")}
-        />
-
-        <SummaryCard
-          label="Accepted"
-          value={acceptedCount}
-          icon={<Check size={20} />}
-          selected={activeFilter === "accepted"}
-          accentColor="#2563eb"
-          onClick={() => setActiveFilter("accepted")}
-        />
-
-        <SummaryCard
-          label="Preparing"
-          value={preparingCount}
-          icon={<ChefHat size={20} />}
-          selected={activeFilter === "preparing"}
-          accentColor="#d97706"
-          onClick={() => setActiveFilter("preparing")}
-        />
-
-        <SummaryCard
-          label="Ready"
-          value={readyCount}
-          icon={<Utensils size={20} />}
-          selected={activeFilter === "ready"}
-          accentColor="#16a34a"
-          onClick={() => setActiveFilter("ready")}
-        />
-      </div>
-
-      {/* QUICK-ACCESS FILTER BUTTONS */}
-
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          gap: "10px",
-          marginBottom: "22px",
-          padding: "14px",
-          border: "1px solid rgba(128,128,128,0.25)",
-          borderRadius: "12px",
-        }}
-      >
-        <span
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "7px",
-            marginRight: "4px",
-            fontWeight: 700,
-          }}
-        >
-          <ClipboardList size={18} />
-          Quick access
-        </span>
-
-        <FilterButton
-          label="All Active"
-          count={kitchenOrders.length}
-          selected={activeFilter === "all"}
-          onClick={() => setActiveFilter("all")}
-        />
-
-        <FilterButton
-          label="New Orders"
-          count={confirmedCount}
-          selected={activeFilter === "confirmed"}
-          onClick={() => setActiveFilter("confirmed")}
-        />
-
-        <button
-          type="button"
-          onClick={() => setActiveFilter("all")}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: "7px",
-            padding: "9px 12px",
-            border: "1px solid rgba(128,128,128,0.35)",
-            borderRadius: "8px",
-            background: "transparent",
-            color: "inherit",
-            cursor: "pointer",
-            font: "inherit",
-          }}
-        >
-          <RotateCcw size={16} />
-          Reset filter
-        </button>
-      </div>
-
-      {/* ORDER LIST HEADING */}
-
-      <div
-        style={{
-          display: "flex",
-          flexWrap: "wrap",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: "10px",
-          marginBottom: "16px",
-        }}
-      >
         <div>
-          <h2
+          <p
             style={{
               margin: 0,
-              fontSize: "20px",
+              fontSize: "13px",
+              fontWeight: 700,
+              letterSpacing: "1px",
+              textTransform: "uppercase",
             }}
           >
-            {filterLabels[activeFilter]}
-          </h2>
+            Kitchen Display System
+          </p>
 
-          <p
-            style={{
-              margin: "5px 0 0",
-              opacity: 0.7,
-              fontSize: "14px",
-            }}
-          >
-            Showing {filteredOrders.length}{" "}
-            {filteredOrders.length === 1
-              ? "order"
-              : "orders"}
+          <h1 style={{ margin: "6px 0 6px" }}>Kitchen Orders</h1>
+
+          <p style={{ margin: 0, opacity: 0.72 }}>
+            Real-time prep queue with order priority, item-level status, added/replacement alerts, and history.
           </p>
         </div>
 
-        {activeFilter !== "all" && (
+        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
           <button
             type="button"
-            onClick={() => setActiveFilter("all")}
+            onClick={() => setViewMode("active")}
             style={{
-              padding: "9px 13px",
-              border: "1px solid rgba(128,128,128,0.35)",
-              borderRadius: "8px",
-              background: "transparent",
-              color: "inherit",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "9px 14px",
+              borderRadius: "9px",
+              border: "1px solid #d6d3d1",
+              background: viewMode === "active" ? "#1c1917" : "#ffffff",
+              color: viewMode === "active" ? "#ffffff" : "#1c1917",
+              fontWeight: 700,
               cursor: "pointer",
-              font: "inherit",
-              fontWeight: 600,
             }}
           >
-            Show all active orders
+            <ChefHat size={16} />
+            Live Queue ({kitchenOrders.length})
           </button>
-        )}
+
+          <button
+            type="button"
+            onClick={() => setViewMode("history")}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "9px 14px",
+              borderRadius: "9px",
+              border: "1px solid #d6d3d1",
+              background: viewMode === "history" ? "#1c1917" : "#ffffff",
+              color: viewMode === "history" ? "#ffffff" : "#1c1917",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            <History size={16} />
+            Order History ({historyOrders.length})
+          </button>
+        </div>
       </div>
 
-      {/* EMPTY STATE */}
-
-      {filteredOrders.length === 0 ? (
-        <div
+      {/* LIVE SEARCH BAR */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "8px",
+          padding: "9px 12px",
+          borderRadius: "10px",
+          border: "1px solid rgba(128,128,128,0.3)",
+          marginBottom: "16px",
+          maxWidth: "460px",
+        }}
+      >
+        <Search size={16} />
+        <input
+          type="search"
+          placeholder="Search ticket ID, guest name, or dish..."
+          value={searchTerm}
+          onChange={(event) => setSearchTerm(event.target.value)}
           style={{
-            padding: "40px 20px",
-            textAlign: "center",
-            border: "1px dashed currentColor",
-            borderRadius: "12px",
-            opacity: 0.75,
+            border: "none",
+            background: "transparent",
+            outline: "none",
+            width: "100%",
+            color: "inherit",
           }}
-        >
-          <ChefHat
-            size={36}
-            style={{
-              marginBottom: "10px",
-            }}
-          />
+        />
+      </div>
 
-          <h3
+      {viewMode === "active" ? (
+        <>
+          {/* SUMMARY CARDS */}
+          <div
             style={{
-              margin: "0 0 8px",
-            }}
-          >
-            {activeFilter === "all"
-              ? "No kitchen orders"
-              : `No ${filterLabels[
-                  activeFilter
-                ].toLowerCase()} right now`}
-          </h3>
-
-          <p
-            style={{
-              margin: "0 0 16px",
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
+              gap: "12px",
+              marginBottom: "18px",
             }}
           >
-            {activeFilter === "confirmed"
-              ? "New confirmed orders will appear here."
-              : activeFilter === "all"
-                ? "Confirmed customer orders will appear here."
-                : "Orders will appear here when they reach this stage."}
-          </p>
+            <SummaryCard
+              label="New Orders"
+              value={confirmedCount}
+              icon={<PackageCheck size={20} />}
+              selected={activeFilter === "confirmed"}
+              accentColor="#dc2626"
+              onClick={() => setActiveFilter("confirmed")}
+            />
 
-          {activeFilter !== "all" && (
-            <button
-              type="button"
-              onClick={() => setActiveFilter("all")}
+            <SummaryCard
+              label="Accepted"
+              value={acceptedCount}
+              icon={<Check size={20} />}
+              selected={activeFilter === "accepted"}
+              accentColor="#2563eb"
+              onClick={() => setActiveFilter("accepted")}
+            />
+
+            <SummaryCard
+              label="Preparing"
+              value={preparingCount}
+              icon={<Utensils size={20} />}
+              selected={activeFilter === "preparing"}
+              accentColor="#d97706"
+              onClick={() => setActiveFilter("preparing")}
+            />
+
+            <SummaryCard
+              label="Ready to Serve"
+              value={readyCount}
+              icon={<ChefHat size={20} />}
+              selected={activeFilter === "ready"}
+              accentColor="#16a34a"
+              onClick={() => setActiveFilter("ready")}
+            />
+
+            <SummaryCard
+              label="Rush / Priority"
+              value={priorityOrRushCount}
+              icon={<Flame size={20} />}
+              selected={activeFilter === "priority"}
+              accentColor="#b91c1c"
+              onClick={() => setActiveFilter("priority")}
+            />
+
+            <SummaryCard
+              label="Added / Replacements"
+              value={replacementOrAddedCount}
+              icon={<RefreshCw size={20} />}
+              selected={activeFilter === "batches"}
+              accentColor="#7c2d12"
+              onClick={() => setActiveFilter("batches")}
+            />
+          </div>
+
+          {/* QUICK ACCESS FILTERS */}
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              gap: "10px",
+              marginBottom: "18px",
+              padding: "12px",
+              border: "1px solid rgba(128,128,128,0.22)",
+              borderRadius: "12px",
+            }}
+          >
+            <span
               style={{
-                padding: "10px 16px",
-                border: "none",
-                borderRadius: "8px",
-                background: "#2563eb",
-                color: "#ffffff",
-                cursor: "pointer",
-                font: "inherit",
-                fontWeight: 600,
+                display: "flex",
+                alignItems: "center",
+                gap: "7px",
+                marginRight: "4px",
+                fontWeight: 700,
               }}
             >
-              View all active orders
-            </button>
+              <ClipboardList size={18} />
+              Quick access
+            </span>
+
+            <FilterButton
+              label="All Active"
+              count={kitchenOrders.length}
+              selected={activeFilter === "all"}
+              onClick={() => setActiveFilter("all")}
+            />
+
+            <FilterButton
+              label="New Orders"
+              count={confirmedCount}
+              selected={activeFilter === "confirmed"}
+              onClick={() => setActiveFilter("confirmed")}
+            />
+
+            <FilterButton
+              label="Rush / Priority"
+              count={priorityOrRushCount}
+              selected={activeFilter === "priority"}
+              onClick={() => setActiveFilter("priority")}
+            />
+
+            <FilterButton
+              label="Added / Replacements"
+              count={replacementOrAddedCount}
+              selected={activeFilter === "batches"}
+              onClick={() => setActiveFilter("batches")}
+            />
+
+            {activeFilter !== "all" && (
+              <button
+                type="button"
+                onClick={() => setActiveFilter("all")}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "7px",
+                  padding: "9px 12px",
+                  border: "1px solid rgba(128,128,128,0.35)",
+                  borderRadius: "8px",
+                  background: "transparent",
+                  color: "inherit",
+                  cursor: "pointer",
+                  font: "inherit",
+                }}
+              >
+                <RotateCcw size={16} />
+                Reset filter
+              </button>
+            )}
+          </div>
+
+          {/* ORDER LIST HEADING */}
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "10px",
+              marginBottom: "16px",
+            }}
+          >
+            <div>
+              <h2 style={{ margin: 0, fontSize: "20px" }}>
+                {filterLabels[activeFilter]}
+              </h2>
+              <p style={{ margin: "5px 0 0", opacity: 0.7, fontSize: "14px" }}>
+                Showing {filteredOrders.length}{" "}
+                {filteredOrders.length === 1 ? "order" : "orders"}
+              </p>
+            </div>
+          </div>
+
+          {filteredOrders.length === 0 ? (
+            <div
+              style={{
+                padding: "40px 20px",
+                textAlign: "center",
+                border: "1px dashed currentColor",
+                borderRadius: "12px",
+                opacity: 0.75,
+              }}
+            >
+              <ChefHat size={36} style={{ marginBottom: "10px" }} />
+              <h3 style={{ margin: "0 0 8px" }}>
+                {activeFilter === "all"
+                  ? "No active kitchen tickets"
+                  : `No ${filterLabels[activeFilter].toLowerCase()} right now`}
+              </h3>
+              <p style={{ margin: "0 0 16px" }}>
+                Incoming kitchen orders and replacement requests appear here in real time.
+              </p>
+            </div>
+          ) : (
+            <div style={{ display: "grid", gap: "16px" }}>
+              {filteredOrders.map((order) => {
+                const { kitchenItems, staffCounterItems } =
+                  partitionOrderItemsWithIndex(order.items, getItemById);
+
+                return (
+                  <KitchenOrderCard
+                    key={order.id}
+                    order={order}
+                    kitchenItems={kitchenItems}
+                    staffCounterItems={staffCounterItems.map((entry) => entry.item)}
+                    currentTimeMs={currentTimeMs}
+                    hideFinancials={isRestrictedKitchenRole}
+                    canCancelOrder={!isRestrictedKitchenRole}
+                    onAccept={handleAcceptOrder}
+                    onCancel={handleCancelOrder}
+                    onStartPreparing={handleStartPreparing}
+                    onMarkReady={handleMarkReady}
+                    onMarkServed={handleMarkServed}
+                    onMarkItemUnavailable={handleMarkItemUnavailable}
+                    onUpdateItemPrepStatus={handleUpdateItemPrepStatus}
+                    onChangePriority={handleChangePriority}
+                  />
+                );
+              })}
+            </div>
           )}
-        </div>
+        </>
       ) : (
-        /* ORDER CARDS */
+        /* KITCHEN ORDER HISTORY VIEW */
+        <div>
+          <h2 style={{ margin: "0 0 12px", fontSize: "20px" }}>
+            Kitchen Order History ({historyOrders.length})
+          </h2>
 
-        <div
-          style={{
-            display: "grid",
-            gap: "16px",
-          }}
-        >
-          {filteredOrders.map((order) => {
-            const { kitchenItems, staffCounterItems } = partitionOrderItems(
-              order.items,
-              getItemById,
-            );
+          {historyOrders.length === 0 ? (
+            <p style={{ opacity: 0.75 }}>
+              No completed, served, or cancelled kitchen tickets match your search.
+            </p>
+          ) : (
+            <div style={{ display: "grid", gap: "16px" }}>
+              {historyOrders.map((order) => {
+                const { kitchenItems, staffCounterItems } =
+                  partitionOrderItemsWithIndex(order.items, getItemById);
 
-            return (
-              <KitchenOrderCard
-                key={order.id}
-                order={order}
-                kitchenItems={kitchenItems}
-                staffCounterItems={staffCounterItems}
-                onAccept={handleAcceptOrder}
-                onCancel={handleCancelOrder}
-                onStartPreparing={handleStartPreparing}
-                onMarkReady={handleMarkReady}
-                onMarkServed={handleMarkServed}
-              />
-            );
-          })}
+                return (
+                  <KitchenOrderCard
+                    key={order.id}
+                    order={order}
+                    kitchenItems={kitchenItems}
+                    staffCounterItems={staffCounterItems.map((entry) => entry.item)}
+                    hideFinancials={isRestrictedKitchenRole}
+                    readOnly
+                    onAccept={handleAcceptOrder}
+                    onCancel={handleCancelOrder}
+                    onStartPreparing={handleStartPreparing}
+                    onMarkReady={handleMarkReady}
+                    onMarkServed={handleMarkServed}
+                  />
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </section>
   );
 }
-
-// =========================================================
-// SUMMARY CARD
-// =========================================================
 
 function SummaryCard({
   label,
@@ -606,9 +707,7 @@ function SummaryCard({
           ? `2px solid ${accentColor}`
           : "1px solid rgba(128,128,128,0.25)",
         borderRadius: "12px",
-        background: selected
-          ? `${accentColor}12`
-          : "transparent",
+        background: selected ? `${accentColor}12` : "transparent",
         color: "inherit",
         textAlign: "left",
         cursor: "pointer",
@@ -629,33 +728,16 @@ function SummaryCard({
         <span>{label}</span>
       </div>
 
-      <strong
-        style={{
-          display: "block",
-          marginTop: "8px",
-          fontSize: "26px",
-        }}
-      >
+      <strong style={{ display: "block", marginTop: "8px", fontSize: "26px" }}>
         {value}
       </strong>
 
-      <span
-        style={{
-          display: "block",
-          marginTop: "4px",
-          fontSize: "12px",
-          opacity: 0.7,
-        }}
-      >
-        Click to view
+      <span style={{ display: "block", marginTop: "4px", fontSize: "12px", opacity: 0.7 }}>
+        Click to filter
       </span>
     </button>
   );
 }
-
-// =========================================================
-// QUICK-ACCESS FILTER BUTTON
-// =========================================================
 
 function FilterButton({
   label,
@@ -682,9 +764,7 @@ function FilterButton({
           ? "1px solid #2563eb"
           : "1px solid rgba(128,128,128,0.35)",
         borderRadius: "8px",
-        background: selected
-          ? "rgba(37,99,235,0.12)"
-          : "transparent",
+        background: selected ? "rgba(37,99,235,0.12)" : "transparent",
         color: "inherit",
         cursor: "pointer",
         font: "inherit",
@@ -698,9 +778,7 @@ function FilterButton({
           minWidth: "22px",
           padding: "2px 6px",
           borderRadius: "20px",
-          background: selected
-            ? "#2563eb"
-            : "rgba(128,128,128,0.18)",
+          background: selected ? "#2563eb" : "rgba(128,128,128,0.18)",
           color: selected ? "#ffffff" : "inherit",
           textAlign: "center",
           fontSize: "12px",

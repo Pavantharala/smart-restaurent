@@ -43,6 +43,10 @@ import type {
 } from "../../types/Order";
 
 import { formatCurrency } from "../../utils/formatCurrency";
+import {
+  buildOrderMoreUrl,
+  readReplacementParams,
+} from "../../utils/addToOrderUrl";
 
 import "./CheckoutPage.css";
 
@@ -175,8 +179,18 @@ export default function CheckoutPage() {
   const [searchParams] = useSearchParams();
 
   const addToOrderId = searchParams.get("addToOrder");
+  const replacementParams = useMemo(
+    () => readReplacementParams(searchParams),
+    [searchParams],
+  );
 
   const isAddToOrderMode = Boolean(addToOrderId);
+  const isReplacementMode = Boolean(
+    isAddToOrderMode &&
+      (replacementParams.replaceName ||
+        replacementParams.replaceIndex !== null),
+  );
+  const [useCancelledCredit, setUseCancelledCredit] = useState(true);
 
   // ==========================================================
   // CART
@@ -362,12 +376,21 @@ const selectablePaymentMethods = useMemo<PaymentMethod[]>(() => {
   // ORDER TYPE
   // ==========================================================
 
-  const [orderType, setOrderType] =
+  const [orderTypeState, setOrderType] =
     useState<OrderType>(() =>
       restoredQueueRetry
         ? "waiting-lounge"
         : "dine-in",
     );
+
+  // When a customer scans a table QR code, lock checkout strictly to Dine-In.
+  const orderType: OrderType =
+    isQrTableFlow && !isAddToOrderMode ? "dine-in" : orderTypeState;
+
+  // Service choice when a Dine-In guest adds extra items ("Serve at Table" vs "Takeaway Parcel")
+  const [batchServiceType, setBatchServiceType] = useState<
+    "dine-in" | "takeaway"
+  >("dine-in");
 
   // ==========================================================
   // PARTY SIZE
@@ -397,6 +420,7 @@ const selectablePaymentMethods = useMemo<PaymentMethod[]>(() => {
 
   const [paymentMethod, setPaymentMethod] =
     useState<PaymentMethod>("counter");
+  const [upiTransactionReference, setUpiTransactionReference] = useState("");
 
   // Use only payment methods supported by the current mode.
 
@@ -439,7 +463,9 @@ const selectablePaymentMethods = useMemo<PaymentMethod[]>(() => {
       existingOrder &&
       (
         existingOrder.type === "dine-in" ||
-        existingOrder.type === "waiting-lounge"
+        existingOrder.type === "waiting-lounge" ||
+        isReplacementMode ||
+        (existingOrder.pendingItemActionCount ?? 0) > 0
       ) &&
       existingOrder.status !== "completed" &&
       existingOrder.status !== "cancelled",
@@ -580,7 +606,7 @@ const selectedTableId = isQrTableFlow
     [subtotal, gstRate],
   );
 
-  const rawTotalAmount = subtotal + taxAmount;
+  const rawTotalAmount = Math.round((subtotal + taxAmount) * 100) / 100;
 
   const claimedReservationCredit = claimedReservation
     ? Math.min(
@@ -589,7 +615,24 @@ const selectedTableId = isQrTableFlow
       )
     : 0;
 
-  const totalAmount = Math.max(0, rawTotalAmount - claimedReservationCredit);
+  const availableCancelledCredit =
+    isAddToOrderMode && existingOrder
+      ? Math.max(0, Number(existingOrder.eligibleRefundAmount ?? 0))
+      : 0;
+
+  const cancelledCreditApplied =
+    isAddToOrderMode && useCancelledCredit && availableCancelledCredit > 0
+      ? Math.round(Math.min(rawTotalAmount, availableCancelledCredit) * 100) /
+        100
+      : 0;
+
+  const totalAmount = Math.max(
+    0,
+    Math.round(
+      (rawTotalAmount - claimedReservationCredit - cancelledCreditApplied) *
+        100,
+    ) / 100,
+  );
 
   // ==========================================================
   // UPI PAYMENT URI
@@ -710,7 +753,7 @@ const selectedTableId = isQrTableFlow
           <Link
             to={
               isAddToOrderMode
-                ? `/menu?addToOrder=${encodeURIComponent(addToOrderId ?? "")}`
+                ? buildOrderMoreUrl("/menu", replacementParams)
                 : "/menu"
             }
             className="checkout-primary-link"
@@ -815,6 +858,36 @@ async function handleSubmit(
           image: item.image,
         })),
         paymentMethod: effectivePaymentMethod,
+        ...(existingOrder.type === "dine-in"
+          ? { serviceType: batchServiceType }
+          : existingOrder.type === "takeaway"
+            ? { serviceType: "takeaway" as const }
+            : {}),
+        ...(effectivePaymentMethod === "upi" &&
+        upiTransactionReference.trim().length >= 4
+          ? { paymentReference: upiTransactionReference.trim() }
+          : {}),
+        ...(isReplacementMode || cancelledCreditApplied > 0
+          ? {
+              replacement: {
+                ...(replacementParams.replaceName
+                  ? { itemName: replacementParams.replaceName }
+                  : {}),
+                ...(replacementParams.replaceIndex !== null &&
+                replacementParams.replaceIndex !== undefined
+                  ? { itemIndex: replacementParams.replaceIndex }
+                  : {}),
+                ...(replacementParams.replaceTarget
+                  ? { targetType: replacementParams.replaceTarget }
+                  : {}),
+                ...(replacementParams.replaceBatchId
+                  ? { batchId: replacementParams.replaceBatchId }
+                  : {}),
+                useCancelledCredit:
+                  useCancelledCredit && availableCancelledCredit > 0,
+              },
+            }
+          : {}),
       });
 
       if (!batch) {
@@ -1071,6 +1144,10 @@ async function handleSubmit(
       items,
       type: orderType,
       paymentMethod: effectivePaymentMethod,
+      ...(effectivePaymentMethod === "upi" &&
+      upiTransactionReference.trim().length >= 4
+        ? { paymentReference: upiTransactionReference.trim() }
+        : {}),
 
       orderNotes:
         orderNotes.trim() || undefined,
@@ -1249,7 +1326,9 @@ async function handleSubmit(
         <div className="checkout-error" role="status">
           <div>
             <strong>
-              Adding items to order {existingOrder.id}
+              {isReplacementMode
+                ? `Replacement for "${replacementParams.replaceName || "unavailable item"}" on order ${existingOrder.id}`
+                : `Adding items to order ${existingOrder.id}`}
             </strong>
 
             <p>
@@ -1259,12 +1338,39 @@ async function handleSubmit(
                     existingOrder.tableId ??
                     "Not assigned"
                   }. `
-                : "Original order: Waiting Lounge. "}
-
-              These items will be added to the same order.
-              Your original order ID, table assignment and
-              original payment status will remain unchanged.
+                : existingOrder.type === "takeaway"
+                  ? "Original order: Takeaway. "
+                  : "Original order: Waiting Lounge. "}
+              These customer-approved items stay attached to your existing order
+              and will go straight to Kitchen / Staff after confirmation.
             </p>
+
+            {availableCancelledCredit > 0 && (
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  marginTop: "10px",
+                  fontSize: "13px",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={useCancelledCredit}
+                  onChange={(event) =>
+                    setUseCancelledCredit(event.target.checked)
+                  }
+                />
+                <span>
+                  Apply available cancelled-item credit (
+                  {formatCurrency(availableCancelledCredit)}) to this{" "}
+                  {isReplacementMode ? "replacement" : "addition"}
+                </span>
+              </label>
+            )}
           </div>
         </div>
       )}
@@ -1289,6 +1395,7 @@ async function handleSubmit(
           </div>
 
           {!isAddToOrderMode &&
+            !isQrTableFlow &&
             !pendingQueueOrder &&
             orderType === "dine-in" && (
               <button
@@ -1312,6 +1419,88 @@ async function handleSubmit(
       >
         <div className="checkout-main-column">
 
+          {/* ADD-MORE DINE-IN SERVICE CHOICE (SERVE AT TABLE VS TAKEAWAY PARCEL) */}
+
+          {isAddToOrderMode && existingOrder?.type === "dine-in" && (
+            <section className="checkout-card">
+              <div className="checkout-card-heading">
+                <span className="checkout-step-number">01</span>
+
+                <div>
+                  <h2>How should we serve these extra items?</h2>
+                  <p>
+                    Enjoy them right at Table{" "}
+                    {existingOrderTable?.number ?? existingOrder.tableId} or have
+                    us pack them as a Takeaway Parcel when you finish dining.
+                  </p>
+                </div>
+              </div>
+
+              <div className="checkout-order-types">
+                <label
+                  className={
+                    "checkout-choice-card " +
+                    (batchServiceType === "dine-in" ? "selected" : "")
+                  }
+                >
+                  <input
+                    type="radio"
+                    name="batchServiceType"
+                    value="dine-in"
+                    checked={batchServiceType === "dine-in"}
+                    onChange={() => setBatchServiceType("dine-in")}
+                  />
+
+                  <span className="checkout-choice-icon">
+                    <Utensils size={23} />
+                  </span>
+
+                  <span className="checkout-choice-copy">
+                    <strong>Serve at My Table</strong>
+                    <small>
+                      Bring freshly to Table{" "}
+                      {existingOrderTable?.number ?? existingOrder.tableId}
+                    </small>
+                  </span>
+
+                  <span className="checkout-choice-check">
+                    <CheckCircle2 size={18} />
+                  </span>
+                </label>
+
+                <label
+                  className={
+                    "checkout-choice-card " +
+                    (batchServiceType === "takeaway" ? "selected" : "")
+                  }
+                >
+                  <input
+                    type="radio"
+                    name="batchServiceType"
+                    value="takeaway"
+                    checked={batchServiceType === "takeaway"}
+                    onChange={() => setBatchServiceType("takeaway")}
+                  />
+
+                  <span className="checkout-choice-icon">
+                    <ShoppingBag size={23} />
+                  </span>
+
+                  <span className="checkout-choice-copy">
+                    <strong>Takeaway Parcel (After Dining)</strong>
+                    <small>
+                      Pack neatly to carry home when you leave
+                    </small>
+                  </span>
+
+                  <span className="checkout-choice-check">
+                    <CheckCircle2 size={18} />
+                  </span>
+                </label>
+              </div>
+            </section>
+          )}
+
           {/* ORDER TYPE */}
 
           {!isAddToOrderMode && (
@@ -1323,11 +1512,17 @@ async function handleSubmit(
 
                 <div>
                   <h2>
-                    How would you like your order?
+                    {isQrTableFlow
+                      ? "QR Table Dine-In Order"
+                      : "How would you like your order?"}
                   </h2>
 
                   <p>
-                    Select your preferred dining experience.
+                    {isQrTableFlow
+                      ? `Scanned QR code locked your session to Table ${
+                          effectiveQrTable?.number ?? "selected"
+                        } for Dine-In service.`
+                      : "Select your preferred dining experience."}
                   </p>
                 </div>
               </div>
@@ -1359,7 +1554,9 @@ async function handleSubmit(
                   <span className="checkout-choice-copy">
                     <strong>Dine In</strong>
                     <small>
-                      Enjoy your meal at the cafe
+                      {isQrTableFlow && effectiveQrTable
+                        ? `Ordered directly from Table ${effectiveQrTable.number} QR`
+                        : "Enjoy your meal at the cafe"}
                     </small>
                   </span>
 
@@ -1368,73 +1565,77 @@ async function handleSubmit(
                   </span>
                 </label>
 
-                <label
-                  className={
-                    "checkout-choice-card " +
-                    (orderType === "waiting-lounge" ? "selected" : "")
-                  }
-                >
-                  <input
-                    type="radio"
-                    name="orderType"
-                    value="waiting-lounge"
-                    checked={orderType === "waiting-lounge"}
-                    disabled={Boolean(pendingQueueOrder)}
-                    onChange={() => {
-                      setSubmitError("");
-                      setOrderType("waiting-lounge");
-                    }}
-                  />
+                {!isQrTableFlow && (
+                  <>
+                    <label
+                      className={
+                        "checkout-choice-card " +
+                        (orderType === "waiting-lounge" ? "selected" : "")
+                      }
+                    >
+                      <input
+                        type="radio"
+                        name="orderType"
+                        value="waiting-lounge"
+                        checked={orderType === "waiting-lounge"}
+                        disabled={Boolean(pendingQueueOrder)}
+                        onChange={() => {
+                          setSubmitError("");
+                          setOrderType("waiting-lounge");
+                        }}
+                      />
 
-                  <span className="checkout-choice-icon">
-                    <Clock3 size={23} />
-                  </span>
+                      <span className="checkout-choice-icon">
+                        <Clock3 size={23} />
+                      </span>
 
-                  <span className="checkout-choice-copy">
-                    <strong>Waiting Lounge</strong>
-                    <small>
-                      Join the table queue &amp; play games while you wait
-                    </small>
-                  </span>
+                      <span className="checkout-choice-copy">
+                        <strong>Waiting Lounge</strong>
+                        <small>
+                          Join the table queue &amp; play games while you wait
+                        </small>
+                      </span>
 
-                  <span className="checkout-choice-check">
-                    <CheckCircle2 size={18} />
-                  </span>
-                </label>
+                      <span className="checkout-choice-check">
+                        <CheckCircle2 size={18} />
+                      </span>
+                    </label>
 
-                <label
-                  className={
-                    "checkout-choice-card " +
-                    (orderType === "takeaway" ? "selected" : "")
-                  }
-                >
-                  <input
-                    type="radio"
-                    name="orderType"
-                    value="takeaway"
-                    checked={orderType === "takeaway"}
-                    disabled={Boolean(pendingQueueOrder)}
-                    onChange={() => {
-                      setSubmitError("");
-                      setOrderType("takeaway");
-                    }}
-                  />
+                    <label
+                      className={
+                        "checkout-choice-card " +
+                        (orderType === "takeaway" ? "selected" : "")
+                      }
+                    >
+                      <input
+                        type="radio"
+                        name="orderType"
+                        value="takeaway"
+                        checked={orderType === "takeaway"}
+                        disabled={Boolean(pendingQueueOrder)}
+                        onChange={() => {
+                          setSubmitError("");
+                          setOrderType("takeaway");
+                        }}
+                      />
 
-                  <span className="checkout-choice-icon">
-                    <ShoppingBag size={23} />
-                  </span>
+                      <span className="checkout-choice-icon">
+                        <ShoppingBag size={23} />
+                      </span>
 
-                  <span className="checkout-choice-copy">
-                    <strong>Takeaway</strong>
-                    <small>
-                      Collect your order from us
-                    </small>
-                  </span>
+                      <span className="checkout-choice-copy">
+                        <strong>Takeaway</strong>
+                        <small>
+                          Collect your order from us
+                        </small>
+                      </span>
 
-                  <span className="checkout-choice-check">
-                    <CheckCircle2 size={18} />
-                  </span>
-                </label>
+                      <span className="checkout-choice-check">
+                        <CheckCircle2 size={18} />
+                      </span>
+                    </label>
+                  </>
+                )}
 
               </div>
             </section>
@@ -2065,10 +2266,50 @@ async function handleSubmit(
                     </a>
                   )}
 
+                  <div
+                    style={{
+                      marginTop: "14px",
+                      textAlign: "left",
+                      display: "grid",
+                      gap: "6px",
+                    }}
+                  >
+                    <label
+                      htmlFor="checkout-upi-reference"
+                      style={{
+                        fontSize: "12px",
+                        fontWeight: 700,
+                        color: "#374151",
+                      }}
+                    >
+                      UPI Transaction Reference / UTR (Optional — or enter
+                      after placing order)
+                    </label>
+                    <input
+                      id="checkout-upi-reference"
+                      type="text"
+                      value={upiTransactionReference}
+                      onChange={(event) =>
+                        setUpiTransactionReference(event.target.value)
+                      }
+                      placeholder="Enter 12-digit UTR / UPI reference if already paid"
+                      maxLength={80}
+                      style={{
+                        padding: "9px 11px",
+                        borderRadius: "8px",
+                        border: "1px solid #d1d5db",
+                        font: "inherit",
+                        fontSize: "13px",
+                        background: "#ffffff",
+                      }}
+                    />
+                  </div>
+
                   <p className="checkout-upi-warning">
-                    After paying, show your payment receipt to
-                    cafe staff. Scanning this QR does not
-                    automatically verify or confirm payment.
+                    After paying, show your payment receipt or submit the UTR
+                    reference. Submitting a reference alone never marks your
+                    order paid — staff will verify receipt on the cafe UPI
+                    account.
                   </p>
                 </div>
               )}
@@ -2223,7 +2464,9 @@ async function handleSubmit(
                 {isAddToOrderMode
                   ? existingOrder?.type === "dine-in"
                     ? "Dine In"
-                    : "Waiting Lounge"
+                    : existingOrder?.type === "takeaway"
+                      ? "Takeaway"
+                      : "Waiting Lounge"
                   : orderType === "dine-in"
                     ? "Dine In"
                     : orderType === "waiting-lounge"
@@ -2271,6 +2514,16 @@ async function handleSubmit(
 
               <strong style={{ color: "#15803d" }}>
                 -{formatCurrency(claimedReservationCredit)}
+              </strong>
+            </div>
+          )}
+
+          {cancelledCreditApplied > 0 && (
+            <div className="checkout-price-row">
+              <span>Cancelled Item Credit Applied</span>
+
+              <strong style={{ color: "#15803d" }}>
+                -{formatCurrency(cancelledCreditApplied)}
               </strong>
             </div>
           )}

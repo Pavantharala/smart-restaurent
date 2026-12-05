@@ -35,6 +35,13 @@ export default function StaffLayout() {
           <NavLink to="/staff/orders" className={getNavClass}>Orders</NavLink>
 
           <NavLink
+          to="/staff/pos"
+          className={getNavClass}
+          >
+            POS Billing
+          </NavLink>
+
+          <NavLink
           to="/staff/orders/create"
           className={getNavClass}
           >

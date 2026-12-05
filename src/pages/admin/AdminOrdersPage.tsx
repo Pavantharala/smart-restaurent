@@ -988,28 +988,64 @@ export default function AdminOrdersPage() {
 
               {/* TOTAL */}
 
-              <div className="admin-order-total">
-                <div>
-                  <span>Subtotal</span>
-                  <strong>
-                    {formatCurrency(order.subtotal)}
-                  </strong>
-                </div>
+              {(() => {
+                const activeBatches = (order.additionalBatches ?? []).filter(
+                  (batch) => batch.status !== "cancelled",
+                );
+                const batchesSubtotal = activeBatches.reduce(
+                  (sum, b) => sum + b.subtotal,
+                  0,
+                );
+                const batchesTax = activeBatches.reduce(
+                  (sum, b) => sum + b.taxAmount,
+                  0,
+                );
+                const batchesTotal = activeBatches.reduce(
+                  (sum, b) => sum + b.totalAmount,
+                  0,
+                );
+                const combinedSubtotal = order.subtotal + batchesSubtotal;
+                const combinedTax = order.taxAmount + batchesTax;
+                const combinedTotal = order.totalAmount + batchesTotal;
 
-                <div>
-                  <span>Tax</span>
-                  <strong>
-                    {formatCurrency(order.taxAmount)}
-                  </strong>
-                </div>
+                return (
+                  <div className="admin-order-total">
+                    {activeBatches.length > 0 && (
+                      <>
+                        <div>
+                          <span>Original Order</span>
+                          <strong>{formatCurrency(order.totalAmount)}</strong>
+                        </div>
 
-                <div className="admin-order-grand-total">
-                  <span>Total</span>
-                  <strong>
-                    {formatCurrency(order.totalAmount)}
-                  </strong>
-                </div>
-              </div>
+                        <div>
+                          <span>
+                            Added Items ({activeBatches.length}{" "}
+                            {activeBatches.length === 1 ? "batch" : "batches"})
+                          </span>
+                          <strong>+{formatCurrency(batchesTotal)}</strong>
+                        </div>
+                      </>
+                    )}
+
+                    <div>
+                      <span>Subtotal</span>
+                      <strong>{formatCurrency(combinedSubtotal)}</strong>
+                    </div>
+
+                    <div>
+                      <span>Tax</span>
+                      <strong>{formatCurrency(combinedTax)}</strong>
+                    </div>
+
+                    <div className="admin-order-grand-total">
+                      <span>
+                        {activeBatches.length > 0 ? "Updated Total" : "Total"}
+                      </span>
+                      <strong>{formatCurrency(combinedTotal)}</strong>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* GAMING */}
 

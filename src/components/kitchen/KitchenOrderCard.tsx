@@ -1,38 +1,69 @@
-
 import {
+  AlertCircle,
   Check,
   CircleX,
   Clock,
   CupSoda,
+  Flame,
   PackageCheck,
   Play,
+  RefreshCw,
   Utensils,
 } from "lucide-react";
 
-import type { Order, OrderItem } from "../../types/Order";
+import type {
+  KitchenPrepStatus,
+  KitchenPriority,
+  Order,
+  OrderItem,
+} from "../../types/Order";
 import { formatCurrency } from "../../utils/formatCurrency";
+import type { PartitionedOrderItem } from "../../utils/kitchenItems";
+import { isStaffCounterItem } from "../../utils/kitchenItems";
+import { isItemUnavailableOrCancelled } from "../../utils/orderCancellation";
 import OrderItemThumbnail from "../orders/OrderItemThumbnail";
+import MarkItemUnavailableButton from "../orders/MarkItemUnavailableButton";
+import { useMenu } from "../../context/MenuContext";
 
 import "./KitchenOrderCard.css";
 
-// ============================================================
-// PROPS
-// ============================================================
-
 interface KitchenOrderCardProps {
   order: Order;
-  kitchenItems?: OrderItem[];
+  kitchenItems?: PartitionedOrderItem[];
   staffCounterItems?: OrderItem[];
+  currentTimeMs?: number;
+  hideFinancials?: boolean;
+  canCancelOrder?: boolean;
+  readOnly?: boolean;
   onAccept: (orderId: string) => void;
   onCancel: (orderId: string) => void;
   onStartPreparing: (orderId: string) => void;
   onMarkReady: (orderId: string) => void;
   onMarkServed: (orderId: string) => void;
+  onMarkItemUnavailable?: (
+    orderId: string,
+    itemIndex: number,
+    reason: string,
+  ) => Promise<void>;
+  onUpdateItemPrepStatus?: (input: {
+    orderId: string;
+    targetType: "original" | "batch";
+    batchId?: string;
+    itemIndex: number;
+    prepStatus: KitchenPrepStatus;
+  }) => Promise<void>;
+  onChangePriority?: (
+    orderId: string,
+    priority: KitchenPriority,
+  ) => Promise<void>;
 }
 
-// ============================================================
-// STATUS HELPERS
-// ============================================================
+const PREP_STEPS: { id: KitchenPrepStatus; label: string }[] = [
+  { id: "queued", label: "Queued" },
+  { id: "preparing", label: "Preparing" },
+  { id: "ready", label: "Ready" },
+  { id: "completed", label: "Completed" },
+];
 
 function getStatusLabel(status: Order["status"]): string {
   switch (status) {
@@ -46,6 +77,10 @@ function getStatusLabel(status: Order["status"]): string {
       return "Ready";
     case "served":
       return "Served";
+    case "completed":
+      return "Completed";
+    case "cancelled":
+      return "Cancelled";
     default:
       return status;
   }
@@ -68,65 +103,217 @@ function getStatusClass(status: Order["status"]): string {
   }
 }
 
-// ============================================================
-// KITCHEN ORDER CARD
-// ============================================================
-
 export default function KitchenOrderCard({
   order,
   kitchenItems,
   staffCounterItems = [],
+  currentTimeMs,
+  hideFinancials = false,
+  canCancelOrder = true,
+  readOnly = false,
   onAccept,
   onCancel,
   onStartPreparing,
   onMarkReady,
   onMarkServed,
+  onMarkItemUnavailable,
+  onUpdateItemPrepStatus,
+  onChangePriority,
 }: KitchenOrderCardProps) {
+  const { getItemById } = useMenu();
   const statusClass = getStatusClass(order.status);
-  const itemsForKitchen = kitchenItems ?? order.items;
+  const effectivePriority: KitchenPriority = order.priority ?? "normal";
+  const elapsedMinutes = currentTimeMs
+    ? Math.max(
+        0,
+        Math.floor(
+          (currentTimeMs - new Date(order.createdAt).getTime()) / 60_000,
+        ),
+      )
+    : null;
+
+  const itemsForKitchen: PartitionedOrderItem[] =
+    kitchenItems ??
+    order.items.map((item, originalIndex) => ({ item, originalIndex }));
+
+  const canModifyItems =
+    !readOnly &&
+    order.status !== "completed" &&
+    order.status !== "cancelled";
+
+  const activeAdditionalFoodBatches = (order.additionalBatches ?? [])
+    .filter(
+      (batch) =>
+        batch.status !== "cancelled" &&
+        (order.type !== "takeaway" ||
+          batch.status !== "payment-pending" ||
+          batch.isReplacement),
+    )
+    .map((batch) => ({
+      batch,
+      foodItems: batch.items
+        .map((item, itemIndex) => ({ item, itemIndex }))
+        .filter((entry) => !isStaffCounterItem(entry.item, getItemById)),
+    }))
+    .filter((entry) => entry.foodItems.length > 0);
+
+  const hasReplacementBatch = activeAdditionalFoodBatches.some(
+    (entry) => entry.batch.isReplacement,
+  );
+  const hasAdditionalBatch = activeAdditionalFoodBatches.some(
+    (entry) => !entry.batch.isReplacement,
+  );
+
+  // Count kitchen food preparation progress
+  const activeKitchenFoodEntries = [
+    ...itemsForKitchen.map((e) => e.item),
+    ...activeAdditionalFoodBatches.flatMap((b) =>
+      b.foodItems.map((e) => e.item),
+    ),
+  ].filter((item) => !isItemUnavailableOrCancelled(item));
+
+  const readyOrDoneCount = activeKitchenFoodEntries.filter(
+    (item) =>
+      item.prepStatus === "ready" || item.prepStatus === "completed",
+  ).length;
 
   return (
-    <article className="kitchen-order-card">
-      {/* Order header */}
+    <article
+      className={`kitchen-order-card priority-${effectivePriority}`}
+    >
       <div className="kitchen-order-header">
         <div>
-          <h3>{order.id}</h3>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+            <h3 style={{ margin: 0 }}>{order.id}</h3>
 
-          <p className="kitchen-order-time">
+            <span className={`kitchen-priority-badge ${effectivePriority}`}>
+              {effectivePriority === "rush" && <Flame size={12} />}
+              {effectivePriority === "priority" && <AlertCircle size={12} />}
+              {effectivePriority === "rush"
+                ? "RUSH"
+                : effectivePriority === "priority"
+                  ? "PRIORITY"
+                  : "Normal"}
+            </span>
+
+            {elapsedMinutes !== null && !readOnly && (
+              <span
+                className={`kitchen-wait-badge ${
+                  elapsedMinutes >= 20 ? "overdue" : ""
+                }`}
+              >
+                <Clock size={12} />
+                {elapsedMinutes}m wait
+              </span>
+            )}
+          </div>
+
+          <p className="kitchen-order-time" style={{ marginTop: "6px" }}>
             <Clock size={15} />
-
             {new Date(order.createdAt).toLocaleTimeString([], {
               hour: "2-digit",
               minute: "2-digit",
             })}
+            {activeKitchenFoodEntries.length > 0 && (
+              <span style={{ marginLeft: "10px", fontWeight: 700 }}>
+                · Prep: {readyOrDoneCount}/{activeKitchenFoodEntries.length} Ready
+              </span>
+            )}
           </p>
         </div>
 
-        <span
-          className={`kitchen-order-status ${statusClass}`}
-        >
-          {getStatusLabel(order.status)}
-        </span>
+        <div className="kitchen-kds-badges">
+          {canModifyItems && onChangePriority && (
+            <div className="kitchen-priority-controls" aria-label="Order Priority">
+              {(["normal", "priority", "rush"] as KitchenPriority[]).map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  className={`kitchen-priority-btn ${
+                    effectivePriority === level ? `active ${level}` : ""
+                  }`}
+                  onClick={() => void onChangePriority(order.id, level)}
+                >
+                  {level.toUpperCase()}
+                </button>
+              ))}
+            </div>
+          )}
+
+          <span className={`kitchen-order-status ${statusClass}`}>
+            {getStatusLabel(order.status)}
+          </span>
+        </div>
       </div>
 
-      {/* Customer and order type */}
       <div className="kitchen-order-customer">
-        {order.customer?.name && (
-          <strong>{order.customer.name}</strong>
-        )}
+        {order.customer?.name && <strong>{order.customer.name}</strong>}
 
         <span>
           {order.type === "dine-in"
-            ? `Dine-in${
-                order.tableId
-                  ? ` • Table ${order.tableId}`
-                  : ""
-              }`
+            ? `Dine-in${order.tableId ? ` • Table ${order.tableId}` : ""}`
             : order.type === "waiting-lounge"
               ? "Waiting Lounge"
               : "Takeaway"}
+          {order.reservationId ? " • Reserved Guest" : ""}
         </span>
       </div>
+
+      {/* Replacement / Additional Item Alerts */}
+      {hasReplacementBatch && (
+        <div
+          style={{
+            marginTop: "10px",
+            padding: "9px 12px",
+            borderRadius: "10px",
+            background: "rgba(124, 45, 18, 0.1)",
+            border: "1px solid rgba(124, 45, 18, 0.35)",
+            color: "#7c2d12",
+            fontSize: "12px",
+            fontWeight: 700,
+            display: "flex",
+            alignItems: "center",
+            gap: "7px",
+          }}
+        >
+          <RefreshCw size={14} />
+          Customer Replacement Order Added — prioritize freshly requested replacement items below.
+        </div>
+      )}
+
+      {hasAdditionalBatch && !hasReplacementBatch && (
+        <div
+          style={{
+            marginTop: "10px",
+            padding: "9px 12px",
+            borderRadius: "10px",
+            background: "rgba(37, 99, 235, 0.1)",
+            border: "1px solid rgba(37, 99, 235, 0.3)",
+            color: "#1e40af",
+            fontSize: "12px",
+            fontWeight: 700,
+          }}
+        >
+          + New Additional Food Items Added — see highlighted batch below.
+        </div>
+      )}
+
+      {(order.pendingItemActionCount ?? 0) > 0 && (
+        <div
+          style={{
+            marginTop: "10px",
+            padding: "9px 12px",
+            borderRadius: "10px",
+            background: "rgba(217, 119, 6, 0.14)",
+            color: "#92400e",
+            fontSize: "12px",
+            fontWeight: 700,
+          }}
+        >
+          {order.pendingItemActionCount} item(s) marked unavailable — customer
+          notified to continue or replace.
+        </div>
+      )}
 
       {/* Order items (Kitchen items only) */}
       <div className="kitchen-order-items">
@@ -140,53 +327,318 @@ export default function KitchenOrderCard({
             No kitchen food items in base order — check additional items batch.
           </p>
         ) : (
-          itemsForKitchen.map((item, index) => (
-            <div
-              className="kitchen-order-item"
-              key={`${item.menuItemId}-${index}`}
-            >
-              <div className="kitchen-order-item-left">
-                <OrderItemThumbnail item={item} size="md" />
+          itemsForKitchen.map(({ item, originalIndex }) => {
+            const isUnavailableOrCancelled = isItemUnavailableOrCancelled(item);
+            const isWaitingCustomer =
+              item.itemStatus === "unavailable" && !item.customerAcknowledgedAt;
+            const currentPrep: KitchenPrepStatus = item.prepStatus ?? "queued";
 
-                <div>
-                  <strong>
-                    {item.quantity} × {item.name}
-                  </strong>
+            return (
+              <div
+                className="kitchen-order-item"
+                key={`${item.lineId ?? item.menuItemId}-${originalIndex}`}
+                style={{
+                  flexDirection: "column",
+                  alignItems: "stretch",
+                  gap: "8px",
+                  ...(isUnavailableOrCancelled
+                    ? {
+                        opacity: 0.72,
+                        background: "rgba(180, 35, 24, 0.04)",
+                        padding: "10px",
+                        borderRadius: "10px",
+                      }
+                    : {}),
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "flex-start",
+                    gap: "12px",
+                  }}
+                >
+                  <div className="kitchen-order-item-left">
+                    <OrderItemThumbnail item={item} size="md" />
 
-                  {item.customizations &&
-                    item.customizations.length > 0 && (
-                      <ul className="kitchen-customizations">
-                        {item.customizations.map(
-                          (customization, customizationIndex) => (
-                            <li
-                              key={`${customization.name}-${customizationIndex}`}
-                            >
-                              {customization.name}
-                            </li>
-                          ),
-                        )}
-                      </ul>
+                    <div>
+                      <strong
+                        style={
+                          isUnavailableOrCancelled
+                            ? { textDecoration: "line-through" }
+                            : undefined
+                        }
+                      >
+                        {item.quantity} × {item.name}
+                      </strong>
+
+                      {isUnavailableOrCancelled && (
+                        <div
+                          style={{
+                            marginTop: "4px",
+                            fontSize: "12px",
+                            color: "#b42318",
+                            fontWeight: 600,
+                          }}
+                        >
+                          {isWaitingCustomer
+                            ? "Marked Unavailable (Awaiting Customer)"
+                            : "Cancelled"}
+                          {item.cancellationReason
+                            ? ` · Reason: ${item.cancellationReason}`
+                            : ""}
+                        </div>
+                      )}
+
+                      {item.customizations && item.customizations.length > 0 && (
+                        <ul className="kitchen-customizations">
+                          {item.customizations.map(
+                            (customization, customizationIndex) => (
+                              <li
+                                key={`${customization.name}-${customizationIndex}`}
+                              >
+                                {customization.name}
+                              </li>
+                            ),
+                          )}
+                        </ul>
+                      )}
+
+                      {item.specialInstructions && (
+                        <p className="kitchen-special-instructions">
+                          Note: {item.specialInstructions}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "flex-end",
+                      gap: "6px",
+                    }}
+                  >
+                    {!hideFinancials && (
+                      <span
+                        style={
+                          isUnavailableOrCancelled
+                            ? { textDecoration: "line-through" }
+                            : undefined
+                        }
+                      >
+                        {formatCurrency(item.unitPrice * item.quantity)}
+                      </span>
                     )}
 
-                  {item.specialInstructions && (
-                    <p className="kitchen-special-instructions">
-                      Note: {item.specialInstructions}
-                    </p>
-                  )}
+                    {canModifyItems &&
+                      !isUnavailableOrCancelled &&
+                      onMarkItemUnavailable && (
+                        <MarkItemUnavailableButton
+                          itemName={item.name}
+                          compact
+                          onConfirm={(reason) =>
+                            onMarkItemUnavailable(order.id, originalIndex, reason)
+                          }
+                        />
+                      )}
+                  </div>
                 </div>
-              </div>
 
-              <span>
-                {formatCurrency(
-                  item.unitPrice * item.quantity,
+                {/* Item-level Preparation Controls */}
+                {!isUnavailableOrCancelled && (
+                  <div className="kitchen-prep-pills">
+                    {PREP_STEPS.map((step) => {
+                      const active = currentPrep === step.id;
+                      return (
+                        <button
+                          key={step.id}
+                          type="button"
+                          disabled={!canModifyItems || !onUpdateItemPrepStatus}
+                          className={`kitchen-prep-btn ${
+                            active ? `active-${step.id}` : ""
+                          }`}
+                          onClick={() =>
+                            onUpdateItemPrepStatus &&
+                            void onUpdateItemPrepStatus({
+                              orderId: order.id,
+                              targetType: "original",
+                              itemIndex: originalIndex,
+                              prepStatus: step.id,
+                            })
+                          }
+                        >
+                          {step.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
-              </span>
-            </div>
-          ))
+              </div>
+            );
+          })
         )}
       </div>
 
-      {/* Staff Counter notice (cooldrinks & desserts handled by staff) */}
+      {/* Confirmed replacement / additional food batches */}
+      {activeAdditionalFoodBatches.length > 0 && (
+        <div
+          style={{
+            marginTop: "14px",
+            padding: "12px",
+            borderRadius: "10px",
+            border: "1px solid rgba(37, 99, 235, 0.3)",
+            background: "rgba(37, 99, 235, 0.06)",
+            display: "grid",
+            gap: "10px",
+          }}
+        >
+          {activeAdditionalFoodBatches.map(({ batch, foodItems }) => (
+            <div key={batch.id}>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: "8px",
+                  marginBottom: "6px",
+                }}
+              >
+                <strong style={{ fontSize: "13px", color: "#1e40af", display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                  <span>
+                    {batch.isReplacement
+                      ? `Replacement Items${
+                          batch.replacesItemNames?.length
+                            ? ` (for ${batch.replacesItemNames.join(", ")})`
+                            : ""
+                        }`
+                      : "Added Food Batch"}
+                  </span>
+                  {batch.serviceType === "takeaway" ? (
+                    <span
+                      style={{
+                        padding: "2px 7px",
+                        borderRadius: "999px",
+                        fontSize: "10px",
+                        fontWeight: 800,
+                        background: "#fef3c7",
+                        color: "#92400e",
+                        border: "1px solid #f59e0b",
+                      }}
+                    >
+                      TAKEAWAY PARCEL
+                    </span>
+                  ) : order.type === "dine-in" ? (
+                    <span
+                      style={{
+                        padding: "2px 7px",
+                        borderRadius: "999px",
+                        fontSize: "10px",
+                        fontWeight: 800,
+                        background: "#e0f2fe",
+                        color: "#075985",
+                      }}
+                    >
+                      TABLE SERVICE
+                    </span>
+                  ) : null}
+                </strong>
+                <span
+                  style={{
+                    padding: "2px 8px",
+                    borderRadius: "999px",
+                    fontSize: "11px",
+                    fontWeight: 700,
+                    background: "rgba(37, 99, 235, 0.14)",
+                    color: "#1e40af",
+                    textTransform: "capitalize",
+                  }}
+                >
+                  {batch.status === "payment-pending"
+                    ? "New Batch (Settle at Counter)"
+                    : batch.status}
+                </span>
+              </div>
+
+              <div style={{ display: "grid", gap: "8px" }}>
+                {foodItems.map(({ item, itemIndex }) => {
+                  const batchUnavailable = isItemUnavailableOrCancelled(item);
+                  const batchItemPrep: KitchenPrepStatus =
+                    item.prepStatus ?? "queued";
+
+                  return (
+                    <div
+                      key={`${batch.id}-kitchen-${itemIndex}`}
+                      style={{
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "6px",
+                        padding: "6px 8px",
+                        background: "#ffffff",
+                        borderRadius: "8px",
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "10px",
+                          fontSize: "13px",
+                        }}
+                      >
+                        <OrderItemThumbnail item={item} size="sm" />
+                        <span
+                          style={
+                            batchUnavailable
+                              ? { textDecoration: "line-through", opacity: 0.65 }
+                              : undefined
+                          }
+                        >
+                          {item.quantity} × {item.name}
+                        </span>
+                      </div>
+
+                      {!batchUnavailable && (
+                        <div className="kitchen-prep-pills">
+                          {PREP_STEPS.map((step) => {
+                            const active = batchItemPrep === step.id;
+                            return (
+                              <button
+                                key={step.id}
+                                type="button"
+                                disabled={!canModifyItems || !onUpdateItemPrepStatus}
+                                className={`kitchen-prep-btn ${
+                                  active ? `active-${step.id}` : ""
+                                }`}
+                                onClick={() =>
+                                  onUpdateItemPrepStatus &&
+                                  void onUpdateItemPrepStatus({
+                                    orderId: order.id,
+                                    targetType: "batch",
+                                    batchId: batch.id,
+                                    itemIndex,
+                                    prepStatus: step.id,
+                                  })
+                                }
+                              >
+                                {step.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Staff Counter notice */}
       {staffCounterItems.length > 0 && (
         <div className="kitchen-counter-drinks">
           <div className="kitchen-counter-drinks-header">
@@ -204,112 +656,138 @@ export default function KitchenOrderCard({
               <li key={`${item.menuItemId}-staff-${index}`}>
                 <span className="kitchen-counter-drink-left">
                   <OrderItemThumbnail item={item} size="sm" />
-                  <span>
+                  <span
+                    style={
+                      isItemUnavailableOrCancelled(item)
+                        ? { textDecoration: "line-through", opacity: 0.7 }
+                        : undefined
+                    }
+                  >
                     {item.quantity} × {item.name}
                   </span>
                 </span>
-                <span>Served by Staff</span>
+                <span>
+                  {isItemUnavailableOrCancelled(item)
+                    ? "Unavailable"
+                    : "Served by Staff"}
+                </span>
               </li>
             ))}
           </ul>
         </div>
       )}
 
-      {/* Display order total only; payment is handled separately. */}
-      <div className="kitchen-order-total">
-        <span>Order Total</span>
+      {!hideFinancials && (
+        <div className="kitchen-order-total">
+          <span>
+            {(order.additionalBatches ?? []).some((b) => b.status !== "cancelled")
+              ? "Combined Order Total (incl. added items)"
+              : "Order Total"}
+          </span>
+          <strong>
+            {formatCurrency(
+              order.totalAmount +
+                (order.additionalBatches ?? [])
+                  .filter((b) => b.status !== "cancelled")
+                  .reduce((sum, b) => sum + b.totalAmount, 0),
+            )}
+          </strong>
+        </div>
+      )}
 
-        <strong>
-          {formatCurrency(order.totalAmount)}
-        </strong>
-      </div>
+      {!readOnly && (
+        <div className="kitchen-order-actions">
+          {order.status === "confirmed" && (
+            <>
+              <button
+                type="button"
+                className="kitchen-action primary"
+                onClick={() => onAccept(order.id)}
+              >
+                <Check size={16} />
+                Accept Order
+              </button>
 
-      {/* Kitchen workflow actions */}
-      <div className="kitchen-order-actions">
-        {order.status === "confirmed" && (
-          <>
+              {canCancelOrder && (
+                <button
+                  type="button"
+                  className="kitchen-action danger"
+                  onClick={() => onCancel(order.id)}
+                >
+                  <CircleX size={16} />
+                  Cancel
+                </button>
+              )}
+            </>
+          )}
+
+          {order.status === "accepted" && (
+            <>
+              <button
+                type="button"
+                className="kitchen-action primary"
+                onClick={() => onStartPreparing(order.id)}
+              >
+                <Play size={16} />
+                Start Preparing
+              </button>
+
+              {canCancelOrder && (
+                <button
+                  type="button"
+                  className="kitchen-action danger"
+                  onClick={() => onCancel(order.id)}
+                >
+                  <CircleX size={16} />
+                  Cancel
+                </button>
+              )}
+            </>
+          )}
+
+          {order.status === "preparing" && (
+            <>
+              <button
+                type="button"
+                className="kitchen-action primary"
+                onClick={() => onMarkReady(order.id)}
+              >
+                <PackageCheck size={16} />
+                Mark Ready
+              </button>
+
+              {canCancelOrder && (
+                <button
+                  type="button"
+                  className="kitchen-action danger"
+                  onClick={() => onCancel(order.id)}
+                >
+                  <CircleX size={16} />
+                  Cancel
+                </button>
+              )}
+            </>
+          )}
+
+          {order.status === "ready" && (
             <button
               type="button"
               className="kitchen-action primary"
-              onClick={() => onAccept(order.id)}
-            >
-              <Check size={16} />
-              Accept Order
-            </button>
-
-            <button
-              type="button"
-              className="kitchen-action danger"
-              onClick={() => onCancel(order.id)}
-            >
-              <CircleX size={16} />
-              Cancel
-            </button>
-          </>
-        )}
-
-        {order.status === "accepted" && (
-          <>
-            <button
-              type="button"
-              className="kitchen-action primary"
-              onClick={() => onStartPreparing(order.id)}
-            >
-              <Play size={16} />
-              Start Preparing
-            </button>
-
-            <button
-              type="button"
-              className="kitchen-action danger"
-              onClick={() => onCancel(order.id)}
-            >
-              <CircleX size={16} />
-              Cancel
-            </button>
-          </>
-        )}
-
-        {order.status === "preparing" && (
-          <>
-            <button
-              type="button"
-              className="kitchen-action primary"
-              onClick={() => onMarkReady(order.id)}
+              onClick={() => onMarkServed(order.id)}
             >
               <PackageCheck size={16} />
-              Mark Ready
+              Mark Served
             </button>
+          )}
 
-            <button
-              type="button"
-              className="kitchen-action danger"
-              onClick={() => onCancel(order.id)}
-            >
-              <CircleX size={16} />
-              Cancel
-            </button>
-          </>
-        )}
-
-        {order.status === "ready" && (
-          <button
-            type="button"
-            className="kitchen-action primary"
-            onClick={() => onMarkServed(order.id)}
-          >
-            <PackageCheck size={16} />
-            Mark Served
-          </button>
-        )}
-
-        {order.status === "served" && (
-          <div className="kitchen-served-message">
-            <Check size={17} />
-            Served — waiting for completion
-          </div>
-        )}
-      </div>
+          {order.status === "served" && (
+            <div className="kitchen-served-message">
+              <Check size={17} />
+              Served — waiting for completion
+            </div>
+          )}
+        </div>
+      )}
     </article>
   );
 }

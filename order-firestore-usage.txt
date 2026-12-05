@@ -1,0 +1,84 @@
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx
+LINE: 11
+CODE:   createFirestoreOrder,
+
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx
+LINE: 12
+CODE:   updateFirestoreOrderStatus,
+
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx
+LINE: 13
+CODE:   updateFirestoreOrderTransaction,
+
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx
+LINE: 14
+CODE:   subscribeToCustomerOrders,
+
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx
+LINE: 15
+CODE:   subscribeToStaffOrders,
+
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx
+LINE: 17
+CODE: } from "../services/orderFirestore";
+
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx
+LINE: 530
+CODE:   await updateFirestoreOrderStatus(
+
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx
+LINE: 603
+CODE:       return subscribeToStaffOrders(
+
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx
+LINE: 609
+CODE:     return subscribeToCustomerOrders(
+
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx
+LINE: 973
+CODE:       await createFirestoreOrder(firestoreOrder);
+
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx
+LINE: 1232
+CODE: const savedOrder = await updateFirestoreOrderTransaction(
+
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx
+LINE: 1528
+CODE:     const savedOrder = await updateFirestoreOrderTransaction(
+
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx
+LINE: 1805
+CODE:         await updateFirestoreOrderTransaction(
+
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx
+LINE: 1983
+CODE:       await updateFirestoreOrderTransaction(
+
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx
+LINE: 2117
+CODE:       await updateFirestoreOrderTransaction(
+
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\services\orderFirestore.ts
+LINE: 92
+CODE: export async function createFirestoreOrder(
+
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\services\orderFirestore.ts
+LINE: 110
+CODE: export async function updateFirestoreOrder(
+
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\services\orderFirestore.ts
+LINE: 133
+CODE: export async function updateFirestoreOrderTransaction(
+
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\services\orderFirestore.ts
+LINE: 191
+CODE: export async function updateFirestoreOrderStatus(
+
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\services\orderFirestore.ts
+LINE: 216
+CODE: export function subscribeToCustomerOrders(
+
+FILE: C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\services\orderFirestore.ts
+LINE: 241
+CODE: export function subscribeToStaffOrders(
+

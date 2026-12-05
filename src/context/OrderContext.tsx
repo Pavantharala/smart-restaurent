@@ -15,6 +15,8 @@ import {
   subscribeToStaffOrders,
   type FirestoreOrder,
 } from "../services/orderFirestore";
+import { recordVerifiedPayment } from "../services/paymentFirestore";
+import { aggregateStockRequests } from "../services/inventoryFirestore";
 
 import { useTable } from "./TableContext";
 import { useGaming } from "./GamingContext";
@@ -22,19 +24,26 @@ import { useSettings } from "./SettingsContext";
 import { useReservation } from "./ReservationContext";
 import { useAuth } from "./AuthContext";
 import { useMenu } from "./MenuContext";
+import { useInventory } from "./InventoryContext";
 
 import type {
+  KitchenPrepStatus,
+  KitchenPriority,
   Order,
   OrderItem,
+  OrderItemCancellationRecord,
   OrderStatus,
   OrderType,
   PaymentMethod,
+  PaymentRecord,
   OrderAdditionBatch,
 } from "../types/Order";
+import type { ManualSplitPaymentInput } from "../types/Financial";
 
 import type { MenuCategory, MenuItem } from "../types/Menu";
 
 import { canChangeOrderStatus } from "../utils/orderStatus";
+import { recalculateOrderFinancials } from "../utils/orderCancellation";
 import { recordStaffHistoryEvent } from "../utils/staffHistory";
 
 import { onAuthStateChanged } from "firebase/auth";
@@ -48,6 +57,20 @@ import {
 const ORDERS_STORAGE_KEY = "smart-cafe-orders";
 const CUSTOMER_ORDER_SESSION_KEY = "smart-cafe-customer-order-session";
 const CUSTOMER_ORDER_SESSION_TTL_MS = 60 * 60 * 1000; // 1 hour
+
+function generateAdditionBatchId(orderId: string): string {
+  return (
+    `${orderId}-A${Date.now()}-` + Math.random().toString(36).slice(2, 8)
+  );
+}
+
+function getNextCustomerSessionExpiry(): number {
+  return Date.now() + CUSTOMER_ORDER_SESSION_TTL_MS;
+}
+
+function createPaymentRecordId(): string {
+  return `PAY-${crypto.randomUUID().replace(/-/g, "").slice(0, 14)}`;
+}
 
 interface StoredCustomerOrderSession {
   uid: string;
@@ -143,6 +166,7 @@ export interface CreateOrderInput {
 
   type: OrderType;
   paymentMethod: PaymentMethod;
+  paymentReference?: string;
   orderNotes?: string;
   tableId?: string;
   reservationId?: string;
@@ -152,6 +176,51 @@ export interface CreateOrderInput {
 export interface AddOrderItemsInput {
   items: CreateOrderInput["items"];
   paymentMethod: PaymentMethod;
+  paymentReference?: string;
+  serviceType?: "dine-in" | "takeaway";
+  replacement?: {
+    itemName?: string;
+    itemIndex?: number;
+    targetType?: "original" | "batch";
+    batchId?: string;
+    useCancelledCredit?: boolean;
+  };
+}
+
+export interface ManualPaymentConfirmationInput {
+  amountReceived?: number;
+  transactionReference?: string;
+  notes?: string;
+}
+
+export interface SubmitPaymentReferenceInput {
+  orderId: string;
+  reference: string;
+  targetType?: "original" | "batch";
+  batchId?: string;
+}
+
+export interface MarkOrderItemUnavailableInput {
+  orderId: string;
+  targetType?: "original" | "batch";
+  batchId?: string;
+  itemIndex: number;
+  reason: string;
+}
+
+export interface AcknowledgeItemCancellationInput {
+  orderId: string;
+  targetType?: "original" | "batch";
+  batchId?: string;
+  itemIndex: number;
+}
+
+export interface UpdateKitchenItemPrepInput {
+  orderId: string;
+  targetType?: "original" | "batch";
+  batchId?: string;
+  itemIndex: number;
+  prepStatus: KitchenPrepStatus;
 }
 
 // ============================================================
@@ -185,13 +254,48 @@ interface OrderContextType {
     status: OrderAdditionBatch["status"],
   ) => Promise<boolean>;
 
+  markOrderItemUnavailable: (
+    input: MarkOrderItemUnavailableInput,
+  ) => Promise<boolean>;
+
+  updateKitchenItemPrepStatus: (
+    input: UpdateKitchenItemPrepInput,
+  ) => Promise<boolean>;
+
+  updateOrderPriority: (
+    orderId: string,
+    priority: KitchenPriority,
+  ) => Promise<boolean>;
+
+  acknowledgeItemCancellation: (
+    input: AcknowledgeItemCancellationInput,
+  ) => Promise<boolean>;
+
   cancelOrder: (orderId: string) => Promise<boolean>;
 
-  confirmPayment: (orderId: string) => Promise<boolean>;
+  submitPaymentReference: (
+    input: SubmitPaymentReferenceInput,
+  ) => Promise<boolean>;
+
+  confirmPayment: (
+    orderId: string,
+    details?: ManualPaymentConfirmationInput,
+  ) => Promise<boolean>;
+
+  confirmSplitPayment: (
+    orderId: string,
+    split: ManualSplitPaymentInput,
+  ) => Promise<boolean>;
+
+  markPaymentFailed: (
+    orderId: string,
+    reason?: string,
+  ) => Promise<boolean>;
 
   confirmAdditionalPayment: (
     orderId: string,
     batchId: string,
+    details?: ManualPaymentConfirmationInput,
   ) => Promise<boolean>;
 
   completeOrderForTableRelease: (
@@ -283,6 +387,7 @@ function convertCartItemToOrderItem(
     })) ?? [];
 
   return {
+    lineId: crypto.randomUUID().slice(0, 12),
     menuItemId: item.menuItemId,
     name: item.name,
     ...(category ? { category } : {}),
@@ -292,6 +397,7 @@ function convertCartItemToOrderItem(
     quantity: Number(item.quantity),
     specialInstructions: item.specialInstructions,
     image: item.image,
+    itemStatus: "active",
   };
 }
 
@@ -518,6 +624,7 @@ export function OrderProvider({
   children: ReactNode;
 }) {
   const { getItemById } = useMenu();
+  const { getAvailableStock } = useInventory();
 
   const {
     tables,
@@ -884,6 +991,25 @@ if (input.ownerUid !== orderOwnerUid) {
       throw new Error(menuValidationError);
     }
 
+    const stockRequests = aggregateStockRequests(
+      input.items.map((item) => ({
+        menuItemId: item.menuItemId,
+        name: item.name,
+        quantity: item.quantity,
+      })),
+    );
+
+    for (const req of stockRequests) {
+      const stockLeft = getAvailableStock(req.menuItemId);
+      if (stockLeft !== null && stockLeft < req.quantity) {
+        throw new Error(
+          stockLeft <= 0
+            ? `"${req.name}" is currently out of stock. Please remove it from your cart.`
+            : `Only ${stockLeft} of "${req.name}" left in stock.`,
+        );
+      }
+    }
+
     // Card payments are blocked until a real payment gateway
 // is integrated and verified.
 if (input.paymentMethod === "card") {
@@ -1103,6 +1229,9 @@ const paymentMethodEnabled =
         ? "payment-pending"
         : "confirmed";
 
+    const trimmedCheckoutRef =
+      input.paymentMethod === "upi" ? input.paymentReference?.trim() : "";
+
     const newOrder: Order = {
       id: orderId,
       customerId: input.customerId,
@@ -1119,6 +1248,15 @@ const paymentMethodEnabled =
       status: orderStatus,
       paymentStatus,
       paymentMethod: input.paymentMethod,
+      ...(trimmedCheckoutRef
+        ? {
+            paymentReference: trimmedCheckoutRef,
+            paymentVerificationStatus: "submitted-pending-verification",
+            paymentSubmittedAt: now,
+          }
+        : {
+            paymentVerificationStatus: "not-submitted",
+          }),
       subtotal,
       gstRate,
       taxAmount,
@@ -1229,11 +1367,23 @@ const paymentMethodEnabled =
       const firestoreOrder: FirestoreOrder = {
   ...newOrder,
   ownerUid: orderOwnerUid,
+  inventoryDeducted: true,
 };
 
 await createFirestoreOrder(
-  firestoreOrder,
+  { ...newOrder, ownerUid: orderOwnerUid },
   orderDatabase,
+  {
+    items: stockRequests,
+    metadata: {
+      movementType: "online-sale",
+      orderId: newOrder.id,
+      actorUid: orderOwnerUid,
+      actorEmail: isStaffOrder ? user?.email ?? undefined : undefined,
+      actorRole: isStaffOrder ? (role === "admin" ? "admin" : "staff") : "customer",
+      notes: `Online ${input.type} order ${newOrder.id}`,
+    },
+  },
 );
 
 if (isStaffOrder) {
@@ -1412,6 +1562,7 @@ if (isStaffOrder) {
     }
 
     if (
+      !input.replacement &&
       currentOrder.type !== "dine-in" &&
       currentOrder.type !== "waiting-lounge"
     ) {
@@ -1475,137 +1626,321 @@ if (isStaffOrder) {
       throw new Error(menuValidationError);
     }
 
+    const stockRequests = aggregateStockRequests(
+      input.items.map((item) => ({
+        menuItemId: item.menuItemId,
+        name: item.name,
+        quantity: item.quantity,
+      })),
+    );
+
+    for (const req of stockRequests) {
+      const stockLeft = getAvailableStock(req.menuItemId);
+      if (stockLeft !== null && stockLeft < req.quantity) {
+        throw new Error(
+          stockLeft <= 0
+            ? `"${req.name}" is currently out of stock. Please remove it from your cart.`
+            : `Only ${stockLeft} of "${req.name}" left in stock.`,
+        );
+      }
+    }
+
     const batchItems: OrderItem[] = input.items.map((item) =>
       convertCartItemToOrderItem(item, getItemById),
     );
 
-    const subtotal = batchItems.reduce(
-      (total, item) =>
-        total + item.unitPrice * item.quantity,
-      0,
-    );
+    const subtotal =
+      Math.round(
+        batchItems.reduce(
+          (total, item) => total + item.unitPrice * item.quantity,
+          0,
+        ) * 100,
+      ) / 100;
 
     const gstRate = Math.max(
       0,
       Math.min(100, Number(settings.gstRate) || 0),
     );
 
-    const taxAmount = subtotal * (gstRate / 100);
-    const totalAmount = subtotal + taxAmount;
+    const taxAmount = Math.round(subtotal * (gstRate / 100) * 100) / 100;
+    const rawBatchTotal = Math.round((subtotal + taxAmount) * 100) / 100;
 
     const now = new Date().toISOString();
 
-    const batchId =
-      `${orderId}-A${Date.now()}-` +
-      Math.random().toString(36).slice(2, 8);
-
-    const newBatch: OrderAdditionBatch = {
-      id: batchId,
-      items: batchItems,
-      status: "payment-pending",
-      paymentStatus: "pending",
-      paymentMethod: input.paymentMethod,
-      subtotal,
-      gstRate,
-      taxAmount,
-      totalAmount,
-      createdAt: now,
-      updatedAt: now,
-    };
+    const batchId = generateAdditionBatchId(orderId);
 
     const ownerUid = currentOrder.ownerUid;
 
-if (!ownerUid) {
-  throw new Error(
-    "This order has no Firebase owner and cannot be modified.",
-  );
-}
-
-// Read the latest order and append the new batch transactionally.
-const targetDb = isStaffOrAdmin ? db : customerDb;
-
-const savedOrder = await updateFirestoreOrderTransaction(
-  orderId,
-  ownerUid,
-  (latestOrder) => {
-    // Recheck eligibility against the latest Firestore data.
-    if (
-      latestOrder.type !== "dine-in" &&
-      latestOrder.type !== "waiting-lounge"
-    ) {
+    if (!ownerUid) {
       throw new Error(
-        "Additional items can only be added to dine-in or waiting-lounge orders.",
+        "This order has no Firebase owner and cannot be modified.",
       );
     }
 
-    if (
-      latestOrder.status === "completed" ||
-      latestOrder.status === "cancelled"
-    ) {
-      throw new Error(
-        "Additional items cannot be added to a completed or cancelled order.",
+    // Read the latest order and append the new batch transactionally.
+    const targetDb = isStaffOrAdmin ? db : customerDb;
+
+    const savedOrder = await updateFirestoreOrderTransaction(
+      orderId,
+      ownerUid,
+      (latestOrder) => {
+        // Recheck eligibility against the latest Firestore data.
+        if (
+          !input.replacement &&
+          latestOrder.type !== "dine-in" &&
+          latestOrder.type !== "waiting-lounge"
+        ) {
+          throw new Error(
+            "Additional items can only be added to dine-in or waiting-lounge orders.",
+          );
+        }
+
+        if (
+          latestOrder.status === "completed" ||
+          latestOrder.status === "cancelled"
+        ) {
+          throw new Error(
+            "Additional items cannot be added to a completed or cancelled order.",
+          );
+        }
+
+        const availableRefundCredit = Math.max(
+          0,
+          Number(latestOrder.eligibleRefundAmount ?? 0),
+        );
+        const shouldApplyCredit = Boolean(
+          input.replacement?.useCancelledCredit && availableRefundCredit > 0,
+        );
+        const cancelledCreditApplied = shouldApplyCredit
+          ? Math.round(Math.min(rawBatchTotal, availableRefundCredit) * 100) /
+            100
+          : 0;
+        const netTotalAmount = Math.max(
+          0,
+          Math.round((rawBatchTotal - cancelledCreditApplied) * 100) / 100,
+        );
+        const remainingEligibleRefund = Math.max(
+          0,
+          Math.round((availableRefundCredit - cancelledCreditApplied) * 100) /
+            100,
+        );
+        const coveredCompletelyByCredit =
+          netTotalAmount === 0 && cancelledCreditApplied > 0;
+
+        let updatedItems = latestOrder.items;
+        let updatedBatches = latestOrder.additionalBatches ?? [];
+        let updatedCancellations = latestOrder.itemCancellations ?? [];
+
+        if (
+          input.replacement &&
+          typeof input.replacement.itemIndex === "number" &&
+          input.replacement.itemIndex >= 0
+        ) {
+          const repTarget = input.replacement.targetType ?? "original";
+          const repIndex = input.replacement.itemIndex;
+          const repBatchId = input.replacement.batchId;
+
+          if (repTarget === "batch" && repBatchId) {
+            updatedBatches = updatedBatches.map((batch) => {
+              if (batch.id !== repBatchId) return batch;
+              const targetItem = batch.items[repIndex];
+              if (!targetItem || targetItem.itemStatus !== "unavailable") {
+                return batch;
+              }
+              return {
+                ...batch,
+                items: batch.items.map((entry, idx) =>
+                  idx === repIndex
+                    ? {
+                        ...entry,
+                        itemStatus: "cancelled" as const,
+                        customerAcknowledgedAt: now,
+                        cancelledAt: now,
+                      }
+                    : entry,
+                ),
+                updatedAt: now,
+              };
+            });
+          } else {
+            const targetItem = latestOrder.items[repIndex];
+            if (targetItem && targetItem.itemStatus === "unavailable") {
+              updatedItems = latestOrder.items.map((entry, idx) =>
+                idx === repIndex
+                  ? {
+                      ...entry,
+                      itemStatus: "cancelled" as const,
+                      customerAcknowledgedAt: now,
+                      cancelledAt: now,
+                    }
+                  : entry,
+              );
+            }
+          }
+
+          updatedCancellations = updatedCancellations.map((record) =>
+            record.targetType === repTarget &&
+            record.itemIndex === repIndex &&
+            (repTarget !== "batch" || record.batchId === repBatchId) &&
+            !record.customerAcknowledgedAt
+              ? {
+                  ...record,
+                  customerAcknowledgedAt: now,
+                  ...(cancelledCreditApplied > 0
+                    ? { refundStatus: "none" as const }
+                    : {}),
+                }
+              : record,
+          );
+        }
+
+        let pendingCount = 0;
+        for (const entry of updatedItems) {
+          if (entry.itemStatus === "unavailable" && !entry.customerAcknowledgedAt) {
+            pendingCount += 1;
+          }
+        }
+        for (const b of updatedBatches) {
+          if (b.status === "cancelled") continue;
+          for (const entry of b.items) {
+            if (
+              entry.itemStatus === "unavailable" &&
+              !entry.customerAcknowledgedAt
+            ) {
+              pendingCount += 1;
+            }
+          }
+        }
+
+        const trimmedBatchRef =
+          input.paymentMethod === "upi" ? input.paymentReference?.trim() : "";
+
+        const newBatch: OrderAdditionBatch = {
+          id: batchId,
+          items: batchItems,
+          status: coveredCompletelyByCredit ? "confirmed" : "payment-pending",
+          paymentStatus: coveredCompletelyByCredit ? "paid" : "pending",
+          paymentMethod: input.paymentMethod,
+          ...(input.serviceType ? { serviceType: input.serviceType } : {}),
+          ...(trimmedBatchRef && !coveredCompletelyByCredit
+            ? {
+                paymentReference: trimmedBatchRef,
+                paymentVerificationStatus: "submitted-pending-verification",
+                paymentSubmittedAt: now,
+              }
+            : {}),
+          subtotal,
+          gstRate,
+          taxAmount,
+          totalAmount: netTotalAmount,
+          ...(input.replacement
+            ? {
+                isReplacement: true,
+                ...(input.replacement.itemName
+                  ? { replacesItemNames: [input.replacement.itemName] }
+                  : {}),
+                ...(typeof input.replacement.itemIndex === "number"
+                  ? { replacesItemIndex: input.replacement.itemIndex }
+                  : {}),
+                ...(input.replacement.targetType
+                  ? { replacesTargetType: input.replacement.targetType }
+                  : {}),
+                ...(input.replacement.batchId
+                  ? { replacesBatchId: input.replacement.batchId }
+                  : {}),
+                originalBatchTotalBeforeCredit: rawBatchTotal,
+                cancelledCreditApplied,
+              }
+            : {}),
+          inventoryDeducted: true,
+          createdAt: now,
+          updatedAt: now,
+        };
+
+        return {
+          ...latestOrder,
+          items: updatedItems,
+          additionalItems: [
+            ...(latestOrder.additionalItems ?? []),
+            ...batchItems,
+          ],
+          additionalBatches: [...updatedBatches, newBatch],
+          itemCancellations: updatedCancellations,
+          pendingItemActionCount: pendingCount,
+          eligibleRefundAmount: remainingEligibleRefund,
+          updatedAt: now,
+        };
+      },
+      targetDb,
+      {
+        items: stockRequests,
+        metadata: {
+          movementType: "online-sale",
+          orderId,
+          batchId,
+          actorUid: isStaffOrAdmin
+            ? user?.uid ?? ownerUid
+            : customerAuth.currentUser?.uid ?? ownerUid,
+          actorEmail: isStaffOrAdmin ? user?.email ?? undefined : undefined,
+          actorRole: isStaffOrAdmin
+            ? role === "admin"
+              ? "admin"
+              : "staff"
+            : "customer",
+          notes: input.replacement
+            ? `Replacement batch ${batchId} for order ${orderId}`
+            : `Additional items batch ${batchId} for order ${orderId}`,
+        },
+      },
+    );
+
+    const savedBatch =
+      savedOrder.additionalBatches?.find((b) => b.id === batchId) ?? null;
+
+    // Update this tab's React state after Firestore succeeds.
+    const updateOrderState = (previousOrders: FirestoreOrder[]) =>
+      previousOrders.map((existingOrder) =>
+        existingOrder.id === orderId ? savedOrder : existingOrder,
       );
+
+    if (isStaffOrAdmin) {
+      setFirestoreOrders(updateOrderState);
+    } else {
+      const nextExpiresAt = getNextCustomerSessionExpiry();
+      setCustomerOrdersEnabled(true);
+      setCustomerSessionExpiresAt(nextExpiresAt);
+
+      setCustomerFirestoreOrders((previousOrders) => {
+        const nextOrders = updateOrderState(previousOrders);
+        if (activeCustomerUid) {
+          saveCustomerOrderSession(
+            activeCustomerUid,
+            nextOrders,
+            nextExpiresAt,
+          );
+        }
+        return nextOrders;
+      });
     }
-
-    return {
-      ...latestOrder,
-      additionalItems: [
-        ...(latestOrder.additionalItems ?? []),
-        ...batchItems,
-      ],
-      additionalBatches: [
-        ...(latestOrder.additionalBatches ?? []),
-        newBatch,
-      ],
-      updatedAt: now,
-    };
-  },
-  targetDb,
-);
-
-// Update this tab's React state after Firestore succeeds.
-const updateOrderState = (previousOrders: FirestoreOrder[]) =>
-  previousOrders.map((existingOrder) =>
-    existingOrder.id === orderId
-      ? savedOrder
-      : existingOrder,
-  );
-
-if (isStaffOrAdmin) {
-  setFirestoreOrders(updateOrderState);
-} else {
-  const nextExpiresAt = Date.now() + CUSTOMER_ORDER_SESSION_TTL_MS;
-  setCustomerOrdersEnabled(true);
-  setCustomerSessionExpiresAt(nextExpiresAt);
-
-  setCustomerFirestoreOrders((previousOrders) => {
-    const nextOrders = updateOrderState(previousOrders);
-    if (activeCustomerUid) {
-      saveCustomerOrderSession(activeCustomerUid, nextOrders, nextExpiresAt);
-    }
-    return nextOrders;
-  });
-}
 
     recordStaffHistoryEvent({
       dedupeKey: `order-addition-created-${batchId}`,
       category: "order",
-      title: "Additional Items Added",
-      description:
-        `An additional item batch was added to order ${orderId}. ` +
-        `Additional amount: ${totalAmount.toFixed(2)}.`,
+      title: input.replacement
+        ? "Replacement Items Added"
+        : "Additional Items Added",
+      description: input.replacement
+        ? `Customer approved replacement batch for order ${orderId} (${input.replacement.itemName || "item"}). Net payable: ${(savedBatch?.totalAmount ?? rawBatchTotal).toFixed(2)}.`
+        : `An additional item batch was added to order ${orderId}. Additional amount: ${(savedBatch?.totalAmount ?? rawBatchTotal).toFixed(2)}.`,
       entityId: orderId,
     });
 
-    console.log(
-      "SMART CAFE - ADDITIONAL ITEMS ADDED:",
-      {
-        orderId,
-        batch: newBatch,
-      },
-    );
+    console.log("SMART CAFE - ADDITIONAL ITEMS ADDED:", {
+      orderId,
+      batch: savedBatch,
+    });
 
-    return newBatch;
+    return savedBatch;
   }
 
   // ==========================================================
@@ -2250,61 +2585,178 @@ try {
   }
 
   // ==========================================================
+  // MANUAL UPI TRANSACTION REFERENCE SUBMISSION
+  // Payment status remains pending until Staff/Admin verifies.
+  // ==========================================================
+
+  async function submitPaymentReference(
+    input: SubmitPaymentReferenceInput,
+  ): Promise<boolean> {
+    const isStaffRole = role === "admin" || role === "staff";
+    const activeCustomerUid =
+      customerAuth.currentUser?.uid ?? customerUid;
+
+    if (!isStaffRole && !activeCustomerUid) {
+      throw new Error(
+        "Customer session is still initializing. Please try again.",
+      );
+    }
+
+    const trimmedRef = input.reference.trim();
+    if (trimmedRef.length < 4 || trimmedRef.length > 80) {
+      throw new Error(
+        "Please enter a valid UPI transaction reference / UTR (4 to 80 characters).",
+      );
+    }
+
+    const currentOrder = orders.find((order) => order.id === input.orderId);
+    if (!currentOrder || !currentOrder.ownerUid) {
+      throw new Error("Order could not be found.");
+    }
+
+    const targetDb = isStaffRole ? db : customerDb;
+    const targetType = input.targetType ?? "original";
+    const now = new Date().toISOString();
+
+    const savedOrder = await updateFirestoreOrderTransaction(
+      input.orderId,
+      currentOrder.ownerUid,
+      (latestOrder) => {
+        if (
+          latestOrder.status === "cancelled" ||
+          latestOrder.status === "completed"
+        ) {
+          throw new Error(
+            "Payment reference cannot be updated on completed or cancelled orders.",
+          );
+        }
+
+        if (targetType === "batch") {
+          if (!input.batchId) {
+            throw new Error("Additional batch ID is required.");
+          }
+          const targetBatch = (latestOrder.additionalBatches ?? []).find(
+            (b) => b.id === input.batchId,
+          );
+          if (!targetBatch || targetBatch.paymentStatus !== "pending") {
+            throw new Error(
+              "This batch payment is no longer pending verification.",
+            );
+          }
+
+          return {
+            ...latestOrder,
+            batchPaymentReferences: {
+              ...(latestOrder.batchPaymentReferences ?? {}),
+              [input.batchId]: {
+                reference: trimmedRef,
+                verificationStatus: "submitted-pending-verification",
+                submittedAt: now,
+              },
+            },
+            updatedAt: now,
+          };
+        }
+
+        if (
+          latestOrder.paymentMethod !== "upi" ||
+          latestOrder.paymentStatus !== "pending"
+        ) {
+          throw new Error(
+            "UPI reference submission is only available for pending UPI orders.",
+          );
+        }
+
+        // Security rule invariant: NEVER mark paymentStatus as paid here.
+        return {
+          ...latestOrder,
+          paymentReference: trimmedRef,
+          paymentVerificationStatus: "submitted-pending-verification",
+          paymentSubmittedAt: now,
+          updatedAt: now,
+        };
+      },
+      targetDb,
+    );
+
+    const updateState = (previousOrders: FirestoreOrder[]) =>
+      previousOrders.map((existingOrder) =>
+        existingOrder.id === input.orderId ? savedOrder : existingOrder,
+      );
+
+    if (isStaffRole) {
+      setFirestoreOrders(updateState);
+    } else {
+      const nextExpiresAt = getNextCustomerSessionExpiry();
+      setCustomerOrdersEnabled(true);
+      setCustomerSessionExpiresAt(nextExpiresAt);
+      setCustomerFirestoreOrders((previousOrders) => {
+        const nextOrders = updateState(previousOrders);
+        if (activeCustomerUid) {
+          saveCustomerOrderSession(
+            activeCustomerUid,
+            nextOrders,
+            nextExpiresAt,
+          );
+        }
+        return nextOrders;
+      });
+    }
+
+    return true;
+  }
+
+  // ==========================================================
   // CONFIRM ORIGINAL ORDER PAYMENT
   // ==========================================================
 
-  
-async function confirmPayment(
-  orderId: string,
-): Promise<boolean> {
-  if (role !== "staff" && role !== "admin") {
-    console.warn(
-      "Smart Cafe: Unauthorized payment confirmation.",
-      { orderId, role },
-    );
-    return false;
-  }
+  async function confirmPayment(
+    orderId: string,
+    details?: ManualPaymentConfirmationInput,
+  ): Promise<boolean> {
+    if (role !== "staff" && role !== "admin") {
+      console.warn("Smart Cafe: Unauthorized payment confirmation.", {
+        orderId,
+        role,
+      });
+      return false;
+    }
 
-  const currentOrder = orders.find(
-    (order) => order.id === orderId,
-  );
+    if (!user?.uid || user.uid.startsWith("local-")) {
+      throw new Error(
+        "A signed-in Staff or Admin Firebase account is required to confirm payments.",
+      );
+    }
 
-  if (!currentOrder) {
-    console.error(
-      "Smart Cafe: Order not found:",
-      orderId,
-    );
-    return false;
-  }
+    const currentOrder = orders.find((order) => order.id === orderId);
+    if (!currentOrder) {
+      console.error("Smart Cafe: Order not found:", orderId);
+      return false;
+    }
 
-  const ownerUid = currentOrder.ownerUid;
+    const ownerUid = currentOrder.ownerUid;
+    if (!ownerUid) {
+      console.warn("Smart Cafe: Order has no Firebase owner.", { orderId });
+      return false;
+    }
 
-  if (!ownerUid) {
-    console.warn(
-      "Smart Cafe: Order has no Firebase owner.",
-      { orderId },
-    );
-    return false;
-  }
+    try {
+      const now = new Date().toISOString();
+      const paymentRecordId = createPaymentRecordId();
+      const verifierUid = user.uid;
+      const verifierEmail = user.email;
+      let createdRecord: PaymentRecord | null = null;
 
-  try {
-    const now = new Date().toISOString();
-
-    const savedOrder =
-      await updateFirestoreOrderTransaction(
+      const savedOrder = await updateFirestoreOrderTransaction(
         orderId,
         ownerUid,
         (latestOrder) => {
-          // Recheck payment eligibility against the latest
-          // Firestore order, not potentially stale React state.
           if (
             latestOrder.status === "cancelled" ||
             latestOrder.status === "completed" ||
             latestOrder.paymentStatus !== "pending" ||
-            (
-              latestOrder.paymentMethod !== "upi" &&
-              latestOrder.paymentMethod !== "counter"
-            )
+            (latestOrder.paymentMethod !== "upi" &&
+              latestOrder.paymentMethod !== "counter")
           ) {
             throw new Error(
               "Payment confirmation is no longer valid for this order.",
@@ -2314,13 +2766,32 @@ async function confirmPayment(
           if (
             latestOrder.type === "takeaway" &&
             latestOrder.status === "payment-pending" &&
-            !canChangeOrderStatus(
-              latestOrder.status,
-              "confirmed",
-            )
+            !canChangeOrderStatus(latestOrder.status, "confirmed")
+          ) {
+            throw new Error("Invalid takeaway order status transition.");
+          }
+
+          const amountReceived =
+            details?.amountReceived !== undefined
+              ? Math.round(Number(details.amountReceived) * 100) / 100
+              : latestOrder.totalAmount;
+
+          if (!Number.isFinite(amountReceived) || amountReceived <= 0) {
+            throw new Error("Received amount must be greater than ₹0.");
+          }
+
+          const resolvedReference =
+            details?.transactionReference?.trim() ||
+            latestOrder.paymentReference?.trim() ||
+            undefined;
+
+          if (
+            latestOrder.paymentMethod === "upi" &&
+            resolvedReference &&
+            resolvedReference.length < 4
           ) {
             throw new Error(
-              "Invalid takeaway order status transition.",
+              "UPI transaction reference must be at least 4 characters.",
             );
           }
 
@@ -2329,20 +2800,50 @@ async function confirmPayment(
           )
             .filter(
               (batch) =>
-                batch.paymentStatus === "paid" &&
-                batch.status !== "cancelled",
+                batch.paymentStatus === "paid" && batch.status !== "cancelled",
             )
-            .reduce(
-              (total, batch) => total + batch.subtotal,
-              0,
-            );
+            .reduce((total, batch) => total + batch.subtotal, 0);
+
+          const record: PaymentRecord = {
+            id: paymentRecordId,
+            orderId,
+            ownerUid,
+            targetType: "original",
+            method: latestOrder.paymentMethod,
+            amountExpected: latestOrder.totalAmount,
+            amountReceived,
+            ...(resolvedReference
+              ? { transactionReference: resolvedReference }
+              : {}),
+            verificationStatus: "verified",
+            ...(latestOrder.paymentSubmittedAt
+              ? { submittedAt: latestOrder.paymentSubmittedAt }
+              : {}),
+            verifiedByUid: verifierUid,
+            verifiedByEmail: verifierEmail,
+            verifiedAt: now,
+            ...(details?.notes?.trim() ? { notes: details.notes.trim() } : {}),
+            createdAt: now,
+          };
+          createdRecord = record;
 
           return {
             ...latestOrder,
             paymentStatus: "paid",
+            ...(resolvedReference
+              ? { paymentReference: resolvedReference }
+              : {}),
+            paymentVerificationStatus: "verified",
+            verifiedByUid: verifierUid,
+            verifiedByEmail: verifierEmail,
+            verifiedAt: now,
+            ...(details?.notes?.trim()
+              ? { paymentNotes: details.notes.trim() }
+              : {}),
+            collectedAmount: amountReceived,
+            paymentRecords: [...(latestOrder.paymentRecords ?? []), record],
             luckyDrawEligibleSubtotal:
-              latestOrder.subtotal +
-              eligibleAdditionalSubtotal,
+              latestOrder.subtotal + eligibleAdditionalSubtotal,
             ...(latestOrder.type === "takeaway" &&
             latestOrder.status === "payment-pending"
               ? { status: "confirmed" as OrderStatus }
@@ -2352,80 +2853,285 @@ async function confirmPayment(
         },
       );
 
+      if (createdRecord) {
+        try {
+          await recordVerifiedPayment(createdRecord, db);
+        } catch (ledgerError) {
+          console.warn(
+            "Smart Cafe: Payment ledger entry write deferred:",
+            ledgerError,
+          );
+        }
+      }
+
+      setFirestoreOrders((previousOrders) =>
+        previousOrders.map((existingOrder) =>
+          existingOrder.id === orderId ? savedOrder : existingOrder,
+        ),
+      );
+
+      const paymentLabel =
+        savedOrder.paymentMethod === "upi" ? "UPI" : "Cash / Counter";
+
+      recordStaffHistoryEvent({
+        dedupeKey: `order-payment-confirmed-${orderId}`,
+        category: "order",
+        title: "Payment Verified & Confirmed",
+        description: `${paymentLabel} payment of ₹${(savedOrder.collectedAmount ?? savedOrder.totalAmount).toFixed(2)} verified by ${verifierEmail} for order ${orderId}.`,
+        entityId: orderId,
+      });
+
+      return true;
+    } catch (error) {
+      console.error("Smart Cafe: Payment confirmation failed:", error);
+      return false;
+    }
+  }
+
+  async function confirmSplitPayment(
+    orderId: string,
+    split: ManualSplitPaymentInput,
+  ): Promise<boolean> {
+    if (role !== "staff" && role !== "admin") {
+      return false;
+    }
+
+    if (!user?.uid || user.uid.startsWith("local-")) {
+      throw new Error(
+        "A signed-in Staff or Admin Firebase account is required to record split payments.",
+      );
+    }
+
+    const currentOrder = orders.find((order) => order.id === orderId);
+    if (!currentOrder || !currentOrder.ownerUid) {
+      return false;
+    }
+
+    const cashAmount = Math.round((Number(split.cashAmount) || 0) * 100) / 100;
+    const upiAmount = Math.round((Number(split.upiAmount) || 0) * 100) / 100;
+    if (cashAmount <= 0 || upiAmount <= 0) {
+      throw new Error(
+        "Both Cash and UPI amounts must be greater than ₹0 for a split payment.",
+      );
+    }
+
+    const combinedAmount = Math.round((cashAmount + upiAmount) * 100) / 100;
+    const now = new Date().toISOString();
+    const verifierUid = user.uid;
+    const verifierEmail = user.email;
+    const trimmedUpiRef = split.upiReference?.trim() || undefined;
+
+    if (trimmedUpiRef && trimmedUpiRef.length < 4) {
+      throw new Error("UPI reference must be at least 4 characters.");
+    }
+
+    let createdRecords: PaymentRecord[] = [];
+
+    const savedOrder = await updateFirestoreOrderTransaction(
+      orderId,
+      currentOrder.ownerUid,
+      (latestOrder) => {
+        if (
+          latestOrder.status === "cancelled" ||
+          latestOrder.status === "completed" ||
+          latestOrder.paymentStatus !== "pending"
+        ) {
+          throw new Error(
+            "Split payment confirmation is no longer valid for this order.",
+          );
+        }
+
+        const expected = Math.round(latestOrder.totalAmount * 100) / 100;
+        if (Math.abs(combinedAmount - expected) > 0.05) {
+          throw new Error(
+            `Split total (₹${combinedAmount.toFixed(2)}) must equal order total (₹${expected.toFixed(2)}).`,
+          );
+        }
+
+        const eligibleAdditionalSubtotal = (
+          latestOrder.additionalBatches ?? []
+        )
+          .filter(
+            (batch) =>
+              batch.paymentStatus === "paid" && batch.status !== "cancelled",
+          )
+          .reduce((total, batch) => total + batch.subtotal, 0);
+
+        const cashRecord: PaymentRecord = {
+          id: createPaymentRecordId(),
+          orderId,
+          ownerUid: latestOrder.ownerUid,
+          targetType: "original",
+          method: "cash",
+          amountExpected: expected,
+          amountReceived: cashAmount,
+          verificationStatus: "verified",
+          verifiedByUid: verifierUid,
+          verifiedByEmail: verifierEmail,
+          verifiedAt: now,
+          notes: split.notes?.trim()
+            ? `Split Cash: ${split.notes.trim()}`
+            : `Split Cash portion (${orderId})`,
+          createdAt: now,
+        };
+
+        const upiRecord: PaymentRecord = {
+          id: createPaymentRecordId(),
+          orderId,
+          ownerUid: latestOrder.ownerUid,
+          targetType: "original",
+          method: "upi",
+          amountExpected: expected,
+          amountReceived: upiAmount,
+          ...(trimmedUpiRef ? { transactionReference: trimmedUpiRef } : {}),
+          verificationStatus: "verified",
+          verifiedByUid: verifierUid,
+          verifiedByEmail: verifierEmail,
+          verifiedAt: now,
+          notes: split.notes?.trim()
+            ? `Split UPI: ${split.notes.trim()}`
+            : `Split UPI portion (${orderId})`,
+          createdAt: now,
+        };
+
+        createdRecords = [cashRecord, upiRecord];
+
+        return {
+          ...latestOrder,
+          paymentStatus: "paid",
+          isSplitPayment: true,
+          ...(trimmedUpiRef ? { paymentReference: trimmedUpiRef } : {}),
+          paymentVerificationStatus: "verified",
+          verifiedByUid: verifierUid,
+          verifiedByEmail: verifierEmail,
+          verifiedAt: now,
+          ...(split.notes?.trim() ? { paymentNotes: split.notes.trim() } : {}),
+          collectedAmount: combinedAmount,
+          paymentRecords: [
+            ...(latestOrder.paymentRecords ?? []),
+            ...createdRecords,
+          ],
+          luckyDrawEligibleSubtotal:
+            latestOrder.subtotal + eligibleAdditionalSubtotal,
+          ...(latestOrder.type === "takeaway" &&
+          latestOrder.status === "payment-pending"
+            ? { status: "confirmed" as OrderStatus }
+            : {}),
+          updatedAt: now,
+        };
+      },
+      db,
+    );
+
+    for (const rec of createdRecords) {
+      try {
+        await recordVerifiedPayment(rec, db);
+      } catch (ledgerError) {
+        console.warn("Smart Cafe: Split ledger write deferred:", ledgerError);
+      }
+    }
+
     setFirestoreOrders((previousOrders) =>
       previousOrders.map((existingOrder) =>
-        existingOrder.id === orderId
-          ? savedOrder
-          : existingOrder,
+        existingOrder.id === orderId ? savedOrder : existingOrder,
       ),
     );
 
-    const paymentLabel =
-      savedOrder.paymentMethod === "upi"
-        ? "UPI"
-        : "Counter";
-
     recordStaffHistoryEvent({
-      dedupeKey:
-        `order-payment-confirmed-${orderId}`,
+      dedupeKey: `order-split-payment-${orderId}`,
       category: "order",
-      title: "Payment Confirmed",
-      description:
-        `${paymentLabel} payment was manually verified and confirmed for order ${orderId}.`,
+      title: "Split Payment Verified",
+      description: `Split payment ₹${combinedAmount.toFixed(2)} (Cash ₹${cashAmount.toFixed(2)} + UPI ₹${upiAmount.toFixed(2)}) verified by ${verifierEmail} for order ${orderId}.`,
       entityId: orderId,
     });
 
     return true;
-  } catch (error) {
-    console.error(
-      "Smart Cafe: Payment confirmation failed:",
-      error,
-    );
-    return false;
   }
-}
 
+  async function markPaymentFailed(
+    orderId: string,
+    reason?: string,
+  ): Promise<boolean> {
+    if (role !== "staff" && role !== "admin") {
+      return false;
+    }
+
+    const currentOrder = orders.find((order) => order.id === orderId);
+    if (!currentOrder || !currentOrder.ownerUid) {
+      return false;
+    }
+
+    const now = new Date().toISOString();
+    const savedOrder = await updateFirestoreOrderTransaction(
+      orderId,
+      currentOrder.ownerUid,
+      (latestOrder) => {
+        if (latestOrder.paymentStatus === "paid") {
+          throw new Error("A paid order cannot be marked as failed.");
+        }
+        return {
+          ...latestOrder,
+          paymentStatus: "failed",
+          paymentVerificationStatus: "rejected",
+          ...(reason?.trim() ? { paymentNotes: reason.trim() } : {}),
+          updatedAt: now,
+        };
+      },
+      db,
+    );
+
+    setFirestoreOrders((previousOrders) =>
+      previousOrders.map((existingOrder) =>
+        existingOrder.id === orderId ? savedOrder : existingOrder,
+      ),
+    );
+
+    return true;
+  }
 
   // ==========================================================
   // CONFIRM ADDITIONAL BATCH PAYMENT
   // ==========================================================
 
-  
-async function confirmAdditionalPayment(
-  orderId: string,
-  batchId: string,
-): Promise<boolean> {
-  if (role !== "staff" && role !== "admin") {
-    console.warn(
-      "Smart Cafe: Unauthorized additional payment confirmation.",
-      { orderId, batchId, role },
-    );
-    return false;
-  }
+  async function confirmAdditionalPayment(
+    orderId: string,
+    batchId: string,
+    details?: ManualPaymentConfirmationInput,
+  ): Promise<boolean> {
+    if (role !== "staff" && role !== "admin") {
+      console.warn("Smart Cafe: Unauthorized additional payment confirmation.", {
+        orderId,
+        batchId,
+        role,
+      });
+      return false;
+    }
 
-  const currentOrder = orders.find(
-    (order) => order.id === orderId,
-  );
+    if (!user?.uid || user.uid.startsWith("local-")) {
+      throw new Error(
+        "A signed-in Staff or Admin Firebase account is required to confirm payments.",
+      );
+    }
 
-  if (!currentOrder) {
-    return false;
-  }
+    const currentOrder = orders.find((order) => order.id === orderId);
+    if (!currentOrder) {
+      return false;
+    }
 
-  const ownerUid = currentOrder.ownerUid;
+    const ownerUid = currentOrder.ownerUid;
+    if (!ownerUid) {
+      console.warn("Smart Cafe: Order has no Firebase owner.", { orderId });
+      return false;
+    }
 
-  if (!ownerUid) {
-    console.warn(
-      "Smart Cafe: Order has no Firebase owner.",
-      { orderId },
-    );
-    return false;
-  }
+    try {
+      const now = new Date().toISOString();
+      const paymentRecordId = createPaymentRecordId();
+      const verifierUid = user.uid;
+      const verifierEmail = user.email;
+      let createdRecord: PaymentRecord | null = null;
 
-  try {
-    const now = new Date().toISOString();
-
-    const savedOrder =
-      await updateFirestoreOrderTransaction(
+      const savedOrder = await updateFirestoreOrderTransaction(
         orderId,
         ownerUid,
         (latestOrder) => {
@@ -2433,22 +3139,16 @@ async function confirmAdditionalPayment(
             latestOrder.status === "cancelled" ||
             latestOrder.status === "completed"
           ) {
-            throw new Error(
-              "This order can no longer be modified.",
-            );
+            throw new Error("This order can no longer be modified.");
           }
 
-          const latestBatches =
-            latestOrder.additionalBatches ?? [];
-
+          const latestBatches = latestOrder.additionalBatches ?? [];
           const latestBatch = latestBatches.find(
             (batch) => batch.id === batchId,
           );
 
           if (!latestBatch) {
-            throw new Error(
-              "The additional batch could not be found.",
-            );
+            throw new Error("The additional batch could not be found.");
           }
 
           if (
@@ -2470,83 +3170,608 @@ async function confirmAdditionalPayment(
             );
           }
 
-          const updatedBatches = latestBatches.map(
-            (batch) =>
-              batch.id === batchId
-                ? {
-                    ...batch,
-                    paymentStatus: "paid" as const,
-                    status:
-                      batch.status === "payment-pending"
-                        ? "confirmed" as const
-                        : batch.status,
-                    updatedAt: now,
-                  }
-                : batch,
+          const amountReceived =
+            details?.amountReceived !== undefined
+              ? Math.round(Number(details.amountReceived) * 100) / 100
+              : latestBatch.totalAmount;
+
+          if (!Number.isFinite(amountReceived) || amountReceived <= 0) {
+            throw new Error("Received amount must be greater than ₹0.");
+          }
+
+          const submittedBatchRef =
+            latestOrder.batchPaymentReferences?.[batchId]?.reference;
+          const resolvedReference =
+            details?.transactionReference?.trim() ||
+            submittedBatchRef?.trim() ||
+            latestBatch.paymentReference?.trim() ||
+            undefined;
+
+          const record: PaymentRecord = {
+            id: paymentRecordId,
+            orderId,
+            ownerUid,
+            targetType: "batch",
+            batchId,
+            method: latestBatch.paymentMethod,
+            amountExpected: latestBatch.totalAmount,
+            amountReceived,
+            ...(resolvedReference
+              ? { transactionReference: resolvedReference }
+              : {}),
+            verificationStatus: "verified",
+            verifiedByUid: verifierUid,
+            verifiedByEmail: verifierEmail,
+            verifiedAt: now,
+            ...(details?.notes?.trim() ? { notes: details.notes.trim() } : {}),
+            createdAt: now,
+          };
+          createdRecord = record;
+
+          const updatedBatches = latestBatches.map((batch) =>
+            batch.id === batchId
+              ? {
+                  ...batch,
+                  paymentStatus: "paid" as const,
+                  ...(resolvedReference
+                    ? { paymentReference: resolvedReference }
+                    : {}),
+                  paymentVerificationStatus: "verified" as const,
+                  verifiedByUid: verifierUid,
+                  verifiedByEmail: verifierEmail,
+                  verifiedAt: now,
+                  ...(details?.notes?.trim()
+                    ? { paymentNotes: details.notes.trim() }
+                    : {}),
+                  collectedAmount: amountReceived,
+                  status:
+                    batch.status === "payment-pending"
+                      ? ("confirmed" as const)
+                      : batch.status,
+                  updatedAt: now,
+                }
+              : batch,
           );
 
-          const eligibleAdditionalSubtotal =
-            updatedBatches
-              .filter(
-                (batch) =>
-                  batch.paymentStatus === "paid" &&
-                  batch.status !== "cancelled",
-              )
-              .reduce(
-                (total, batch) =>
-                  total + batch.subtotal,
-                0,
-              );
+          const eligibleAdditionalSubtotal = updatedBatches
+            .filter(
+              (batch) =>
+                batch.paymentStatus === "paid" && batch.status !== "cancelled",
+            )
+            .reduce((total, batch) => total + batch.subtotal, 0);
 
           return {
             ...latestOrder,
             additionalBatches: updatedBatches,
+            paymentRecords: [...(latestOrder.paymentRecords ?? []), record],
             luckyDrawEligibleSubtotal:
-              latestOrder.subtotal +
-              eligibleAdditionalSubtotal,
+              latestOrder.subtotal + eligibleAdditionalSubtotal,
             updatedAt: now,
           };
         },
       );
 
-    setFirestoreOrders((previousOrders) =>
-      previousOrders.map((existingOrder) =>
-        existingOrder.id === orderId
-          ? savedOrder
-          : existingOrder,
-      ),
-    );
+      if (createdRecord) {
+        try {
+          await recordVerifiedPayment(createdRecord, db);
+        } catch (ledgerError) {
+          console.warn(
+            "Smart Cafe: Additional payment ledger entry write deferred:",
+            ledgerError,
+          );
+        }
+      }
 
-    const savedBatch =
-      savedOrder.additionalBatches?.find(
+      setFirestoreOrders((previousOrders) =>
+        previousOrders.map((existingOrder) =>
+          existingOrder.id === orderId ? savedOrder : existingOrder,
+        ),
+      );
+
+      const savedBatch = savedOrder.additionalBatches?.find(
         (batch) => batch.id === batchId,
       );
 
-    const paymentLabel =
-      savedBatch?.paymentMethod === "upi"
-        ? "UPI"
-        : "Counter";
+      const paymentLabel =
+        savedBatch?.paymentMethod === "upi" ? "UPI" : "Cash / Counter";
+
+      recordStaffHistoryEvent({
+        dedupeKey: `addition-payment-confirmed-${batchId}`,
+        category: "order",
+        title: "Additional Payment Verified & Confirmed",
+        description: `${paymentLabel} payment of ₹${(savedBatch?.collectedAmount ?? savedBatch?.totalAmount ?? 0).toFixed(2)} verified by ${verifierEmail} for batch in order ${orderId}.`,
+        entityId: orderId,
+      });
+
+      return true;
+    } catch (error) {
+      console.error(
+        "Smart Cafe: Additional payment confirmation failed:",
+        error,
+      );
+      return false;
+    }
+  }
+
+
+  // ==========================================================
+  // INDIVIDUAL ITEM CANCELLATION (UNAVAILABLE ITEM)
+  // ==========================================================
+
+  async function markOrderItemUnavailable(
+    input: MarkOrderItemUnavailableInput,
+  ): Promise<boolean> {
+    if (role !== "admin" && role !== "staff" && role !== "kitchen") {
+      console.warn(
+        "Smart Cafe: Unauthorized item unavailability attempt.",
+        { orderId: input.orderId, role },
+      );
+      return false;
+    }
+
+    if (!user?.uid || user.uid.startsWith("local-")) {
+      throw new Error(
+        "A signed-in Staff, Admin, or Kitchen Firebase account is required to mark items unavailable.",
+      );
+    }
+
+    const reason = input.reason.trim();
+    if (!reason) {
+      throw new Error("Please provide a reason for item cancellation.");
+    }
+
+    const targetOrder = orders.find((order) => order.id === input.orderId);
+    if (!targetOrder) {
+      return false;
+    }
+
+    const ownerUid = targetOrder.ownerUid;
+    if (!ownerUid) {
+      throw new Error("Historical orders without a Firebase owner cannot be edited.");
+    }
+
+    const staffRole = role;
+    const staffUid = user.uid;
+    const now = new Date().toISOString();
+    const targetType = input.targetType ?? "original";
+
+    const savedOrder = await updateFirestoreOrderTransaction(
+      input.orderId,
+      ownerUid,
+      (latestOrder) => {
+        if (
+          latestOrder.status === "completed" ||
+          latestOrder.status === "cancelled"
+        ) {
+          throw new Error("Completed or cancelled orders cannot be modified.");
+        }
+
+        let cancelledItemSnapshot: OrderItem | null = null;
+        let updatedItems = latestOrder.items;
+        let updatedBatches = latestOrder.additionalBatches ?? [];
+        const previousEligibleRefund =
+          latestOrder.eligibleRefundAmount ?? 0;
+
+        if (targetType === "batch") {
+          if (!input.batchId) {
+            throw new Error("Additional batch ID is required.");
+          }
+
+          let foundBatch = false;
+          updatedBatches = updatedBatches.map((batch) => {
+            if (batch.id !== input.batchId) return batch;
+            foundBatch = true;
+            if (batch.status === "cancelled") {
+              throw new Error("This batch is already cancelled.");
+            }
+            const item = batch.items[input.itemIndex];
+            if (!item) {
+              throw new Error("Target item no longer exists in this batch.");
+            }
+            if (
+              item.itemStatus === "unavailable" ||
+              item.itemStatus === "cancelled"
+            ) {
+              throw new Error("This item has already been cancelled.");
+            }
+
+            const markedItem: OrderItem = {
+              ...item,
+              itemStatus: "unavailable",
+              cancellationReason: reason,
+              cancelledByUid: staffUid,
+              cancelledByRole: staffRole,
+              unavailableAt: now,
+            };
+            cancelledItemSnapshot = markedItem;
+
+            return {
+              ...batch,
+              items: batch.items.map((entry, idx) =>
+                idx === input.itemIndex ? markedItem : entry,
+              ),
+              updatedAt: now,
+            };
+          });
+
+          if (!foundBatch) {
+            throw new Error("Target additional batch not found.");
+          }
+        } else {
+          const item = latestOrder.items[input.itemIndex];
+          if (!item) {
+            throw new Error("Target item no longer exists in this order.");
+          }
+          if (
+            item.itemStatus === "unavailable" ||
+            item.itemStatus === "cancelled"
+          ) {
+            throw new Error("This item has already been cancelled.");
+          }
+
+          const markedItem: OrderItem = {
+            ...item,
+            itemStatus: "unavailable",
+            cancellationReason: reason,
+            cancelledByUid: staffUid,
+            cancelledByRole: staffRole,
+            unavailableAt: now,
+          };
+          cancelledItemSnapshot = markedItem;
+
+          updatedItems = latestOrder.items.map((entry, idx) =>
+            idx === input.itemIndex ? markedItem : entry,
+          );
+        }
+
+        const recalculated = recalculateOrderFinancials({
+          ...latestOrder,
+          items: updatedItems,
+          additionalBatches: updatedBatches,
+        });
+
+        const nextRefundTotal = recalculated.eligibleRefundAmount ?? 0;
+        const refundDelta = Math.max(
+          0,
+          Math.round((nextRefundTotal - previousEligibleRefund) * 100) / 100,
+        );
+
+        const itemSnap = cancelledItemSnapshot!;
+        const cancellationRecord: OrderItemCancellationRecord = {
+          id: `cancel-${crypto.randomUUID().slice(0, 12)}`,
+          targetType,
+          ...(input.batchId ? { batchId: input.batchId } : {}),
+          itemIndex: input.itemIndex,
+          ...(itemSnap.lineId ? { lineId: itemSnap.lineId } : {}),
+          menuItemId: itemSnap.menuItemId,
+          name: itemSnap.name,
+          quantity: itemSnap.quantity,
+          unitPrice: itemSnap.unitPrice,
+          itemTotalBeforeTax:
+            Math.round(itemSnap.unitPrice * itemSnap.quantity * 100) / 100,
+          reason,
+          staffUid,
+          staffRole,
+          markedUnavailableAt: now,
+          refundEligibleAmount: refundDelta,
+          refundStatus:
+            refundDelta > 0 ? "pending-manual-refund" : "none",
+        };
+
+        return {
+          ...recalculated,
+          itemCancellations: [
+            ...(latestOrder.itemCancellations ?? []),
+            cancellationRecord,
+          ],
+          updatedAt: now,
+        };
+      },
+      db,
+    );
+
+    setFirestoreOrders((previousOrders) =>
+      previousOrders.map((existingOrder) =>
+        existingOrder.id === input.orderId ? savedOrder : existingOrder,
+      ),
+    );
+
+    const lastCancellation =
+      savedOrder.itemCancellations?.[
+        savedOrder.itemCancellations.length - 1
+      ];
 
     recordStaffHistoryEvent({
-      dedupeKey:
-        `addition-payment-confirmed-${batchId}`,
+      dedupeKey: `item-unavailable-${input.orderId}-${lastCancellation?.id ?? now}`,
       category: "order",
-      title: "Additional Payment Confirmed",
-      description:
-        `${paymentLabel} payment was manually verified for additional items in order ${orderId}.`,
-      entityId: orderId,
+      title: "Item Marked Unavailable",
+      description: `${lastCancellation?.name ?? "Item"} in order ${input.orderId} marked unavailable (${reason}).`,
+      entityId: input.orderId,
     });
 
     return true;
-  } catch (error) {
-    console.error(
-      "Smart Cafe: Additional payment confirmation failed:",
-      error,
-    );
-    return false;
   }
-}
 
+  async function updateKitchenItemPrepStatus(
+    input: UpdateKitchenItemPrepInput,
+  ): Promise<boolean> {
+    if (
+      !user?.uid ||
+      (role !== "admin" && role !== "staff" && role !== "kitchen")
+    ) {
+      throw new Error(
+        "Only signed-in Kitchen, Staff, or Admin accounts can update item preparation status.",
+      );
+    }
+
+    const currentOrder = orders.find((order) => order.id === input.orderId);
+    if (!currentOrder || !currentOrder.ownerUid) {
+      throw new Error("Order could not be found.");
+    }
+
+    const now = new Date().toISOString();
+    const targetType = input.targetType ?? "original";
+
+    const savedOrder = await updateFirestoreOrderTransaction(
+      input.orderId,
+      currentOrder.ownerUid,
+      (latestOrder) => {
+        if (
+          latestOrder.status === "completed" ||
+          latestOrder.status === "cancelled"
+        ) {
+          throw new Error(
+            "Preparation status cannot be updated on completed or cancelled orders.",
+          );
+        }
+
+        if (targetType === "batch") {
+          if (!input.batchId) {
+            throw new Error("Batch ID is required.");
+          }
+          const updatedBatches = (latestOrder.additionalBatches ?? []).map(
+            (batch) => {
+              if (batch.id !== input.batchId) return batch;
+              return {
+                ...batch,
+                items: batch.items.map((entry, idx) =>
+                  idx === input.itemIndex
+                    ? {
+                        ...entry,
+                        prepStatus: input.prepStatus,
+                        prepUpdatedAt: now,
+                      }
+                    : entry,
+                ),
+                updatedAt: now,
+              };
+            },
+          );
+          return {
+            ...latestOrder,
+            additionalBatches: updatedBatches,
+            updatedAt: now,
+          };
+        }
+
+        const updatedItems = latestOrder.items.map((entry, idx) =>
+          idx === input.itemIndex
+            ? {
+                ...entry,
+                prepStatus: input.prepStatus,
+                prepUpdatedAt: now,
+              }
+            : entry,
+        );
+
+        return {
+          ...latestOrder,
+          items: updatedItems,
+          updatedAt: now,
+        };
+      },
+      db,
+    );
+
+    setFirestoreOrders((previousOrders) =>
+      previousOrders.map((existingOrder) =>
+        existingOrder.id === input.orderId ? savedOrder : existingOrder,
+      ),
+    );
+
+    return true;
+  }
+
+  async function updateOrderPriority(
+    orderId: string,
+    priority: KitchenPriority,
+  ): Promise<boolean> {
+    if (
+      !user?.uid ||
+      (role !== "admin" && role !== "staff" && role !== "kitchen")
+    ) {
+      throw new Error(
+        "Only signed-in Kitchen, Staff, or Admin accounts can change order priority.",
+      );
+    }
+
+    const currentOrder = orders.find((order) => order.id === orderId);
+    if (!currentOrder || !currentOrder.ownerUid) {
+      throw new Error("Order could not be found.");
+    }
+
+    const now = new Date().toISOString();
+
+    const savedOrder = await updateFirestoreOrderTransaction(
+      orderId,
+      currentOrder.ownerUid,
+      (latestOrder) => {
+        if (
+          latestOrder.status === "completed" ||
+          latestOrder.status === "cancelled"
+        ) {
+          throw new Error(
+            "Priority cannot be updated on completed or cancelled orders.",
+          );
+        }
+
+        return {
+          ...latestOrder,
+          priority,
+          priorityUpdatedAt: now,
+          updatedAt: now,
+        };
+      },
+      db,
+    );
+
+    setFirestoreOrders((previousOrders) =>
+      previousOrders.map((existingOrder) =>
+        existingOrder.id === orderId ? savedOrder : existingOrder,
+      ),
+    );
+
+    return true;
+  }
+
+  async function acknowledgeItemCancellation(
+    input: AcknowledgeItemCancellationInput,
+  ): Promise<boolean> {
+    const isStaffRole = role === "admin" || role === "staff";
+    const activeCustomerUid =
+      customerAuth.currentUser?.uid ?? customerUid;
+
+    if (!isStaffRole && !activeCustomerUid) {
+      return false;
+    }
+
+    const targetOrder = orders.find((order) => order.id === input.orderId);
+    if (!targetOrder || !targetOrder.ownerUid) {
+      return false;
+    }
+
+    const targetDb = isStaffRole ? db : customerDb;
+    const now = new Date().toISOString();
+    const targetType = input.targetType ?? "original";
+
+    const savedOrder = await updateFirestoreOrderTransaction(
+      input.orderId,
+      targetOrder.ownerUid,
+      (latestOrder) => {
+        if (
+          latestOrder.status === "completed" ||
+          latestOrder.status === "cancelled"
+        ) {
+          throw new Error("Completed or cancelled orders cannot be modified.");
+        }
+
+        let updatedItems = latestOrder.items;
+        let updatedBatches = latestOrder.additionalBatches ?? [];
+        let changed = false;
+
+        if (targetType === "batch") {
+          updatedBatches = updatedBatches.map((batch) => {
+            if (batch.id !== input.batchId) return batch;
+            const item = batch.items[input.itemIndex];
+            if (!item || item.itemStatus !== "unavailable") {
+              return batch;
+            }
+            changed = true;
+            return {
+              ...batch,
+              items: batch.items.map((entry, idx) =>
+                idx === input.itemIndex
+                  ? {
+                      ...entry,
+                      itemStatus: "cancelled" as const,
+                      customerAcknowledgedAt: now,
+                      cancelledAt: now,
+                    }
+                  : entry,
+              ),
+              updatedAt: now,
+            };
+          });
+        } else {
+          const item = latestOrder.items[input.itemIndex];
+          if (item && item.itemStatus === "unavailable") {
+            changed = true;
+            updatedItems = latestOrder.items.map((entry, idx) =>
+              idx === input.itemIndex
+                ? {
+                    ...entry,
+                    itemStatus: "cancelled" as const,
+                    customerAcknowledgedAt: now,
+                    cancelledAt: now,
+                  }
+                : entry,
+            );
+          }
+        }
+
+        if (!changed) {
+          throw new Error("This item is no longer awaiting acknowledgement.");
+        }
+
+        const updatedCancellations = (latestOrder.itemCancellations ?? []).map(
+          (record) =>
+            record.targetType === targetType &&
+            record.itemIndex === input.itemIndex &&
+            (targetType !== "batch" || record.batchId === input.batchId) &&
+            !record.customerAcknowledgedAt
+              ? { ...record, customerAcknowledgedAt: now }
+              : record,
+        );
+
+        let pendingCount = 0;
+        for (const item of updatedItems) {
+          if (item.itemStatus === "unavailable" && !item.customerAcknowledgedAt) {
+            pendingCount += 1;
+          }
+        }
+        for (const batch of updatedBatches) {
+          if (batch.status === "cancelled") continue;
+          for (const item of batch.items) {
+            if (item.itemStatus === "unavailable" && !item.customerAcknowledgedAt) {
+              pendingCount += 1;
+            }
+          }
+        }
+
+        return {
+          ...latestOrder,
+          items: updatedItems,
+          additionalBatches: updatedBatches,
+          itemCancellations: updatedCancellations,
+          pendingItemActionCount: pendingCount,
+          updatedAt: now,
+        };
+      },
+      targetDb,
+    );
+
+    const updateState = (previousOrders: FirestoreOrder[]) =>
+      previousOrders.map((existingOrder) =>
+        existingOrder.id === input.orderId ? savedOrder : existingOrder,
+      );
+
+    if (isStaffRole) {
+      setFirestoreOrders(updateState);
+    } else {
+      const nextExpiresAt = Date.now() + CUSTOMER_ORDER_SESSION_TTL_MS;
+      setCustomerOrdersEnabled(true);
+      setCustomerSessionExpiresAt(nextExpiresAt);
+      setCustomerFirestoreOrders((previousOrders) => {
+        const nextOrders = updateState(previousOrders);
+        if (activeCustomerUid) {
+          saveCustomerOrderSession(activeCustomerUid, nextOrders, nextExpiresAt);
+        }
+        return nextOrders;
+      });
+    }
+
+    return true;
+  }
 
   async function completeOrderForTableRelease(
     orderId: string,
@@ -2678,8 +3903,15 @@ async function confirmAdditionalPayment(
     getCustomerOrders,
     updateOrderStatus,
     updateAdditionalBatchStatus,
+    markOrderItemUnavailable,
+    updateKitchenItemPrepStatus,
+    updateOrderPriority,
+    acknowledgeItemCancellation,
     cancelOrder,
+    submitPaymentReference,
     confirmPayment,
+    confirmSplitPayment,
+    markPaymentFailed,
     confirmAdditionalPayment,
     completeOrderForTableRelease,
   };

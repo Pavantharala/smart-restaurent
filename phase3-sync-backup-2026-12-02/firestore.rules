@@ -1,0 +1,519 @@
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =====================================================
+    // AUTHENTICATION HELPERS
+    // =====================================================
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function accountNotDisabled() {
+      return signedIn()
+        && (
+          !exists(
+            /databases/$(database)/documents/users/$(request.auth.uid)
+          )
+          || get(
+            /databases/$(database)/documents/users/$(request.auth.uid)
+          ).data.get("active", true) != false
+        );
+    }
+
+    function hasUserRole(roleName) {
+      return signedIn()
+        && exists(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        )
+        && get(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        ).data.role == roleName
+        && get(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        ).data.get("active", true) != false;
+    }
+
+    function isAdmin() {
+      return hasUserRole("admin");
+    }
+
+    function isStaff() {
+      return hasUserRole("staff");
+    }
+
+    function isKitchen() {
+      return hasUserRole("kitchen");
+    }
+
+    function isStaffOrAdmin() {
+      return isStaff() || isAdmin();
+    }
+
+    function canReadOrder() {
+      return accountNotDisabled()
+        && (
+          resource.data.ownerUid == request.auth.uid
+          || isStaffOrAdmin()
+          || isKitchen()
+        );
+    }
+
+    // =====================================================
+    // TABLE VALIDATION HELPERS
+    // =====================================================
+
+    function validPublicTable(data, tableId) {
+      return data.keys().hasAll([
+          "id",
+          "number",
+          "capacity",
+          "status",
+          "qrToken",
+          "updatedBy",
+          "updatedAt"
+        ])
+        && data.keys().hasOnly([
+          "id",
+          "number",
+          "capacity",
+          "status",
+          "qrToken",
+          "isEnabled",
+          "cleaningStartedAt",
+          "updatedBy",
+          "updatedAt"
+        ])
+        && data.id == tableId
+        && data.number is int
+        && data.number > 0
+        && data.capacity is int
+        && data.capacity > 0
+        && data.qrToken is string
+        && data.qrToken.size() > 0
+        && data.status in [
+          "available",
+          "occupied",
+          "reserved",
+          "cleaning"
+        ]
+        && (
+          !("isEnabled" in data)
+          || data.isEnabled is bool
+        )
+        && (
+          !("cleaningStartedAt" in data)
+          || data.cleaningStartedAt is string
+        )
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    function validPrivateTable(data) {
+      return data.keys().hasAll([
+          "updatedBy",
+          "updatedAt"
+        ])
+        && data.keys().hasOnly([
+          "orderId",
+          "gamingStationId",
+          "updatedBy",
+          "updatedAt"
+        ])
+        && (
+          !("orderId" in data)
+          || (
+            data.orderId is string
+            && data.orderId.size() > 0
+          )
+        )
+        && (
+          !("gamingStationId" in data)
+          || data.gamingStationId is string
+        )
+        && data.updatedBy == request.auth.uid
+        && data.updatedAt == request.time;
+    }
+
+    // =====================================================
+    // USER DOCUMENTS
+    // =====================================================
+
+    match /users/{userId} {
+      allow read: if signedIn()
+        && request.auth.uid == userId;
+
+      allow write: if false;
+    }
+
+    // =====================================================
+    // ORDERS
+    // =====================================================
+
+    match /orders/{orderId} {
+
+      allow get: if accountNotDisabled()
+        && (
+          !exists(
+            /databases/$(database)/documents/orders/$(orderId)
+          )
+          || canReadOrder()
+        );
+
+      allow list: if accountNotDisabled()
+        && (
+          isStaffOrAdmin()
+          || isKitchen()
+          || resource.data.ownerUid == request.auth.uid
+        );
+
+      allow create: if accountNotDisabled()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.id == orderId
+        && request.resource.data.paymentStatus == "pending"
+        && request.resource.data.paymentMethod in [
+          "upi",
+          "card",
+          "counter"
+        ]
+        && request.resource.data.status in [
+          "confirmed",
+          "payment-pending"
+        ]
+        && request.resource.data.type in [
+          "dine-in",
+          "waiting-lounge",
+          "takeaway"
+        ]
+        && request.resource.data.subtotal is number
+        && request.resource.data.taxAmount is number
+        && request.resource.data.totalAmount is number
+        && request.resource.data.subtotal >= 0
+        && request.resource.data.taxAmount >= 0
+        && request.resource.data.totalAmount >= 0
+        && request.resource.data.additionalItems.size() == 0
+        && request.resource.data.additionalBatches.size() == 0;
+
+      allow update: if (
+        isStaffOrAdmin()
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.ownerUid == resource.data.ownerUid
+      ) || (
+        isKitchen()
+        && request.resource.data.paymentStatus
+          == resource.data.paymentStatus
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.diff(resource.data)
+          .affectedKeys()
+          .hasOnly(["status", "updatedAt"])
+        && (
+          (
+            resource.data.status == "confirmed"
+            && request.resource.data.status == "accepted"
+          )
+          || (
+            resource.data.status == "accepted"
+            && request.resource.data.status == "preparing"
+          )
+          || (
+            resource.data.status == "preparing"
+            && request.resource.data.status == "ready"
+          )
+          || (
+            resource.data.status == "ready"
+            && request.resource.data.status == "served"
+          )
+        )
+      );
+
+      allow delete: if false;
+    }
+
+    // =====================================================
+    // PUBLIC TABLES
+    // =====================================================
+
+    match /tables/{tableId} {
+
+      // Customers can read public table information.
+      // This collection must never contain orderId or
+      // gamingStationId fields.
+      allow get, list: if accountNotDisabled();
+
+      // Metadata document used by safe initialization.
+      allow create, update: if tableId == "_meta"
+        && isStaffOrAdmin()
+        && request.resource.data.keys().hasOnly([
+          "initialized",
+          "updatedBy",
+          "updatedAt"
+        ])
+        && request.resource.data.initialized == true
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.updatedAt == request.time;
+
+      // Only Staff/Admin can create valid public tables.
+      allow create: if tableId != "_meta"
+        && isStaffOrAdmin()
+        && validPublicTable(request.resource.data, tableId);
+
+      // Only Staff/Admin can update public table data.
+      // Identity, table number and QR token cannot change.
+      allow update: if tableId != "_meta"
+        && isStaffOrAdmin()
+        && validPublicTable(request.resource.data, tableId)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.number == resource.data.number
+        && request.resource.data.qrToken == resource.data.qrToken;
+
+      allow delete: if false;
+    }
+
+    // =====================================================
+    // PRIVATE TABLE OWNERSHIP
+    // =====================================================
+
+    match /tablePrivate/{tableId} {
+
+      // Only Staff/Admin can read ownership information.
+      allow get, list: if accountNotDisabled()
+        && isStaffOrAdmin();
+
+      // Only Staff/Admin can create or update assignments.
+      allow create, update: if isStaffOrAdmin()
+        && validPrivateTable(request.resource.data);
+
+      // Prevent accidental deletion of ownership records.
+      allow delete: if false;
+    }
+
+    // =====================================================
+    // LUCKY DRAW OFFICIAL WINNER
+    // =====================================================
+
+    match /luckyDrawWinners/{winnerId} {
+
+      allow get: if accountNotDisabled()
+        && winnerId == "current";
+
+      allow list: if false;
+
+      allow create: if isAdmin()
+        && winnerId == "current"
+        && request.resource.data.keys().hasAll([
+          "orderId",
+          "drawnAt"
+        ])
+        && request.resource.data.keys().hasOnly([
+          "orderId",
+          "drawnAt"
+        ])
+        && request.resource.data.orderId is string
+        && request.resource.data.orderId.size() > 0
+        && exists(
+          /databases/$(database)/documents/luckyDrawEntries/$(request.resource.data.orderId)
+        )
+        && request.resource.data.drawnAt == request.time;
+
+      allow update, delete: if false;
+    }
+
+    // =====================================================
+    // LUCKY DRAW ENTRY VALIDATION
+    // =====================================================
+
+    function validLuckyDrawEntry(entryId) {
+      let orderPath =
+        /databases/$(database)/documents/orders/$(entryId);
+
+      let settingsPath =
+        /databases/$(database)/documents/settings/public;
+
+      let campaignPath =
+        /databases/$(database)/documents/luckyDrawCampaigns/active;
+
+      return accountNotDisabled()
+        && request.resource.data.orderId == entryId
+        && request.resource.data.ownerUid == request.auth.uid
+
+        && request.resource.data.keys().hasAll([
+          "orderId",
+          "ownerUid",
+          "orderType",
+          "subtotal",
+          "tickets",
+          "enteredAt"
+        ])
+
+        && request.resource.data.keys().hasOnly([
+          "orderId",
+          "ownerUid",
+          "orderType",
+          "subtotal",
+          "tickets",
+          "enteredAt"
+        ])
+
+        && exists(orderPath)
+        && get(orderPath).data.ownerUid == request.auth.uid
+
+        && get(orderPath).data.type in [
+          "dine-in",
+          "waiting-lounge",
+          "takeaway"
+        ]
+
+        && request.resource.data.orderType
+          == get(orderPath).data.type
+
+        && get(orderPath).data.status == "completed"
+        && get(orderPath).data.paymentStatus == "paid"
+
+        && get(orderPath).data.get(
+          "luckyDrawEligibleSubtotal",
+          get(orderPath).data.subtotal
+        ) is number
+
+        && request.resource.data.subtotal
+          == get(orderPath).data.get(
+            "luckyDrawEligibleSubtotal",
+            get(orderPath).data.subtotal
+          )
+
+        && exists(campaignPath)
+        && get(campaignPath).data.config is map
+
+        && get(campaignPath).data.config.ticketsPerEntry is int
+        && get(campaignPath).data.config.ticketsPerEntry > 0
+        && request.resource.data.tickets
+          == get(campaignPath).data.config.ticketsPerEntry
+
+        && request.resource.data.enteredAt == request.time
+
+        && exists(settingsPath)
+        && get(settingsPath).data.settings.luckyDrawEnabled == true;
+    }
+
+    // =====================================================
+    // LUCKY DRAW CAMPAIGN
+    // =====================================================
+
+    match /luckyDrawCampaigns/{campaignId} {
+
+      allow get: if accountNotDisabled()
+        && campaignId == "active";
+
+      allow list: if false;
+
+      allow create, update: if isAdmin()
+        && campaignId == "active"
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.config is map
+        && request.resource.data.config.keys().hasAll([
+          "ticketsPerEntry",
+          "minimumSubtotal",
+          "maximumSubtotal",
+          "minimumItemPrice",
+          "maximumItemPrice",
+          "startDate",
+          "endDate"
+        ])
+        && request.resource.data.config.keys().hasOnly([
+          "ticketsPerEntry",
+          "minimumSubtotal",
+          "maximumSubtotal",
+          "minimumItemPrice",
+          "maximumItemPrice",
+          "startDate",
+          "endDate"
+        ])
+        && request.resource.data.config.ticketsPerEntry is int
+        && request.resource.data.config.ticketsPerEntry > 0
+        && request.resource.data.config.minimumSubtotal is number
+        && request.resource.data.config.maximumSubtotal is number
+        && request.resource.data.config.minimumItemPrice is number
+        && request.resource.data.config.maximumItemPrice is number
+        && request.resource.data.config.minimumSubtotal >= 0
+        && request.resource.data.config.maximumSubtotal
+          >= request.resource.data.config.minimumSubtotal
+        && request.resource.data.config.minimumItemPrice >= 0
+        && request.resource.data.config.maximumItemPrice
+          >= request.resource.data.config.minimumItemPrice
+        && request.resource.data.config.startDate is string
+        && request.resource.data.config.endDate is string;
+
+      allow delete: if false;
+    }
+
+    // =====================================================
+    // LUCKY DRAW ENTRIES
+    // =====================================================
+
+    match /luckyDrawEntries/{entryId} {
+
+      allow get: if accountNotDisabled()
+        && (
+          !exists(
+            /databases/$(database)/documents/luckyDrawEntries/$(entryId)
+          )
+          || resource.data.ownerUid == request.auth.uid
+          || isAdmin()
+        );
+
+      allow list: if accountNotDisabled()
+        && (
+          isAdmin()
+          || resource.data.ownerUid == request.auth.uid
+        );
+
+      allow create: if validLuckyDrawEntry(entryId);
+
+      allow update, delete: if false;
+    }
+
+    // =====================================================
+    // PUBLIC MENU
+    // =====================================================
+
+    match /menu/{itemId} {
+
+      allow read: if true;
+
+      allow create, update: if isAdmin()
+        && request.resource.data.updatedBy == request.auth.uid;
+
+      allow delete: if isAdmin();
+    }
+
+    // =====================================================
+    // PUBLIC CAFE SETTINGS
+    // =====================================================
+
+    match /settings/{settingsId} {
+
+      allow get: if accountNotDisabled()
+        && settingsId == "public";
+
+      allow list: if false;
+
+      allow create, update: if isAdmin()
+        && settingsId == "public"
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.settings is map;
+
+      allow delete: if false;
+    }
+
+    // =====================================================
+    // DEFAULT DENY
+    // =====================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

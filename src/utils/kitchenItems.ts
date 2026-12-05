@@ -33,6 +33,36 @@ export function isStaffCounterItem(
   return resolvedCategory ? STAFF_COUNTER_CATEGORIES.has(resolvedCategory) : false;
 }
 
+export interface PartitionedOrderItem {
+  item: OrderItem;
+  originalIndex: number;
+}
+
+/**
+ * Splits a list of order items into food items prepared in the kitchen
+ * and cooldrinks/desserts handled directly by staff, preserving original indices.
+ */
+export function partitionOrderItemsWithIndex(
+  items: OrderItem[],
+  getItemById?: CategoryLookup,
+): {
+  kitchenItems: PartitionedOrderItem[];
+  staffCounterItems: PartitionedOrderItem[];
+} {
+  const kitchenItems: PartitionedOrderItem[] = [];
+  const staffCounterItems: PartitionedOrderItem[] = [];
+
+  items.forEach((item, originalIndex) => {
+    if (isStaffCounterItem(item, getItemById)) {
+      staffCounterItems.push({ item, originalIndex });
+    } else {
+      kitchenItems.push({ item, originalIndex });
+    }
+  });
+
+  return { kitchenItems, staffCounterItems };
+}
+
 /**
  * Splits a list of order items into food items prepared in the kitchen
  * and cooldrinks/desserts handled directly by staff.
@@ -44,18 +74,15 @@ export function partitionOrderItems(
   kitchenItems: OrderItem[];
   staffCounterItems: OrderItem[];
 } {
-  const kitchenItems: OrderItem[] = [];
-  const staffCounterItems: OrderItem[] = [];
+  const { kitchenItems, staffCounterItems } = partitionOrderItemsWithIndex(
+    items,
+    getItemById,
+  );
 
-  for (const item of items) {
-    if (isStaffCounterItem(item, getItemById)) {
-      staffCounterItems.push(item);
-    } else {
-      kitchenItems.push(item);
-    }
-  }
-
-  return { kitchenItems, staffCounterItems };
+  return {
+    kitchenItems: kitchenItems.map((entry) => entry.item),
+    staffCounterItems: staffCounterItems.map((entry) => entry.item),
+  };
 }
 
 /**
@@ -117,7 +144,7 @@ export function getOrderItemImage(
  * Orders with only cooldrinks and/or desserts return false so they go to Staff only.
  */
 export function orderRequiresKitchen(
-  order: Pick<Order, "items" | "additionalBatches">,
+  order: Pick<Order, "items" | "additionalBatches"> & { type?: Order["type"] },
   getItemById?: CategoryLookup,
 ): boolean {
   const { kitchenItems } = partitionOrderItems(order.items, getItemById);
@@ -126,9 +153,14 @@ export function orderRequiresKitchen(
   }
 
   return (order.additionalBatches ?? []).some((batch) => {
+    if (batch.status === "cancelled") {
+      return false;
+    }
+
     if (
-      batch.status === "payment-pending" ||
-      batch.status === "cancelled"
+      order.type === "takeaway" &&
+      batch.status === "payment-pending" &&
+      !batch.isReplacement
     ) {
       return false;
     }

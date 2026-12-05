@@ -1,0 +1,92 @@
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:84: parsed.role === "admin" ||
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:85: parsed.role === "staff" ||
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:86: parsed.role === "kitchen"
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:127: data.role === "admin" ||
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:128: data.role === "staff" ||
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:129: data.role === "kitchen"
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:151: uid: initialLocalUser.uid,
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:190: uid: localUser.uid,
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:213: uid: firebaseUser.uid,
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:223: firebaseUser.uid,
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:276: nextRole === "admin"
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:278: : nextRole === "staff"
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:285: uid: localUser.uid,
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:340: attemptedUid = credential.user.uid;
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:349: if (auth.currentUser?.uid !== attemptedUid) {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:374: auth.currentUser?.uid === attemptedUid ||
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:380: auth.currentUser.uid === attemptedUid
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:394: auth.currentUser?.uid === attemptedUid ||
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:429: return currentUser.uid;
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:446: credential.user.uid,
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:449: return credential.user.uid;
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\AuthContext.tsx:529: export function useAuth() {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\LuckyDrawContext.tsx:238: const { user, role, loading, continueAsGuest } = useAuth();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\LuckyDrawContext.tsx:276: if (loading || !user?.uid) {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\LuckyDrawContext.tsx:292: }, [user?.uid, loading]);
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\LuckyDrawContext.tsx:296: if (loading || !user?.uid) {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\LuckyDrawContext.tsx:315: if (role === "admin") {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\LuckyDrawContext.tsx:323: user.uid,
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\LuckyDrawContext.tsx:334: }, [user?.uid, role, loading, mapFirestoreEntries]);
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\LuckyDrawContext.tsx:338: if (loading || !user?.uid) {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\LuckyDrawContext.tsx:352: }, [user?.uid, loading]);
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\LuckyDrawContext.tsx:375: if (role !== "admin" || !user?.uid) {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\LuckyDrawContext.tsx:426: await saveLuckyDrawCampaign(normalized, user.uid);
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\LuckyDrawContext.tsx:440: [role, user?.uid],
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\LuckyDrawContext.tsx:628: let ownerUid = user?.uid;
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\LuckyDrawContext.tsx:676: if (role !== "admin" || !user?.uid) {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\LuckyDrawContext.tsx:750: user.uid,
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\LuckyDrawContext.tsx:772: [role, user?.uid, winner, entries],
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:779: } = useAuth();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\MenuContext.tsx:940: return user.uid;
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx:478: } = useAuth();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx:511: user?.uid && !user.uid.startsWith("local-")
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx:512: ? user.uid
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx:533: if (role !== "kitchen" || !user?.uid) {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx:580: if (role === "admin" || role === "staff") {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx:584: if (role === "kitchen") {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx:614: setCustomerUid(customerUser?.uid ?? null);
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx:658: role === "admin" ||
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx:659: role === "staff" ||
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx:660: role === "kitchen"
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx:693: role === "admin" || role === "staff";
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx:708: if (role === "kitchen") {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx:722: orderOwnerUid = customerUser.uid;
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx:1561: role === "kitchen" &&
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\OrderContext.tsx:1605: if (role === "kitchen") {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\SettingsContext.tsx:499: const { user, role, loading } = useAuth();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\SettingsContext.tsx:558: user.uid.startsWith("local-")
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\SettingsContext.tsx:596: role === "admin" &&
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\SettingsContext.tsx:597: Boolean(user?.uid.startsWith("local-"));
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\SettingsContext.tsx:635: await savePublicSettings(nextSettings, user.uid);
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\SettingsContext.tsx:684: await savePublicSettings(defaultSettings, user.uid);
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\TableContext.tsx:430: } = useAuth();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\TableContext.tsx:451: !authUser?.uid ||
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\TableContext.tsx:452: authUser.uid.startsWith("local-")
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\TableContext.tsx:472: authRole === "admin" || authRole === "staff",
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\context\TableContext.tsx:476: }, [authLoading, authUser?.uid]);
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\layouts\AdminLayout.tsx:11: const { logout } = useAuth();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\layouts\KitchenLayout.tsx:7: const { logout } = useAuth();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\layouts\StaffLayout.tsx:11: const { logout } = useAuth();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AdminCreateOrderPage.tsx:62: const { user, role, loading: authLoading } = useAuth();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AdminCreateOrderPage.tsx:75: (role === "staff" || role === "admin") &&
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AdminCreateOrderPage.tsx:76: Boolean(user?.uid) &&
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AdminCreateOrderPage.tsx:80: role === "admin" ? "/admin/orders" : "/staff";
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AdminCreateOrderPage.tsx:83: role === "admin"
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AdminCreateOrderPage.tsx:334: if (!canCreateManualOrder || !user?.uid) {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AdminCreateOrderPage.tsx:397: ownerUid: user.uid,
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AdminOrderDetailsPage.tsx:191: const { role } = useAuth();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\admin\AdminOrderDetailsPage.tsx:196: role === "admin" ? "/admin/orders" : "/staff/orders";
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\customer\CheckoutPage.tsx:169: const { continueAsGuest } = useAuth();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\customer\LoginPage.tsx:15: } = useAuth();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\customer\LoginPage.tsx:25: if (role === "admin") {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\customer\LoginPage.tsx:27: } else if (role === "staff") {
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\pages\customer\TableReservationPage.tsx:121: } = useAuth();
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\services\luckyDrawCampaignFirestore.ts:68: auth.currentUser.uid !== adminUid
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\services\luckyDrawFirestore.ts:150: auth.currentUser.uid !== ownerUid
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\services\luckyDrawFirestore.ts:422: auth.currentUser.uid !== ownerUid
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\services\luckyDrawWinnerFirestore.ts:66: auth.currentUser.uid !== adminUid
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\services\menuFirestore.ts:125: auth.currentUser.uid !== adminUid
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\services\menuFirestore.ts:173: auth.currentUser.uid !== adminUid
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\services\menuFirestore.ts:264: auth.currentUser.uid !== adminUid
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\services\settingsFirestore.ts:68: auth.currentUser.uid !== adminUid
+C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\src\App.tsx:142: const { user, role, active, loading, logout } = useAuth();
