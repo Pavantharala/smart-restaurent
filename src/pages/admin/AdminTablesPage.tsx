@@ -14,8 +14,10 @@ import { QRCodeSVG } from "qrcode.react";
 
 import { useTable } from "../../context/TableContext";
 import { useOrder } from "../../context/OrderContext";
+import { useSettings } from "../../context/SettingsContext";
 import type { CafeTable, TableStatus } from "../../types/Table";
 import AddTableForm from "../../components/admin/AddTableForm";
+import TakeawayQrCard from "../../components/orders/TakeawayQrCard";
 
 import "./AdminTablesPage.css";
 
@@ -29,12 +31,13 @@ export default function AdminTablesPage() {
   } = useTable();
 
   const { orders, completeOrderForTableRelease } = useOrder();
+  const { settings } = useSettings();
 
   const [releasingTableId, setReleasingTableId] = useState<string | null>(null);
 
-  // Tracks whether one table or all table QR codes should print.
+  // Tracks whether one table, all table QR codes, or Takeaway QR should print.
   const [printTarget, setPrintTarget] = useState<
-    string | "all" | null
+    string | "all" | "takeaway" | null
   >(null);
 
   // Create the customer URL associated with a table QR token.
@@ -309,7 +312,23 @@ export default function AdminTablesPage() {
 
       {/* Table management and QR codes */}
       <section className="admin-table-section">
-        <div className="admin-section-header">
+        <div style={{ marginBottom: "18px" }}>
+          <TakeawayQrCard
+            restaurantName={settings.restaurantName}
+            onPrint={() => setPrintTarget("takeaway")}
+            printHidden={Boolean(
+              printTarget &&
+                printTarget !== "all" &&
+                printTarget !== "takeaway",
+            )}
+          />
+        </div>
+
+        <div
+          className={`admin-section-header${
+            printTarget === "takeaway" ? " print-hidden" : ""
+          }`}
+        >
           <div>
             <h2>All Tables</h2>
             <p>

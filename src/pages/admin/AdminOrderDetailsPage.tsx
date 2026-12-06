@@ -15,17 +15,23 @@
 // order ID and original table. They never create another order.
 // ============================================================
 
+import { useState } from "react";
 import {
   Link,
   useNavigate,
   useParams,
 } from "react-router-dom";
+import { Printer } from "lucide-react";
 
 import { useAuth } from "../../context/AuthContext";
 import { useOrder } from "../../context/OrderContext";
 import { useMenu } from "../../context/MenuContext";
+import { useSettings } from "../../context/SettingsContext";
+import { useTable } from "../../context/TableContext";
+import OrderSlipModal from "../../components/orders/OrderSlipModal";
 
 import type {
+  KitchenPrepStatus,
   OrderStatus,
   OrderAdditionBatch,
 } from "../../types/Order";
@@ -200,6 +206,9 @@ export default function AdminOrderDetailsPage() {
 
   const { role } = useAuth();
   const { getItemById } = useMenu();
+  const { settings } = useSettings();
+  const { getTableById } = useTable();
+  const [showOrderSlip, setShowOrderSlip] = useState(false);
 
   const {
     getOrderById,
@@ -210,8 +219,17 @@ export default function AdminOrderDetailsPage() {
     confirmAdditionalPayment,
     updateAdditionalBatchStatus,
     markOrderItemUnavailable,
+    updateKitchenItemPrepStatus,
     acknowledgeItemCancellation,
   } = useOrder();
+
+  const PREP_STEPS: { id: KitchenPrepStatus; label: string }[] = [
+    { id: "accepted", label: "Accept" },
+    { id: "preparing", label: "Preparing" },
+    { id: "ready", label: "Ready" },
+    { id: "served", label: "Served" },
+    { id: "completed", label: "Completed" },
+  ];
 
   function renderOrderItemRow(
     item: NonNullable<ReturnType<typeof getOrderById>>["items"][number],
@@ -360,19 +378,50 @@ export default function AdminOrderDetailsPage() {
             </strong>
 
             {options?.canModify && !isCancelledOrUnavailable && order && (
-              <MarkItemUnavailableButton
-                itemName={item.name}
-                compact
-                onConfirm={async (reason) => {
-                  await markOrderItemUnavailable({
-                    orderId: order.id,
-                    targetType: options.targetType ?? "original",
-                    batchId: options.batchId,
-                    itemIndex: index,
-                    reason,
-                  });
-                }}
-              />
+              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                {(item.prepStatus ?? "queued") === "queued" && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void updateKitchenItemPrepStatus({
+                        orderId: order.id,
+                        targetType: options.targetType ?? "original",
+                        batchId: options.batchId,
+                        itemIndex: index,
+                        prepStatus: "accepted",
+                      })
+                    }
+                    style={{
+                      padding: "5px 10px",
+                      borderRadius: "8px",
+                      border: "1px solid #0284c7",
+                      background: "#e0f2fe",
+                      color: "#0369a1",
+                      font: "inherit",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    ✓ Accept
+                  </button>
+                )}
+
+                <MarkItemUnavailableButton
+                  itemName={item.name}
+                  compact
+                  buttonLabel="Cancel"
+                  onConfirm={async (reason) => {
+                    await markOrderItemUnavailable({
+                      orderId: order.id,
+                      targetType: options.targetType ?? "original",
+                      batchId: options.batchId,
+                      itemIndex: index,
+                      reason,
+                    });
+                  }}
+                />
+              </div>
             )}
 
             {options?.canModify && isAwaitingCustomer && order && (
@@ -403,6 +452,76 @@ export default function AdminOrderDetailsPage() {
             )}
           </div>
         </div>
+
+        {options?.canModify && !isCancelledOrUnavailable && order && (
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "5px", marginTop: "4px" }}>
+            {(() => {
+              const flowOrder: KitchenPrepStatus[] = [
+                "queued",
+                "accepted",
+                "preparing",
+                "ready",
+                "served",
+                "completed",
+              ];
+              const current = item.prepStatus ?? "queued";
+              const currentIdx = flowOrder.indexOf(current);
+              const nextAllowed =
+                currentIdx >= 0 && currentIdx < flowOrder.length - 1
+                  ? flowOrder[currentIdx + 1]
+                  : null;
+
+              return PREP_STEPS.map((step) => {
+                const stepIdx = flowOrder.indexOf(step.id);
+                const isPassedOrCurrent = stepIdx <= currentIdx;
+                const isNextAllowed = step.id === nextAllowed;
+
+                return (
+                  <button
+                    key={step.id}
+                    type="button"
+                    disabled={!isNextAllowed}
+                    onClick={() =>
+                      isNextAllowed &&
+                      void updateKitchenItemPrepStatus({
+                        orderId: order.id,
+                        targetType: options.targetType ?? "original",
+                        batchId: options.batchId,
+                        itemIndex: index,
+                        prepStatus: step.id,
+                      })
+                    }
+                    style={{
+                      padding: "4px 10px",
+                      borderRadius: "999px",
+                      border: isNextAllowed
+                        ? "1px solid #7c2d12"
+                        : isPassedOrCurrent
+                          ? "1px solid #86efac"
+                          : "1px solid #d1d5db",
+                      background: isNextAllowed
+                        ? "#7c2d12"
+                        : isPassedOrCurrent
+                          ? "#f0fdf4"
+                          : "#ffffff",
+                      color: isNextAllowed
+                        ? "#ffffff"
+                        : isPassedOrCurrent
+                          ? "#15803d"
+                          : "#6b7280",
+                      opacity: !isNextAllowed && !isPassedOrCurrent ? 0.45 : 1,
+                      fontSize: "11px",
+                      fontWeight: 700,
+                      cursor: isNextAllowed ? "pointer" : "not-allowed",
+                    }}
+                  >
+                    {isPassedOrCurrent ? `✓ ${step.label}` : step.label}
+                  </button>
+                );
+              });
+            })()}
+          </div>
+        )}
       </div>
     );
   }
@@ -612,16 +731,59 @@ export default function AdminOrderDetailsPage() {
 
         <div
           style={{
-            padding: "12px 18px",
-            borderRadius: "10px",
-            background: "#f5f5f5",
+            display: "flex",
+            alignItems: "center",
+            gap: "10px",
+            flexWrap: "wrap",
           }}
         >
-          <strong>
-            {formatStatus(currentOrder.status)}
-          </strong>
+          <button
+            type="button"
+            onClick={() => setShowOrderSlip(true)}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "10px 16px",
+              borderRadius: "10px",
+              border: "none",
+              background: "#7c2d12",
+              color: "#ffffff",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            <Printer size={16} />
+            Print Order Slip
+          </button>
+
+          <div
+            style={{
+              padding: "12px 18px",
+              borderRadius: "10px",
+              background: "#f5f5f5",
+            }}
+          >
+            <strong>
+              {formatStatus(currentOrder.status)}
+            </strong>
+          </div>
         </div>
       </div>
+
+      {showOrderSlip && (
+        <OrderSlipModal
+          order={currentOrder}
+          settings={settings}
+          tableNumber={
+            currentOrder.tableId
+              ? getTableById(currentOrder.tableId)?.number ??
+                currentOrder.tableId
+              : undefined
+          }
+          onClose={() => setShowOrderSlip(false)}
+        />
+      )}
 
       {/* ================================================== */}
       {/* ORIGINAL ORDER STATUS */}

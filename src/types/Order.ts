@@ -20,7 +20,13 @@ export interface OrderCustomization {
 
 export type OrderItemStatus = "active" | "unavailable" | "cancelled";
 
-export type KitchenPrepStatus = "queued" | "preparing" | "ready" | "completed";
+export type KitchenPrepStatus =
+  | "queued"
+  | "accepted"
+  | "preparing"
+  | "ready"
+  | "served"
+  | "completed";
 export type KitchenPriority = "normal" | "priority" | "rush";
 
 export interface OrderItem {

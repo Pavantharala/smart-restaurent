@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, X } from "lucide-react";
+import { AlertTriangle, RotateCcw, X, XCircle } from "lucide-react";
 
 const QUICK_REASONS = [
   "Out of stock",
@@ -10,12 +10,14 @@ const QUICK_REASONS = [
 interface MarkItemUnavailableButtonProps {
   itemName: string;
   compact?: boolean;
+  buttonLabel?: string;
   onConfirm: (reason: string) => Promise<void> | void;
 }
 
 export default function MarkItemUnavailableButton({
   itemName,
   compact = false,
+  buttonLabel = "Cancel",
   onConfirm,
 }: MarkItemUnavailableButtonProps) {
   const [open, setOpen] = useState(false);
@@ -44,21 +46,21 @@ export default function MarkItemUnavailableButton({
           display: "inline-flex",
           alignItems: "center",
           gap: "5px",
-          padding: compact ? "4px 9px" : "6px 10px",
+          padding: compact ? "5px 10px" : "7px 12px",
           borderRadius: "8px",
           border: "1px solid rgba(180, 35, 24, 0.35)",
-          background: "rgba(180, 35, 24, 0.08)",
+          background: "#fef2f2",
           color: "#b42318",
           font: "inherit",
           fontSize: "12px",
-          fontWeight: 600,
+          fontWeight: 700,
           cursor: "pointer",
           whiteSpace: "nowrap",
         }}
-        title={`Mark ${itemName} as unavailable`}
+        title={`Cancel ${itemName}`}
       >
-        <AlertTriangle size={13} />
-        Mark Unavailable
+        <XCircle size={13} />
+        {buttonLabel}
       </button>
     );
   }
@@ -67,9 +69,9 @@ export default function MarkItemUnavailableButton({
     <div
       style={{
         marginTop: "8px",
-        padding: "10px",
+        padding: "12px",
         borderRadius: "10px",
-        border: "1px solid rgba(180, 35, 24, 0.3)",
+        border: "1px solid rgba(180, 35, 24, 0.35)",
         background: "#fff5f5",
         display: "grid",
         gap: "8px",
@@ -87,11 +89,14 @@ export default function MarkItemUnavailableButton({
           color: "#991b1b",
         }}
       >
-        <span>Cancel unavailable item: {itemName}</span>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+          <AlertTriangle size={14} />
+          Cancel "{itemName}"? Choose an option:
+        </span>
         <button
           type="button"
           onClick={() => setOpen(false)}
-          aria-label="Close unavailable item form"
+          aria-label="Go back"
           style={{
             border: "none",
             background: "transparent",
@@ -134,7 +139,7 @@ export default function MarkItemUnavailableButton({
         type="text"
         value={reason}
         onChange={(event) => setReason(event.target.value)}
-        placeholder="Reason for marking item unavailable"
+        placeholder="Reason why item is not available"
         maxLength={120}
         style={{
           padding: "7px 10px",
@@ -147,24 +152,28 @@ export default function MarkItemUnavailableButton({
         }}
       />
 
-      <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end" }}>
+      <div style={{ display: "flex", gap: "8px", justifyContent: "flex-end", flexWrap: "wrap" }}>
         <button
           type="button"
           onClick={() => setOpen(false)}
           disabled={submitting}
           style={{
-            padding: "6px 11px",
+            display: "inline-flex",
+            alignItems: "center",
+            gap: "5px",
+            padding: "7px 12px",
             borderRadius: "8px",
             border: "1px solid #d1d5db",
             background: "#ffffff",
             color: "#374151",
             font: "inherit",
             fontSize: "12px",
-            fontWeight: 600,
+            fontWeight: 700,
             cursor: "pointer",
           }}
         >
-          Back
+          <RotateCcw size={12} />
+          Go Back
         </button>
 
         <button
@@ -172,18 +181,18 @@ export default function MarkItemUnavailableButton({
           onClick={() => void handleConfirm()}
           disabled={submitting || !reason.trim()}
           style={{
-            padding: "6px 12px",
+            padding: "7px 13px",
             borderRadius: "8px",
             border: "none",
             background: "#b42318",
             color: "#ffffff",
             font: "inherit",
             fontSize: "12px",
-            fontWeight: 600,
+            fontWeight: 700,
             cursor: submitting ? "not-allowed" : "pointer",
           }}
         >
-          {submitting ? "Updating..." : "Confirm Unavailable"}
+          {submitting ? "Updating..." : "Item Not Available"}
         </button>
       </div>
     </div>

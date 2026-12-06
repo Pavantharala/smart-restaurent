@@ -10,7 +10,6 @@ import {
   Gamepad2,
   MapPin,
   Plus,
-  Printer,
   Sparkles,
   UtensilsCrossed,
 } from "lucide-react";
@@ -328,15 +327,6 @@ export default function OrderDetailsPage() {
             >
               {copiedId ? <Check size={16} /> : <Copy size={16} />}
               {copiedId ? "Copied ID" : "Copy Order ID"}
-            </button>
-
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => window.print()}
-            >
-              <Printer size={16} />
-              Print Receipt
             </button>
           </div>
         </div>

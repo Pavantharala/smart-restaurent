@@ -367,24 +367,34 @@ function OrderCard({
           );
         })}
 
-        {(order.additionalBatches ?? []).flatMap((batch) =>
-          batch.items.map((item, idx) => (
-            <div
-              key={`${batch.id}-${item.menuItemId}-${idx}`}
-              className="customer-order-item"
-            >
-              <span className="customer-order-item-name">
-                {item.name} × {item.quantity} (Added)
-              </span>
+        {(order.additionalBatches ?? [])
+          .filter((batch) => batch.status !== "cancelled")
+          .flatMap((batch) => {
+            const batchTag =
+              batch.serviceType === "takeaway"
+                ? "Added • Takeaway Parcel"
+                : order.type === "dine-in"
+                  ? "Added • Serve at Table"
+                  : "Added";
 
-              <strong className="customer-order-item-price">
-                {formatCurrency(
-                  item.unitPrice * item.quantity,
-                )}
-              </strong>
-            </div>
-          )),
-        )}
+            return batch.items.map((item, idx) => (
+              <div
+                key={`${batch.id}-${item.menuItemId}-${idx}`}
+                className="customer-order-item"
+              >
+                <span className="customer-order-item-name">
+                  {item.name} × {item.quantity}{" "}
+                  <small style={{ color: batch.serviceType === "takeaway" ? "#92400e" : "#0369a1", fontWeight: 700 }}>
+                    ({batchTag})
+                  </small>
+                </span>
+
+                <strong className="customer-order-item-price">
+                  {formatCurrency(item.unitPrice * item.quantity)}
+                </strong>
+              </div>
+            ));
+          })}
       </div>
 
       {/* ORDER TOTAL */}

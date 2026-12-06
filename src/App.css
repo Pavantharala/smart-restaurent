@@ -2434,3 +2434,132 @@
   background: #303944;
   color: white;
 }
+
+/* ==========================================================
+   PREMIUM GLOBAL BUTTONS, CARDS & MOBILE POLISH
+   Applies cleanly across Customer, Staff, Kitchen & Admin
+   ========================================================== */
+
+.primary-button,
+.secondary-button,
+.add-to-cart-button,
+.admin-order-details-button,
+.admin-payment-verify-button,
+.admin-create-order-submit,
+.kitchen-action,
+.kitchen-prep-btn,
+.pos-checkout-btn,
+.pos-mode-tab,
+.inv-btn,
+.payments-btn,
+.reports-btn,
+.staff-btn-primary,
+.staff-btn-secondary,
+.create-order-type-pill,
+.create-order-table-box {
+  transition:
+    transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 0.16s ease,
+    background-color 0.16s ease,
+    border-color 0.16s ease;
+}
+
+.primary-button:hover:not(:disabled),
+.add-to-cart-button:hover:not(:disabled),
+.admin-payment-verify-button:hover:not(:disabled),
+.admin-create-order-submit:hover:not(:disabled),
+.pos-checkout-btn:hover:not(:disabled),
+.kitchen-action:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(28, 25, 23, 0.16);
+}
+
+button:active:not(:disabled),
+.primary-button:active:not(:disabled),
+.secondary-button:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid #9a3412;
+  outline-offset: 2px;
+}
+
+.staff-header {
+  position: sticky;
+  top: 0;
+  z-index: 90;
+  box-shadow: 0 4px 18px rgba(24, 32, 42, 0.14);
+}
+
+.staff-nav-link {
+  border-radius: 10px;
+}
+
+.staff-nav-link.active {
+  background: linear-gradient(135deg, #7c2d12, #9a3412);
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(124, 45, 18, 0.28);
+}
+
+.staff-content .page-placeholder {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 24px 20px 56px;
+  box-sizing: border-box;
+}
+
+@media (max-width: 640px) {
+  .staff-header {
+    padding: 12px 14px;
+    gap: 10px;
+  }
+
+  .staff-nav {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .staff-nav-link,
+  .staff-logout-button {
+    white-space: nowrap;
+    flex-shrink: 0;
+    min-height: 38px;
+  }
+
+  .staff-content .page-placeholder {
+    padding: 16px 12px 44px;
+  }
+
+  .kitchen-order-card {
+    padding: 14px;
+  }
+
+  .kitchen-order-actions {
+    flex-direction: column;
+  }
+
+  .kitchen-order-actions > button {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .admin-order-header-actions {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .admin-order-header-actions > * {
+    flex: 1 1 auto;
+    justify-content: center;
+    text-align: center;
+  }
+}

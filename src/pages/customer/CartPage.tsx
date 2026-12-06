@@ -22,6 +22,7 @@ import { useCart } from "../../context/CartContext";
 import { useInventory } from "../../context/InventoryContext";
 import { formatCurrency } from "../../utils/formatCurrency";
 import { useSettings } from "../../context/SettingsContext";
+import { useTakeawayQrSession } from "../../utils/takeawayQrSession";
 import {
   buildOrderMoreUrl,
   readReplacementParams,
@@ -31,6 +32,7 @@ import "./CartPage.css";
 
 export default function CartPage() {
   const { settings } = useSettings();
+  const { isTakeawayQrLocked } = useTakeawayQrSession();
 
   const {
     items,
@@ -70,7 +72,11 @@ export default function CartPage() {
             YOUR CART
           </span>
 
-          <h1>Your table is waiting.</h1>
+          <h1>
+            {isTakeawayQrLocked && !addToOrderId
+              ? "Ready for your takeaway order."
+              : "Your table is waiting."}
+          </h1>
 
           <p>
             Your cart is currently empty.
@@ -109,6 +115,26 @@ export default function CartPage() {
           <p>
             Review your selections before proceeding to checkout.
           </p>
+
+          {isTakeawayQrLocked && !addToOrderId && (
+            <p
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "8px",
+                marginTop: "8px",
+                padding: "5px 12px",
+                borderRadius: "999px",
+                background: "#fef3c7",
+                border: "1px solid #f59e0b",
+                color: "#78350f",
+                fontSize: "13px",
+                fontWeight: 700,
+              }}
+            >
+              Takeaway QR Mode • Counter Pickup Parcel
+            </p>
+          )}
 
           {addToOrderId && (
             <p>

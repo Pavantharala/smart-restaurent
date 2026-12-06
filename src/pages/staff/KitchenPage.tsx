@@ -251,11 +251,14 @@ export default function KitchenPage() {
     orderId: string,
     itemIndex: number,
     reason: string,
+    targetType: "original" | "batch" = "original",
+    batchId?: string,
   ) {
     try {
       const success = await markOrderItemUnavailable({
         orderId,
-        targetType: "original",
+        targetType,
+        batchId,
         itemIndex,
         reason,
       });

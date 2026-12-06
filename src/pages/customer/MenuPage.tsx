@@ -32,6 +32,7 @@ import {
 import {
   useMenu,
 } from "../../context/MenuContext";
+import { useTakeawayQrSession } from "../../utils/takeawayQrSession";
 import {
   formatCategoryName,
   getAllMenuCategories,
@@ -54,6 +55,7 @@ export default function MenuPage() {
   const { itemCount, subtotal } = useCart();
   const navigate = useNavigate();
   const { settings } = useSettings();
+  const { isTakeawayQrLocked } = useTakeawayQrSession();
 
   // Preserve the existing order ID and replacement metadata when adding items.
   const [searchParams] = useSearchParams();
@@ -310,6 +312,26 @@ export default function MenuPage() {
             Fresh food, drinks, snacks and
             desserts made for every customer.
           </p>
+
+          {isTakeawayQrLocked && !addToOrderId && (
+            <p
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "8px",
+                marginTop: "10px",
+                padding: "6px 12px",
+                borderRadius: "999px",
+                background: "#fef3c7",
+                border: "1px solid #f59e0b",
+                color: "#78350f",
+                fontSize: "13px",
+                fontWeight: 700,
+              }}
+            >
+              Takeaway QR Order — Add items and check out for counter pickup
+            </p>
+          )}
 
           {addToOrderId && (
             <p>

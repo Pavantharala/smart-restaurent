@@ -27,6 +27,11 @@ import {
 
 import { useAuth, type UserRole } from "./context/AuthContext";
 import { useTable } from "./context/TableContext";
+import {
+  activateTakeawayQrSession,
+  clearTakeawayQrSession,
+  hasTakeawayQrQueryParam,
+} from "./utils/takeawayQrSession";
 
 // =========================================================
 // LAYOUTS
@@ -218,23 +223,31 @@ function ProtectedRoute({
 // =========================================================
 
 function QrTableSync() {
-  const { search } = useLocation();
-  const { setTableFromQrToken } = useTable();
-  const lastSearchRef = useRef<string | null>(null);
+  const { pathname, search } = useLocation();
+  const { setTableFromQrToken, clearTable } = useTable();
+  const lastLocationRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (lastSearchRef.current === search) {
+    const locationKey = `${pathname}${search}`;
+    if (lastLocationRef.current === locationKey) {
       return;
     }
 
-    lastSearchRef.current = search;
+    lastLocationRef.current = locationKey;
 
     const qrToken = new URLSearchParams(search).get("table")?.trim();
 
     if (qrToken) {
+      clearTakeawayQrSession();
       setTableFromQrToken(qrToken);
+      return;
     }
-  }, [search, setTableFromQrToken]);
+
+    if (hasTakeawayQrQueryParam(search) || pathname === "/takeaway") {
+      clearTable();
+      activateTakeawayQrSession();
+    }
+  }, [pathname, search, setTableFromQrToken, clearTable]);
 
   return null;
 }
@@ -257,6 +270,10 @@ function App() {
 
           <Route element={<CustomerLayout />}>
             <Route path="/" element={<HomePage />} />
+            <Route
+              path="/takeaway"
+              element={<Navigate to="/menu?takeaway=qr" replace />}
+            />
 
             <Route path="/menu" element={<MenuPage />} />
             <Route

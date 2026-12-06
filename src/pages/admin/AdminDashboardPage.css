@@ -683,3 +683,129 @@
     width: 100%;
   }
 }
+
+/* All Tables & Takeaway QR Hub */
+.dashboard-qr-hub-panel {
+  margin-bottom: 22px;
+  padding: 20px;
+  background: #ffffff;
+  border: 1px solid #e6e8ec;
+  border-radius: 16px;
+}
+
+.dashboard-tables-qr-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.dashboard-table-qr-card {
+  display: grid;
+  gap: 10px;
+  padding: 13px;
+  border-radius: 12px;
+  border: 1px solid #e6e8ec;
+  background: #fafbfc;
+}
+
+.dashboard-table-qr-card.is-disabled {
+  opacity: 0.7;
+}
+
+.dashboard-table-qr-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dashboard-table-qr-top strong {
+  display: block;
+  font-size: 15px;
+  color: #1f242c;
+}
+
+.dashboard-table-qr-top small {
+  display: block;
+  font-size: 12px;
+  color: #66707d;
+}
+
+.dashboard-table-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: capitalize;
+  background: #eef1f5;
+  color: #363e4a;
+}
+
+.dashboard-table-pill.status-available {
+  background: #eaf7ef;
+  color: #157347;
+}
+
+.dashboard-table-pill.status-occupied {
+  background: #fdeeed;
+  color: #b42318;
+}
+
+.dashboard-table-pill.status-reserved {
+  background: #fff5e8;
+  color: #b54708;
+}
+
+.dashboard-table-pill.status-cleaning {
+  background: #eef4ff;
+  color: #1d4ed8;
+}
+
+.dashboard-table-qr-body {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dashboard-table-qr-svg {
+  padding: 4px;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.dashboard-table-qr-meta {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dashboard-table-qr-meta small {
+  font-size: 11px;
+  color: #6b7280;
+  word-break: break-all;
+}
+
+.dashboard-table-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: fit-content;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid #d1d5db;
+  background: #ffffff;
+  color: #1f2937;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dashboard-table-copy-btn:hover {
+  border-color: #6b1028;
+  color: #6b1028;
+}

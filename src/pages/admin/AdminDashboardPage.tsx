@@ -2,14 +2,18 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowUpRight,
+  Check,
   ChefHat,
+  Copy,
   CreditCard,
   PackageX,
+  QrCode,
   ReceiptText,
   RotateCcw,
   ShoppingBag,
   TrendingUp,
 } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
 
 import { useOrder } from "../../context/OrderContext";
 import { useMenu } from "../../context/MenuContext";
@@ -19,6 +23,8 @@ import { useTable } from "../../context/TableContext";
 import { useQueue } from "../../context/QueueContext";
 import { useReservation } from "../../context/ReservationContext";
 import { useGaming } from "../../context/GamingContext";
+import { useSettings } from "../../context/SettingsContext";
+import TakeawayQrCard from "../../components/orders/TakeawayQrCard";
 import { formatCurrency } from "../../utils/formatCurrency";
 import { orderRequiresKitchen } from "../../utils/kitchenItems";
 
@@ -230,12 +236,25 @@ export default function AdminDashboardPage() {
   const { queue } = useQueue();
   const { reservations } = useReservation();
   const { sessions } = useGaming();
+  const { settings } = useSettings();
 
   const today = localDateString(new Date());
 
   const [period, setPeriod] = useState<Period>("today");
   const [customStart, setCustomStart] = useState(today);
   const [customEnd, setCustomEnd] = useState(today);
+  const [copiedTableId, setCopiedTableId] = useState<string | null>(null);
+
+  const handleCopyTableQr = async (tableId: string, qrToken: string) => {
+    const qrUrl = `${window.location.origin}/?table=${encodeURIComponent(qrToken)}`;
+    try {
+      await navigator.clipboard.writeText(qrUrl);
+      setCopiedTableId(tableId);
+      window.setTimeout(() => setCopiedTableId(null), 2000);
+    } catch {
+      setCopiedTableId(null);
+    }
+  };
 
   const dateRange = useMemo(
     () => getDateRange(period, customStart, customEnd),
@@ -648,6 +667,10 @@ export default function AdminDashboardPage() {
         </div>
 
         <div className="dashboard-heading-actions">
+          <Link to="/admin/tables" className="dashboard-action-btn">
+            <QrCode size={15} />
+            <span>Tables &amp; QR Codes</span>
+          </Link>
           <Link to="/admin/pos" className="dashboard-action-btn primary">
             <ReceiptText size={15} />
             <span>Open POS Billing</span>
@@ -1027,6 +1050,98 @@ export default function AdminDashboardPage() {
               ))}
             </ul>
           )}
+        </div>
+      </section>
+
+      {/* All Tables & Takeaway QR Hub */}
+      <section className="dashboard-section dashboard-qr-hub-panel">
+        <div className="dashboard-panel-header">
+          <div>
+            <h3>
+              <QrCode size={16} className="inline-icon" /> All Tables &amp; Takeaway QR Codes
+            </h3>
+            <p>
+              Scan, copy links, or manage Dine-In Table QRs ({tables.length} tables) and Takeaway Counter QR ordering.
+            </p>
+          </div>
+          <Link to="/admin/tables" className="dashboard-text-link">
+            Manage &amp; Print All QRs →
+          </Link>
+        </div>
+
+        <div style={{ marginBottom: "16px" }}>
+          <TakeawayQrCard restaurantName={settings.restaurantName} />
+        </div>
+
+        <div className="dashboard-tables-qr-grid">
+          {tables.map((table) => {
+            const tableQrUrl = `${window.location.origin}/?table=${encodeURIComponent(table.qrToken)}`;
+            const isEnabled = table.isEnabled !== false;
+
+            return (
+              <article
+                key={table.id}
+                className={`dashboard-table-qr-card status-${table.status}${
+                  !isEnabled ? " is-disabled" : ""
+                }`}
+              >
+                <div className="dashboard-table-qr-top">
+                  <div>
+                    <strong>Table {table.number}</strong>
+                    <small>
+                      {table.capacity} seats{!isEnabled ? " · Disabled" : ""}
+                    </small>
+                  </div>
+                  <span className={`dashboard-table-pill status-${table.status}`}>
+                    {table.status}
+                  </span>
+                </div>
+
+                <div className="dashboard-table-qr-body">
+                  <div className="dashboard-table-qr-svg">
+                    <QRCodeSVG
+                      value={tableQrUrl}
+                      size={92}
+                      level="H"
+                      includeMargin
+                      title={`QR code for Table ${table.number}`}
+                    />
+                  </div>
+
+                  <div className="dashboard-table-qr-meta">
+                    <small>Token: {table.qrToken}</small>
+                    {table.orderId && (
+                      <Link
+                        to={`/admin/orders/${table.orderId}`}
+                        className="dashboard-order-link"
+                        style={{ fontSize: "12px" }}
+                      >
+                        Order: {table.orderId}
+                      </Link>
+                    )}
+
+                    <button
+                      type="button"
+                      className="dashboard-table-copy-btn"
+                      onClick={() => void handleCopyTableQr(table.id, table.qrToken)}
+                    >
+                      {copiedTableId === table.id ? (
+                        <>
+                          <Check size={13} />
+                          Copied Link
+                        </>
+                      ) : (
+                        <>
+                          <Copy size={13} />
+                          Copy QR Link
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
         </div>
       </section>
 

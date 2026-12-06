@@ -19,6 +19,7 @@ import {
   LogOut,
   Menu,
   MessageSquareHeart,
+  QrCode,
   ReceiptText,
   Settings,
   Sparkles,
@@ -150,13 +151,17 @@ export default function AdminLayout() {
       icon: <Users size={18} />,
     },
     {
+      to: "/admin/tables",
+      label: "Tables & QR Codes",
+      icon: <QrCode size={18} />,
+    },
+    {
       to: "/admin/reservations-queue",
       label: "Reservations & Queue",
       icon: <CalendarClock size={18} />,
       matchPrefixes: [
         "/admin/reservations",
         "/admin/queue",
-        "/admin/tables",
         "/admin/gaming",
       ],
     },

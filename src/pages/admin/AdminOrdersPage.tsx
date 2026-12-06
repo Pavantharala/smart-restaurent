@@ -13,11 +13,15 @@
 
 import { Link, useLocation } from "react-router-dom";
 import { useMemo, useState } from "react";
+import { Printer } from "lucide-react";
 
 import { useOrder } from "../../context/OrderContext";
 import { useMenu } from "../../context/MenuContext";
+import { useSettings } from "../../context/SettingsContext";
+import { useTable } from "../../context/TableContext";
 
 import type {
+  Order,
   OrderStatus,
   OrderType,
 } from "../../types/Order";
@@ -27,6 +31,7 @@ import {
 } from "../../utils/orderStatus";
 import { partitionAllOrderItems } from "../../utils/kitchenItems";
 import OrderItemThumbnail from "../../components/orders/OrderItemThumbnail";
+import OrderSlipModal from "../../components/orders/OrderSlipModal";
 
 import "./AdminOrdersPage.css";
 
@@ -191,6 +196,10 @@ export default function AdminOrdersPage() {
     confirmPayment,
   } = useOrder();
   const { getItemById } = useMenu();
+  const { settings } = useSettings();
+  const { getTableById } = useTable();
+
+  const [slipOrder, setSlipOrder] = useState<Order | null>(null);
 
   // =======================================================
   // SEARCH
@@ -812,6 +821,52 @@ export default function AdminOrdersPage() {
                         : ""}
                   </p>
 
+                  {(order.additionalBatches ?? []).some(
+                    (b) => b.status !== "cancelled",
+                  ) && (
+                    <div
+                      style={{
+                        display: "flex",
+                        flexWrap: "wrap",
+                        gap: "6px",
+                        marginTop: "6px",
+                      }}
+                    >
+                      {(order.additionalBatches ?? [])
+                        .filter((b) => b.status !== "cancelled")
+                        .map((batch, idx) => (
+                          <span
+                            key={batch.id}
+                            style={{
+                              fontSize: "11px",
+                              fontWeight: 700,
+                              padding: "2px 8px",
+                              borderRadius: "999px",
+                              background:
+                                batch.serviceType === "takeaway"
+                                  ? "#fef3c7"
+                                  : "#e0f2fe",
+                              color:
+                                batch.serviceType === "takeaway"
+                                  ? "#92400e"
+                                  : "#075985",
+                              border:
+                                batch.serviceType === "takeaway"
+                                  ? "1px solid #f59e0b"
+                                  : "1px solid #7dd3fc",
+                            }}
+                          >
+                            +Batch {idx + 1}:{" "}
+                            {batch.serviceType === "takeaway"
+                              ? "TAKEAWAY PARCEL"
+                              : order.type === "dine-in"
+                                ? "DINE-IN (TABLE)"
+                                : "ADDED"}
+                          </span>
+                        ))}
+                    </div>
+                  )}
+
                   <p className="admin-order-created">
                     Created:{" "}
                     {formatDateTime(order.createdAt)}
@@ -824,6 +879,24 @@ export default function AdminOrdersPage() {
                   >
                     {formatStatus(order.status)}
                   </span>
+
+                  <button
+                    type="button"
+                    className="admin-order-details-button"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      cursor: "pointer",
+                      background: "#ffffff",
+                      color: "#7c2d12",
+                      border: "1px solid #7c2d12",
+                    }}
+                    onClick={() => setSlipOrder(order)}
+                  >
+                    <Printer size={14} />
+                    Print Slip
+                  </button>
 
                   <Link
                     to={`${ordersBasePath}/${order.id}`}
@@ -1118,6 +1191,19 @@ export default function AdminOrdersPage() {
           );
         })}
       </div>
+
+      {slipOrder && (
+        <OrderSlipModal
+          order={slipOrder}
+          settings={settings}
+          tableNumber={
+            slipOrder.tableId
+              ? getTableById(slipOrder.tableId)?.number ?? slipOrder.tableId
+              : undefined
+          }
+          onClose={() => setSlipOrder(null)}
+        />
+      )}
 
     </section>
   );

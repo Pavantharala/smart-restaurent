@@ -44,6 +44,10 @@ import type {
 
 import { formatCurrency } from "../../utils/formatCurrency";
 import {
+  hasTakeawayQrQueryParam,
+  useTakeawayQrSession,
+} from "../../utils/takeawayQrSession";
+import {
   buildOrderMoreUrl,
   readReplacementParams,
 } from "../../utils/addToOrderUrl";
@@ -255,6 +259,13 @@ export default function CheckoutPage() {
     isResolvingQrTable ||
     Boolean(scannedQrToken);
 
+  const { isTakeawayQrLocked, clearTakeawayQr } = useTakeawayQrSession();
+  const hasTakeawayQrParam = hasTakeawayQrQueryParam(searchParams.toString());
+  const isTakeawayQrFlow =
+    !isQrTableFlow &&
+    !isAddToOrderMode &&
+    (isTakeawayQrLocked || hasTakeawayQrParam);
+
   // In Order More mode, use the original order's table.
   // Do not select or assign another table.
 
@@ -384,8 +395,13 @@ const selectablePaymentMethods = useMemo<PaymentMethod[]>(() => {
     );
 
   // When a customer scans a table QR code, lock checkout strictly to Dine-In.
+  // When a customer scans the takeaway QR code, lock checkout strictly to Takeaway.
   const orderType: OrderType =
-    isQrTableFlow && !isAddToOrderMode ? "dine-in" : orderTypeState;
+    isQrTableFlow && !isAddToOrderMode
+      ? "dine-in"
+      : isTakeawayQrFlow && !isAddToOrderMode
+        ? "takeaway"
+        : orderTypeState;
 
   // Service choice when a Dine-In guest adds extra items ("Serve at Table" vs "Takeaway Parcel")
   const [batchServiceType, setBatchServiceType] = useState<
@@ -1240,6 +1256,10 @@ async function handleSubmit(
 
   clearCart();
 
+  if (isTakeawayQrFlow || orderType === "takeaway") {
+    clearTakeawayQr();
+  }
+
   if (orderType === "waiting-lounge") {
     navigate("/waiting-lounge");
     return;
@@ -1514,7 +1534,9 @@ async function handleSubmit(
                   <h2>
                     {isQrTableFlow
                       ? "QR Table Dine-In Order"
-                      : "How would you like your order?"}
+                      : isTakeawayQrFlow
+                        ? "QR Takeaway Order"
+                        : "How would you like your order?"}
                   </h2>
 
                   <p>
@@ -1522,11 +1544,60 @@ async function handleSubmit(
                       ? `Scanned QR code locked your session to Table ${
                           effectiveQrTable?.number ?? "selected"
                         } for Dine-In service.`
-                      : "Select your preferred dining experience."}
+                      : isTakeawayQrFlow
+                        ? "Scanned Takeaway QR code locked your session for fast counter pickup."
+                        : "Select your preferred dining experience."}
                   </p>
                 </div>
               </div>
 
+              {isTakeawayQrFlow ? (
+                <div style={{ display: "grid", gap: "12px" }}>
+                  <div className="checkout-qr-assigned-card">
+                    <div className="checkout-qr-assigned-icon">
+                      <ShoppingBag size={22} />
+                    </div>
+
+                    <div className="checkout-qr-assigned-body">
+                      <span className="checkout-qr-eyebrow">
+                        QR TAKEAWAY PICKUP
+                      </span>
+                      <strong>Takeaway Counter Parcel</strong>
+                      <small>
+                        Packed neatly for pickup • Identified via Takeaway QR
+                      </small>
+                    </div>
+
+                    <div className="checkout-qr-assigned-badge">
+                      <CheckCircle2 size={16} />
+                      <span>Confirmed</span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSubmitError("");
+                        clearTakeawayQr();
+                      }}
+                      style={{
+                        border: "none",
+                        background: "transparent",
+                        color: "#7c2d12",
+                        font: "inherit",
+                        fontSize: "13px",
+                        fontWeight: 700,
+                        textDecoration: "underline",
+                        cursor: "pointer",
+                        padding: 0,
+                      }}
+                    >
+                      Ordering for a table instead? Switch order type
+                    </button>
+                  </div>
+                </div>
+              ) : (
               <div className="checkout-order-types">
 
                 <label
@@ -1638,12 +1709,13 @@ async function handleSubmit(
                 )}
 
               </div>
+              )}
             </section>
           )}
 
           {/* CLAIM RESERVATION ADVANCE CREDIT */}
 
-          {!isAddToOrderMode && eligibleReservations.length > 0 && (
+          {!isAddToOrderMode && !isTakeawayQrFlow && eligibleReservations.length > 0 && (
             <section className="checkout-card">
               <div className="checkout-card-heading">
                 <span className="checkout-step-number">★</span>

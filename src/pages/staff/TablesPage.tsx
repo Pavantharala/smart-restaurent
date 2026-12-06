@@ -20,6 +20,8 @@ import type {
 import { useState } from "react";
 import { useTable } from "../../context/TableContext";
 import { useOrder } from "../../context/OrderContext";
+import { useSettings } from "../../context/SettingsContext";
+import TakeawayQrCard from "../../components/orders/TakeawayQrCard";
 
 import { useReservation } from "../../context/ReservationContext";
 
@@ -71,6 +73,7 @@ export default function TablesPage() {
   } = useTable();
 
   const { orders, completeOrderForTableRelease } = useOrder();
+  const { settings } = useSettings();
 
   const [releasingTableId, setReleasingTableId] = useState<string | null>(null);
 
@@ -596,6 +599,13 @@ export default function TablesPage() {
             );
           })}
         </div>
+      </section>
+
+      <section style={{ marginTop: "24px" }}>
+        <TakeawayQrCard
+          restaurantName={settings.restaurantName}
+          onPrint={() => window.print()}
+        />
       </section>
     </main>
   );

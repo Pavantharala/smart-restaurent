@@ -3504,6 +3504,12 @@ try {
       );
     }
 
+    if (role === "kitchen" && input.prepStatus === "completed") {
+      throw new Error(
+        "Kitchen status stops at Served. Completed status is managed by Staff or Admin.",
+      );
+    }
+
     const currentOrder = orders.find((order) => order.id === input.orderId);
     if (!currentOrder || !currentOrder.ownerUid) {
       throw new Error("Order could not be found.");
@@ -3525,6 +3531,15 @@ try {
           );
         }
 
+        const nextAllowedPrepStep: Record<KitchenPrepStatus, KitchenPrepStatus | null> = {
+          queued: "accepted",
+          accepted: "preparing",
+          preparing: "ready",
+          ready: "served",
+          served: "completed",
+          completed: null,
+        };
+
         if (targetType === "batch") {
           if (!input.batchId) {
             throw new Error("Batch ID is required.");
@@ -3532,6 +3547,17 @@ try {
           const updatedBatches = (latestOrder.additionalBatches ?? []).map(
             (batch) => {
               if (batch.id !== input.batchId) return batch;
+              const targetEntry = batch.items[input.itemIndex];
+              if (!targetEntry) {
+                throw new Error("Target item no longer exists in this batch.");
+              }
+              const currentPrep: KitchenPrepStatus =
+                targetEntry.prepStatus ?? "queued";
+              if (nextAllowedPrepStep[currentPrep] !== input.prepStatus) {
+                throw new Error(
+                  `Step-by-step workflow: cannot change item from "${currentPrep}" to "${input.prepStatus}".`,
+                );
+              }
               return {
                 ...batch,
                 items: batch.items.map((entry, idx) =>
@@ -3552,6 +3578,18 @@ try {
             additionalBatches: updatedBatches,
             updatedAt: now,
           };
+        }
+
+        const targetItem = latestOrder.items[input.itemIndex];
+        if (!targetItem) {
+          throw new Error("Target item no longer exists in this order.");
+        }
+        const currentPrep: KitchenPrepStatus =
+          targetItem.prepStatus ?? "queued";
+        if (nextAllowedPrepStep[currentPrep] !== input.prepStatus) {
+          throw new Error(
+            `Step-by-step workflow: cannot change item from "${currentPrep}" to "${input.prepStatus}".`,
+          );
         }
 
         const updatedItems = latestOrder.items.map((entry, idx) =>

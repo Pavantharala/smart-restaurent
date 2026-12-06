@@ -10,6 +10,7 @@ import { Link, Outlet, useLocation } from "react-router-dom";
 import { useSettings } from "../context/SettingsContext";
 import { useCart } from "../context/CartContext";
 import { useOrder } from "../context/OrderContext";
+import { useTakeawayQrSession } from "../utils/takeawayQrSession";
 import WelcomeSplash from "../components/customer/WelcomeSplash";
 
 import "./CustomerLayout.css";
@@ -38,6 +39,7 @@ export default function CustomerLayout() {
   const { settings } = useSettings();
   const { itemCount } = useCart();
   const { orders } = useOrder();
+  const { isTakeawayQrLocked, clearTakeawayQr } = useTakeawayQrSession();
   const { pathname } = useLocation();
 
   const orderNeedingItemAction = orders.find(
@@ -92,6 +94,64 @@ export default function CustomerLayout() {
       </header>
 
       <div className="customer-content">
+        {isTakeawayQrLocked && pathname !== "/login" && pathname !== "/register" && (
+          <div
+            role="status"
+            style={{
+              background: "linear-gradient(90deg, #fffbeb 0%, #fef3c7 100%)",
+              borderBottom: "1px solid #f59e0b",
+              padding: "9px 18px",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "10px",
+              fontSize: "13px",
+              color: "#78350f",
+            }}
+          >
+            <span>
+              <strong>Takeaway QR Mode Active:</strong> Your order is set for{" "}
+              <strong>Counter Self-Pickup (Parcel)</strong>.
+            </span>
+            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+              {itemCount > 0 && pathname !== "/checkout" && (
+                <Link
+                  to="/checkout"
+                  style={{
+                    padding: "5px 12px",
+                    borderRadius: "8px",
+                    background: "#7c2d12",
+                    color: "#ffffff",
+                    fontWeight: 700,
+                    textDecoration: "none",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  Takeaway Checkout ({itemCount}) →
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={clearTakeawayQr}
+                style={{
+                  padding: "5px 10px",
+                  borderRadius: "8px",
+                  border: "1px solid #b45309",
+                  background: "#ffffff",
+                  color: "#78350f",
+                  font: "inherit",
+                  fontSize: "12px",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                Switch Order Type
+              </button>
+            </div>
+          </div>
+        )}
         {orderNeedingItemAction && (
           <div
             role="status"

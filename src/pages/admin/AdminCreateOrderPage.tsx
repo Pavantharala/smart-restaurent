@@ -14,9 +14,10 @@
 // - Waiting Lounge queue entry is created after the order saves.
 // ============================================================
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { Printer } from "lucide-react";
 
 import { useAuth } from "../../context/AuthContext";
 import { useMenu } from "../../context/MenuContext";
@@ -25,6 +26,7 @@ import { useTable } from "../../context/TableContext";
 import { useQueue } from "../../context/QueueContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useReservation } from "../../context/ReservationContext";
+import { buildOrderSlipText } from "../../components/orders/OrderSlipModal";
 
 import type { MenuItem, MenuCustomization } from "../../types/Menu";
 import type {
@@ -144,14 +146,11 @@ export default function AdminCreateOrderPage() {
     settings.counterPaymentsEnabled,
   ]);
 
-  // Keep the selected payment method valid when settings change.
-  useEffect(() => {
-    if (!availablePaymentMethods.includes(paymentMethod)) {
-      setPaymentMethod(
-        availablePaymentMethods[0] ?? "counter",
-      );
-    }
-  }, [availablePaymentMethods, paymentMethod]);
+  const effectivePaymentMethod: PaymentMethod = availablePaymentMethods.includes(
+    paymentMethod,
+  )
+    ? paymentMethod
+    : availablePaymentMethods[0] ?? "counter";
 
   const eligibleReservations = useMemo(() => {
     return reservations.filter(
@@ -373,8 +372,8 @@ export default function AdminCreateOrderPage() {
       return;
     }
 
-    if (!customerName.trim()) {
-      setErrorMessage("Enter the customer's name.");
+    if (orderType === "takeaway" && !customerName.trim()) {
+      setErrorMessage("Enter the customer's name for takeaway.");
       return;
     }
 
@@ -390,7 +389,7 @@ export default function AdminCreateOrderPage() {
       return;
     }
 
-    if (!availablePaymentMethods.includes(paymentMethod)) {
+    if (!availablePaymentMethods.includes(effectivePaymentMethod)) {
       setErrorMessage(
         "Select a payment method that is currently enabled.",
       );
@@ -425,6 +424,16 @@ export default function AdminCreateOrderPage() {
 
     setIsSubmitting(true);
 
+    const selectedTableObj =
+      orderType === "dine-in"
+        ? tables.find((t) => t.id === selectedTableId)
+        : undefined;
+    const resolvedCustomerName =
+      customerName.trim() ||
+      (selectedTableObj
+        ? `Table ${selectedTableObj.number} Guest`
+        : "Walk-in Guest");
+
     try {
       // Save the order first.
       // The signed-in Staff/Admin Firebase UID is ownerUid.
@@ -432,14 +441,14 @@ export default function AdminCreateOrderPage() {
         ownerUid: user.uid,
 
         customer: {
-          name: customerName.trim(),
+          name: resolvedCustomerName,
           phone: customerPhone.trim() || undefined,
           email: customerEmail.trim() || undefined,
         },
 
         type: orderType,
 
-        paymentMethod,
+        paymentMethod: effectivePaymentMethod,
 
         tableId:
           orderType === "dine-in"
@@ -588,29 +597,100 @@ export default function AdminCreateOrderPage() {
 
       {createdOrder ? (
         <section className="admin-create-order-success">
-          <h2>Order created successfully</h2>
+          <h2>Order Created &amp; Slip Ready</h2>
 
           <p>
-            Order ID: <strong>{createdOrder.id}</strong>
+            Order ID: <strong>{createdOrder.id}</strong> · Type:{" "}
+            <strong>{createdOrder.type.toUpperCase()}</strong>
+            {createdOrder.tableId
+              ? ` • Table ${
+                  tables.find((t) => t.id === createdOrder.tableId)?.number ??
+                  createdOrder.tableId
+                }`
+              : ""}
           </p>
 
           <p>
             Payment status: <strong>Pending verification</strong>
           </p>
 
-          <p>
-            This order belongs to the signed-in Staff or Admin
-            Firebase account. The walk-in customer's details
-            are saved separately in the customer information.
-          </p>
-
           {queueWarning && (
-            <p className="admin-create-order-error">
-              {queueWarning}
-            </p>
+            <p className="admin-create-order-error">{queueWarning}</p>
           )}
 
+          <pre className="create-order-slip-preview">
+            {buildOrderSlipText(
+              createdOrder,
+              settings,
+              createdOrder.tableId
+                ? tables.find((t) => t.id === createdOrder.tableId)?.number ??
+                    createdOrder.tableId
+                : undefined,
+            )}
+          </pre>
+
           <div className="admin-create-order-actions">
+            <button
+              type="button"
+              onClick={() => {
+                const tableNum = createdOrder.tableId
+                  ? tables.find((t) => t.id === createdOrder.tableId)?.number ??
+                    createdOrder.tableId
+                  : undefined;
+                const slipText = buildOrderSlipText(
+                  createdOrder,
+                  settings,
+                  tableNum,
+                );
+                const win = window.open("", "_blank", "width=460,height=680");
+                if (!win) {
+                  window.print();
+                  return;
+                }
+                const escaped = slipText
+                  .replace(/&/g, "&amp;")
+                  .replace(/</g, "&lt;")
+                  .replace(/>/g, "&gt;");
+                win.document.write(
+                  `<!doctype html><html><head><title>Order Slip - ${createdOrder.id}</title><style>body{font-family:monospace;margin:16px;}pre{white-space:pre-wrap;font-size:13px;}</style></head><body><pre>${escaped}</pre><script>window.onload=function(){window.print();};</script></body></html>`,
+                );
+                win.document.close();
+              }}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "7px",
+                padding: "11px 18px",
+                borderRadius: "10px",
+                border: "none",
+                background: "#7c2d12",
+                color: "#ffffff",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              <Printer size={16} />
+              Print Order Slip
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCreatedOrder(null);
+                setCustomerName("");
+                setCustomerPhone("");
+                setCustomerEmail("");
+                setSelectedTableId("");
+                setSelectedReservationId("");
+                setErrorMessage("");
+                setQueueWarning("");
+              }}
+              className="admin-create-order-secondary-link"
+              style={{ cursor: "pointer" }}
+            >
+              + Create Another Order
+            </button>
+
             <Link
               to={orderDetailsPath(createdOrder.id)}
               className="admin-create-order-primary-link"
@@ -634,19 +714,32 @@ export default function AdminCreateOrderPage() {
           {/* CUSTOMER DETAILS */}
 
           <section className="admin-create-order-section">
-            <h2>Customer Details</h2>
+            <h2>
+              Customer Details{" "}
+              {orderType === "dine-in" && (
+                <small style={{ fontSize: "13px", fontWeight: 500, color: "#666" }}>
+                  (Optional for Dine-In)
+                </small>
+              )}
+            </h2>
 
             <div className="admin-create-order-fields">
               <label>
-                Customer Name *
+                {orderType === "takeaway"
+                  ? "Customer Name *"
+                  : "Customer Name (Optional)"}
                 <input
                   type="text"
                   value={customerName}
                   onChange={(event) =>
                     setCustomerName(event.target.value)
                   }
-                  placeholder="Enter customer name"
-                  required
+                  placeholder={
+                    orderType === "dine-in"
+                      ? "Optional (defaults to Table Guest)"
+                      : "Enter customer name"
+                  }
+                  required={orderType === "takeaway"}
                 />
               </label>
 
@@ -676,32 +769,51 @@ export default function AdminCreateOrderPage() {
             </div>
           </section>
 
-          {/* ORDER TYPE */}
+          {/* ORDER TYPE & VISUAL TABLE BOXES */}
 
           <section className="admin-create-order-section">
-            <h2>Order Type</h2>
+            <h2>Order Type &amp; Table Selection</h2>
 
-            <label>
-              Select Order Type
-              <select
-                value={orderType}
-                onChange={(event) => {
-                  setOrderType(event.target.value as OrderType);
-                  setSelectedTableId("");
-                }}
-              >
-                <option value="dine-in">Dine-in</option>
-
-                <option value="waiting-lounge">
-                  Waiting Lounge
-                </option>
-
-                <option value="takeaway">Takeaway</option>
-              </select>
-            </label>
+            <div className="create-order-type-pills" role="radiogroup" aria-label="Order Type">
+              {(
+                [
+                  {
+                    id: "dine-in",
+                    title: "Dine-In (Tables)",
+                    desc: "Select an available table box below",
+                  },
+                  {
+                    id: "takeaway",
+                    title: "Takeaway",
+                    desc: "Select items and get takeaway order slip",
+                  },
+                  {
+                    id: "waiting-lounge",
+                    title: "Waiting Lounge",
+                    desc: "Assign guest into waiting queue",
+                  },
+                ] as { id: OrderType; title: string; desc: string }[]
+              ).map((option) => (
+                <button
+                  key={option.id}
+                  type="button"
+                  className={`create-order-type-pill ${
+                    orderType === option.id ? "active" : ""
+                  }`}
+                  onClick={() => {
+                    setOrderType(option.id);
+                    setSelectedTableId("");
+                    setSelectedReservationId("");
+                  }}
+                >
+                  <strong>{option.title}</strong>
+                  <small>{option.desc}</small>
+                </button>
+              ))}
+            </div>
 
             {orderType === "dine-in" && eligibleReservations.length > 0 && (
-              <label>
+              <label style={{ marginBottom: "14px", display: "block" }}>
                 Claim Reservation Advance (Optional)
                 <select
                   value={selectedReservationId}
@@ -744,30 +856,71 @@ export default function AdminCreateOrderPage() {
             )}
 
             {orderType === "dine-in" && (
-              <label>
-                Available Table *
-                <select
-                  value={selectedTableId}
-                  onChange={(event) =>
-                    setSelectedTableId(event.target.value)
-                  }
-                  required
+              <div>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    gap: "8px",
+                    marginBottom: "6px",
+                  }}
                 >
-                  <option value="">Select a table</option>
+                  <strong>Select a Table Box *</strong>
+                  <small style={{ color: "#57534e" }}>
+                    {availableTables.length} of {tables.length} tables free
+                  </small>
+                </div>
 
-                  {availableTables.map((table) => (
-                    <option key={table.id} value={table.id}>
-                      Table {table.number} (Capacity: {table.capacity})
-                    </option>
-                  ))}
-                </select>
+                <div className="create-order-tables-grid">
+                  {tables.map((table) => {
+                    const isReservedClaimTable =
+                      linkedReservation?.tableId === table.id &&
+                      table.status === "reserved";
+                    const selectable =
+                      table.isEnabled !== false &&
+                      (table.status === "available" || isReservedClaimTable) &&
+                      !table.orderId;
+                    const isSelected = selectedTableId === table.id;
+
+                    const statusText =
+                      table.isEnabled === false
+                        ? "Disabled"
+                        : isReservedClaimTable
+                          ? "Reserved (Claim)"
+                          : table.status === "available" && !table.orderId
+                            ? "Available"
+                            : table.orderId
+                              ? "Occupied"
+                              : table.status;
+
+                    return (
+                      <button
+                        key={table.id}
+                        type="button"
+                        disabled={!selectable}
+                        className={`create-order-table-box ${
+                          isSelected ? "selected" : ""
+                        }`}
+                        onClick={() => setSelectedTableId(table.id)}
+                      >
+                        <strong style={{ fontSize: "15px" }}>
+                          Table {table.number}
+                        </strong>
+                        <small>{table.capacity} Seats</small>
+                        <span className="table-box-status">{statusText}</span>
+                      </button>
+                    );
+                  })}
+                </div>
 
                 {availableTables.length === 0 && (
-                  <small>
-                    No available tables right now.
-                  </small>
+                  <p className="admin-create-order-error" style={{ marginTop: "10px" }}>
+                    No available tables right now. Switch to Takeaway or Waiting Lounge.
+                  </p>
                 )}
-              </label>
+              </div>
             )}
 
             {orderType === "waiting-lounge" && (
@@ -984,7 +1137,7 @@ export default function AdminCreateOrderPage() {
               <label>
                 Select Payment Method
                 <select
-                  value={paymentMethod}
+                  value={effectivePaymentMethod}
                   onChange={(event) =>
                     setPaymentMethod(
                       event.target.value as PaymentMethod,
@@ -1067,13 +1220,16 @@ export default function AdminCreateOrderPage() {
               isSubmitting ||
               draftItems.length === 0 ||
               availablePaymentMethods.length === 0 ||
-              (orderType === "dine-in" &&
-                availableTables.length === 0)
+              (orderType === "dine-in" && !selectedTableId)
             }
           >
             {isSubmitting
               ? "Creating Order..."
-              : "Create Manual Order"}
+              : orderType === "takeaway"
+                ? "Create Takeaway Order & Get Slip"
+                : orderType === "dine-in"
+                  ? "Create Table Order & Get Slip"
+                  : "Create Waiting Lounge Order"}
           </button>
         </form>
       )}

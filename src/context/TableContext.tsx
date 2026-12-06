@@ -1243,13 +1243,13 @@ export function TableProvider({
   // CLEAR CUSTOMER TABLE SESSION
   // =======================================================
 
-  const clearTable = () => {
+  const clearTable = useCallback(() => {
     saveScannedQrTokenToStorage(null);
     setScannedQrToken(null);
     setQrMatchedTable(null);
     setQrTableIssue(null);
     clearSavedTableSession();
-  };
+  }, [clearSavedTableSession]);
 
   // =======================================================
   // UPDATE PHYSICAL TABLE STATUS

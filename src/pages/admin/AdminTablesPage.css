@@ -175,7 +175,16 @@
     gap: 12px !important;
   }
 
-  .admin-page-print-mode .admin-table-card.print-hidden {
+  .admin-page-print-mode .admin-table-card.print-hidden,
+  .admin-page-print-mode .takeaway-qr-standee-card.print-hidden,
+  .admin-page-print-mode .admin-section-header.print-hidden {
+    display: none !important;
+  }
+
+  .admin-page-print-mode .admin-table-actions,
+  .admin-page-print-mode .admin-table-print-all,
+  .admin-page-print-mode .admin-table-print-button,
+  .admin-page-print-mode .takeaway-qr-actions {
     display: none !important;
   }
 
@@ -196,11 +205,5 @@
 
   .admin-page-print-mode .admin-table-qr-image {
     background: #fff !important;
-  }
-
-  .admin-page-print-mode .admin-table-actions,
-  .admin-page-print-mode .admin-table-print-all,
-  .admin-page-print-mode .admin-table-print-button {
-    display: none !important;
   }
 }
