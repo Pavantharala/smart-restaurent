@@ -272,7 +272,7 @@ function App() {
             <Route path="/" element={<HomePage />} />
             <Route
               path="/takeaway"
-              element={<Navigate to="/menu?takeaway=qr" replace />}
+              element={<Navigate to="/?takeaway=qr" replace />}
             />
 
             <Route path="/menu" element={<MenuPage />} />

@@ -157,7 +157,7 @@ export default function TakeawayQrCard({
         </button>
 
         <a
-          href="/menu?takeaway=qr"
+          href="/?takeaway=qr"
           target="_blank"
           rel="noopener noreferrer"
           style={{

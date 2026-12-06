@@ -116,26 +116,6 @@ export default function CartPage() {
             Review your selections before proceeding to checkout.
           </p>
 
-          {isTakeawayQrLocked && !addToOrderId && (
-            <p
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "8px",
-                marginTop: "8px",
-                padding: "5px 12px",
-                borderRadius: "999px",
-                background: "#fef3c7",
-                border: "1px solid #f59e0b",
-                color: "#78350f",
-                fontSize: "13px",
-                fontWeight: 700,
-              }}
-            >
-              Takeaway QR Mode • Counter Pickup Parcel
-            </p>
-          )}
-
           {addToOrderId && (
             <p>
               Adding items to existing order:{" "}

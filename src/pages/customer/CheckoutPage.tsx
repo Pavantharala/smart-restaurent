@@ -1551,55 +1551,32 @@ async function handleSubmit(
                 </div>
               </div>
 
-              {isTakeawayQrFlow ? (
-                <div style={{ display: "grid", gap: "12px" }}>
-                  <div className="checkout-qr-assigned-card">
-                    <div className="checkout-qr-assigned-icon">
-                      <ShoppingBag size={22} />
-                    </div>
-
-                    <div className="checkout-qr-assigned-body">
-                      <span className="checkout-qr-eyebrow">
-                        QR TAKEAWAY PICKUP
-                      </span>
-                      <strong>Takeaway Counter Parcel</strong>
-                      <small>
-                        Packed neatly for pickup • Identified via Takeaway QR
-                      </small>
-                    </div>
-
-                    <div className="checkout-qr-assigned-badge">
-                      <CheckCircle2 size={16} />
-                      <span>Confirmed</span>
-                    </div>
-                  </div>
-
-                  <div style={{ display: "flex", justifyContent: "flex-end" }}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSubmitError("");
-                        clearTakeawayQr();
-                      }}
-                      style={{
-                        border: "none",
-                        background: "transparent",
-                        color: "#7c2d12",
-                        font: "inherit",
-                        fontSize: "13px",
-                        fontWeight: 700,
-                        textDecoration: "underline",
-                        cursor: "pointer",
-                        padding: 0,
-                      }}
-                    >
-                      Ordering for a table instead? Switch order type
-                    </button>
-                  </div>
-                </div>
-              ) : (
               <div className="checkout-order-types">
+                {isTakeawayQrFlow ? (
+                  <label className="checkout-choice-card selected">
+                    <input
+                      type="radio"
+                      name="orderType"
+                      value="takeaway"
+                      checked
+                      readOnly
+                    />
 
+                    <span className="checkout-choice-icon">
+                      <ShoppingBag size={23} />
+                    </span>
+
+                    <span className="checkout-choice-copy">
+                      <strong>Takeaway</strong>
+                      <small>Ordered directly from Takeaway QR</small>
+                    </span>
+
+                    <span className="checkout-choice-check">
+                      <CheckCircle2 size={18} />
+                    </span>
+                  </label>
+                ) : (
+                  <>
                 <label
                   className={
                     "checkout-choice-card " +
@@ -1707,9 +1684,10 @@ async function handleSubmit(
                     </label>
                   </>
                 )}
+                  </>
+                )}
 
               </div>
-              )}
             </section>
           )}
 

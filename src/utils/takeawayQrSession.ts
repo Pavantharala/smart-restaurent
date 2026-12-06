@@ -44,7 +44,7 @@ export function clearTakeawayQrSession(): void {
  * Returns the canonical URL embedded inside printed/counter Takeaway QR codes.
  */
 export function buildTakeawayQrUrl(): string {
-  return `${window.location.origin}/menu?takeaway=qr`;
+  return `${window.location.origin}/?takeaway=qr`;
 }
 
 /**

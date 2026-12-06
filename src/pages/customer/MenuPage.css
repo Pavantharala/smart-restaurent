@@ -474,82 +474,136 @@
 
 @media (max-width: 650px) {
   .menu-v2 {
-    padding: 28px 16px 50px;
+    padding: 20px 14px 52px;
+  }
+
+  .menu-v2.has-sticky-cart {
+    padding-bottom: 108px;
   }
 
   .menu-v2 .menu-page-header {
     align-items: flex-start;
     flex-direction: column;
-    gap: 18px;
+    gap: 12px;
+    margin-bottom: 18px;
   }
 
   .menu-v2 .menu-page-header h1 {
-    font-size: 34px;
+    font-size: 27px;
+    letter-spacing: -0.6px;
   }
 
   .menu-v2 .menu-page-header p {
-    font-size: 14px;
+    margin-top: 6px;
+    font-size: 13.5px;
+    line-height: 1.5;
   }
 
   .menu-v2 .menu-cart-button {
-    min-height: 44px;
+    min-height: 42px;
+  }
+
+  .menu-v2 .menu-search-area {
+    margin-bottom: 18px;
   }
 
   .menu-v2 .menu-search-wrapper {
-    min-height: 52px;
-    margin-bottom: 24px;
+    min-height: 46px;
+    padding: 0 14px;
+    border-radius: 13px;
+    margin-bottom: 0;
+  }
+
+  .menu-v2 .menu-search-wrapper input {
+    font-size: 14px;
+  }
+
+  .menu-v2 .menu-filter-section {
+    margin-bottom: 14px;
+  }
+
+  .menu-v2 .menu-filter-section h3 {
+    margin: 0 0 8px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--menu-muted);
   }
 
   .menu-v2 .menu-filter-buttons {
+    flex-wrap: nowrap;
+    overflow-x: auto;
     gap: 8px;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .menu-v2 .menu-filter-buttons::-webkit-scrollbar {
+    display: none;
   }
 
   .menu-v2 .menu-filter-button {
-    min-height: 38px;
+    flex-shrink: 0;
+    white-space: nowrap;
+    min-height: 36px;
     padding: 0 14px;
-    font-size: 12px;
+    font-size: 13px;
   }
 
   .menu-v2 .menu-results-header {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 5px;
-    margin-top: 25px;
+    align-items: center;
+    flex-direction: row;
+    justify-content: space-between;
+    gap: 10px;
+    margin: 16px 0 14px;
+  }
+
+  .menu-v2 .menu-sort-control label {
+    font-size: 12px;
+  }
+
+  .menu-v2 .menu-sort-control select {
+    min-height: 34px;
+    padding: 0 10px;
+    font-size: 12px;
   }
 
   .menu-v2 .menu-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
+    grid-template-columns: 1fr;
+    gap: 14px;
   }
 
   .menu-v2 .menu-card {
-    border-radius: 14px;
+    border-radius: 16px;
   }
 
   .menu-v2 .menu-card-image {
-    height: 126px;
+    height: 172px;
   }
 
   .menu-v2 .menu-card-content {
-    padding: 10px 10px 12px;
+    padding: 14px;
   }
 
   .menu-v2 .menu-card-top {
-    flex-direction: column;
+    flex-direction: row;
+    justify-content: space-between;
     align-items: flex-start;
-    gap: 4px;
+    gap: 8px;
   }
 
   .menu-v2 .menu-card-top h3 {
-    font-size: 14px;
-    line-height: 1.25;
+    font-size: 16.5px;
+    line-height: 1.3;
   }
 
   .menu-v2 .menu-card-description {
     min-height: 0;
-    margin: 6px 0 8px;
-    font-size: 11px;
-    line-height: 1.4;
+    margin: 6px 0 10px;
+    font-size: 12.5px;
+    line-height: 1.45;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     -webkit-box-orient: vertical;
@@ -557,23 +611,23 @@
   }
 
   .menu-v2 .menu-card-food-type {
-    margin-bottom: 8px;
+    margin-bottom: 10px;
   }
 
   .menu-v2 .menu-food-type {
-    padding: 3px 7px;
-    font-size: 10px;
+    padding: 4px 8px;
+    font-size: 11px;
   }
 
   .menu-v2 .menu-customization-section {
-    margin: 8px 0;
-    padding: 9px;
-    border-radius: 10px;
+    margin: 10px 0;
+    padding: 10px 12px;
+    border-radius: 12px;
   }
 
   .menu-v2 .menu-customization-section h4 {
-    margin-bottom: 6px;
-    font-size: 11px;
+    margin-bottom: 8px;
+    font-size: 12px;
   }
 
   .menu-v2 .menu-customization-group {
@@ -582,27 +636,28 @@
 
   .menu-v2 .menu-customization-group legend,
   .menu-v2 .menu-customization-option {
-    font-size: 11px;
-    gap: 6px;
+    font-size: 12px;
+    gap: 7px;
   }
 
   .menu-v2 .menu-card-bottom {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 8px;
-    margin-top: 10px;
-    padding-top: 10px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 12px;
+    padding-top: 12px;
   }
 
   .menu-v2 .menu-card-price {
-    font-size: 15px;
+    font-size: 18px;
   }
 
   .menu-v2 .add-to-cart-button {
-    min-height: 34px;
-    padding: 0 10px;
-    font-size: 12px;
-    flex: 1;
+    min-height: 38px;
+    padding: 0 16px;
+    font-size: 13px;
     justify-content: center;
   }
 }
@@ -783,24 +838,26 @@
 
 @media (max-width: 650px) {
   .menu-v2 .menu-card-actions {
-    width: 100%;
-    justify-content: space-between;
-    gap: 6px;
+    width: auto;
+    justify-content: flex-end;
+    gap: 8px;
     flex-wrap: nowrap;
   }
 
   .menu-v2 .menu-quantity-control {
-    gap: 4px;
+    min-height: 38px;
+    gap: 6px;
+    padding: 3px 6px;
   }
 
   .menu-v2 .menu-quantity-control button {
-    width: 26px;
-    height: 26px;
+    width: 28px;
+    height: 28px;
   }
 
   .menu-v2 .menu-quantity-control span {
-    min-width: 14px;
-    font-size: 12px;
+    min-width: 16px;
+    font-size: 13px;
   }
 }
 

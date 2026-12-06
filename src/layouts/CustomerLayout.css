@@ -224,17 +224,34 @@
 
 @media (max-width: 600px) {
   .customer-header {
-    padding: 12px 16px;
+    padding: 10px 14px;
+    gap: 10px;
+  }
+
+  .customer-brand-icon {
+    width: 40px;
+    height: 40px;
+    font-size: 17px;
+    border-radius: 12px;
+  }
+
+  .customer-brand strong {
+    font-size: 16px;
   }
 
   .customer-nav {
     gap: 4px;
+    scrollbar-width: none;
+  }
+
+  .customer-nav::-webkit-scrollbar {
+    display: none;
   }
 
   .customer-nav a,
   .customer-logout {
-    padding: 9px 11px;
-    font-size: 12px;
+    padding: 8px 11px;
+    font-size: 12.5px;
   }
 
   .customer-footer {
