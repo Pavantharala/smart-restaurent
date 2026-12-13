@@ -17,7 +17,21 @@ const WINNER_DOCUMENT = "current";
 
 interface FirestoreLuckyDrawWinner {
   orderId: string;
+  orderIds?: unknown;
   drawnAt: Timestamp | null;
+}
+
+function normalizeWinnerOrderIds(
+  rawOrderIds: unknown,
+  fallbackOrderId: string,
+): string[] {
+  const fromArray = Array.isArray(rawOrderIds)
+    ? rawOrderIds
+        .map((id) => (typeof id === "string" ? id.trim() : ""))
+        .filter((id) => id.length > 0)
+    : [];
+  const merged = fromArray.length > 0 ? fromArray : [fallbackOrderId.trim()];
+  return Array.from(new Set(merged.filter(Boolean)));
 }
 
 // Listen for the public winner announcement.
@@ -42,9 +56,14 @@ export function subscribeToLuckyDrawWinner(
 
       const data =
         snapshot.data() as FirestoreLuckyDrawWinner;
+      const orderIds = normalizeWinnerOrderIds(
+        data.orderIds,
+        data.orderId || "",
+      );
 
       onWinner({
-        orderId: data.orderId,
+        orderId: orderIds[0] ?? data.orderId,
+        orderIds,
         drawnAt: data.drawnAt?.toDate().toISOString() ?? "",
       });
     },
@@ -52,16 +71,21 @@ export function subscribeToLuckyDrawWinner(
   );
 }
 
-// Save the official winner using the signed-in Admin account.
+// Save one or more official winners using the signed-in Admin account.
 // Firestore rules independently verify the Admin role.
 export async function saveFirestoreLuckyDrawWinner(
-  orderId: string,
+  orderIdsOrSingle: string | string[],
   adminUid: string,
 ): Promise<void> {
-  const normalizedOrderId = orderId.trim();
+  const rawList = Array.isArray(orderIdsOrSingle)
+    ? orderIdsOrSingle
+    : [orderIdsOrSingle];
+  const uniqueOrderIds = Array.from(
+    new Set(rawList.map((id) => id.trim()).filter(Boolean)),
+  );
 
-  if (!normalizedOrderId) {
-    throw new Error("A valid winning Order ID is required.");
+  if (uniqueOrderIds.length === 0) {
+    throw new Error("At least one valid winning Order ID is required.");
   }
 
   if (
@@ -78,7 +102,8 @@ export async function saveFirestoreLuckyDrawWinner(
   );
 
   await setDoc(winnerRef, {
-    orderId: normalizedOrderId,
+    orderId: uniqueOrderIds[0],
+    orderIds: uniqueOrderIds,
     drawnAt: serverTimestamp(),
   });
 }

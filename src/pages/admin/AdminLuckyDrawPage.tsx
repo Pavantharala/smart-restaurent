@@ -11,21 +11,32 @@ import type {
   LuckyDrawPrize,
   LuckyDrawPrizeType,
 } from "../../types/LuckyDraw";
+import type { OrderType } from "../../types/Order";
 import type { CafeSettings } from "../../types/Settings";
 
 import "./AdminLuckyDrawPage.css";
+
+const ALL_ORDER_TYPE_OPTIONS: Array<{ value: OrderType; label: string }> = [
+  { value: "dine-in", label: "Dine-In (incl. Reservations)" },
+  { value: "takeaway", label: "Takeaway" },
+  { value: "waiting-lounge", label: "Waiting Lounge" },
+  { value: "room-service", label: "Room Service (Partner Lodge)" },
+];
 
 // Numeric fields remain strings while editing.
 // This prevents an empty field from immediately turning into zero.
 type NumericConfigKey =
   | "ticketsPerEntry"
+  | "winnerCount"
   | "minimumSubtotal"
   | "maximumSubtotal"
   | "minimumItemPrice"
   | "maximumItemPrice";
 
-type ConfigDraft = Omit<LuckyDrawConfig, NumericConfigKey> &
-  Record<NumericConfigKey, string>;
+type ConfigDraft = Omit<LuckyDrawConfig, NumericConfigKey | "eligibleOrderTypes"> &
+  Record<NumericConfigKey, string> & {
+    eligibleOrderTypes: OrderType[];
+  };
 
 type PrizeDraft = Omit<
   LuckyDrawPrize,
@@ -48,13 +59,19 @@ const EMPTY_PRIZE: PrizeDraft = {
 
 // Convert saved numeric values into editable strings.
 function toConfigDraft(config: LuckyDrawConfig): ConfigDraft {
+  const configuredTypes =
+    Array.isArray(config.eligibleOrderTypes) && config.eligibleOrderTypes.length > 0
+      ? config.eligibleOrderTypes
+      : ALL_ORDER_TYPE_OPTIONS.map((opt) => opt.value);
   return {
     ...config,
     ticketsPerEntry: String(config.ticketsPerEntry),
+    winnerCount: String(config.winnerCount ?? 1),
     minimumSubtotal: String(config.minimumSubtotal),
     maximumSubtotal: String(config.maximumSubtotal),
     minimumItemPrice: String(config.minimumItemPrice),
     maximumItemPrice: String(config.maximumItemPrice),
+    eligibleOrderTypes: configuredTypes,
   };
 }
 
@@ -119,7 +136,23 @@ export default function AdminLuckyDrawPage() {
   const [noticeIsError, setNoticeIsError] = useState(false);
   const [isDrawingWinner, setIsDrawingWinner] =
   useState(false);
-  const [selectedWinnerOrderId, setSelectedWinnerOrderId] = useState("");
+  const [selectedWinnerOrderIds, setSelectedWinnerOrderIds] = useState<string[]>([]);
+  const [winnerDrawCountOverride, setWinnerDrawCountOverride] = useState<string>("");
+
+  const activeWinnerDrawCount = (() => {
+    const parsed = Number(
+      winnerDrawCountOverride.trim() || String(config.winnerCount ?? 1),
+    );
+    return Number.isSafeInteger(parsed) && parsed >= 1
+      ? Math.min(50, parsed)
+      : 1;
+  })();
+
+  const currentWinningOrderIds = winner
+    ? winner.orderIds && winner.orderIds.length > 0
+      ? winner.orderIds
+      : [winner.orderId]
+    : [];
 
   const [announcementOverrides, setAnnouncementOverrides] = useState<{
     bannerEnabled?: boolean;
@@ -154,8 +187,8 @@ export default function AdminLuckyDrawPage() {
     setNoticeIsError(isError);
   }
 
-  // Announce (random or selected) Lucky Draw winner.
-  async function handleAnnounceWinner(explicitOrderId?: string) {
+  // Announce (random or selected) Lucky Draw winner(s).
+  async function handleAnnounceWinner(explicitOrderIds?: string[]) {
     if (entries.length === 0) {
       showNotice("There are no eligible entries to announce.", true);
       return;
@@ -166,14 +199,29 @@ export default function AdminLuckyDrawPage() {
       0,
     );
 
-    const targetOrderId = explicitOrderId?.trim() || selectedWinnerOrderId.trim();
-    const promptMessage = targetOrderId
-      ? winner
-        ? `Replace current winner (${winner.orderId}) and announce ${targetOrderId} as the Official Lucky Draw Winner?`
-        : `Announce order ${targetOrderId} as the Official Lucky Draw Winner?`
-      : winner
-        ? `Draw and announce a new random winner from ${entries.length} eligible orders and ${totalTickets} tickets?`
-        : `Draw and announce the Official Lucky Draw Winner from ${entries.length} eligible orders and ${totalTickets} tickets?`;
+    const targetOrderIds = (explicitOrderIds ?? selectedWinnerOrderIds)
+      .map((id) => id.trim())
+      .filter(Boolean);
+
+    const drawCount =
+      targetOrderIds.length > 0 ? targetOrderIds.length : activeWinnerDrawCount;
+
+    if (targetOrderIds.length === 0 && entries.length < drawCount) {
+      showNotice(
+        `You requested ${drawCount} winners, but only ${entries.length} eligible order(s) have entered.`,
+        true,
+      );
+      return;
+    }
+
+    const promptMessage =
+      targetOrderIds.length > 0
+        ? winner
+          ? `Replace current winner(s) (${currentWinningOrderIds.join(", ")}) and announce ${targetOrderIds.join(", ")} as the Official Lucky Draw Winner${targetOrderIds.length > 1 ? "s" : ""}?`
+          : `Announce ${targetOrderIds.join(", ")} as the Official Lucky Draw Winner${targetOrderIds.length > 1 ? "s" : ""}?`
+        : winner
+          ? `Draw and announce ${drawCount} new unique random winner${drawCount > 1 ? "s" : ""} from ${entries.length} eligible orders and ${totalTickets} tickets?`
+          : `Draw and announce ${drawCount} Official Lucky Draw Winner${drawCount > 1 ? "s" : ""} from ${entries.length} eligible orders and ${totalTickets} tickets?`;
 
     if (!window.confirm(promptMessage)) {
       return;
@@ -182,13 +230,19 @@ export default function AdminLuckyDrawPage() {
     setIsDrawingWinner(true);
 
     try {
-      const result = await announceWinner(targetOrderId || undefined);
+      const result = await announceWinner(
+        targetOrderIds.length > 0 ? targetOrderIds : undefined,
+        drawCount,
+      );
+      if (result.success && !explicitOrderIds) {
+        setSelectedWinnerOrderIds([]);
+      }
       showNotice(result.message, !result.success);
     } catch (error) {
       showNotice(
         error instanceof Error
           ? error.message
-          : "The winner could not be announced.",
+          : "The winner(s) could not be announced.",
         true,
       );
     } finally {
@@ -279,6 +333,7 @@ export default function AdminLuckyDrawPage() {
 
     const numberKeys: NumericConfigKey[] = [
       "ticketsPerEntry",
+      "winnerCount",
       "minimumSubtotal",
       "maximumSubtotal",
       "minimumItemPrice",
@@ -300,14 +355,24 @@ export default function AdminLuckyDrawPage() {
       return;
     }
 
+    if (draftConfig.eligibleOrderTypes.length === 0) {
+      showNotice(
+        "Select at least one eligible order type for the Lucky Draw.",
+        true,
+      );
+      return;
+    }
+
     const nextConfig: LuckyDrawConfig = {
       ticketsPerEntry: Number(draftConfig.ticketsPerEntry),
+      winnerCount: Number(draftConfig.winnerCount),
       minimumSubtotal: Number(draftConfig.minimumSubtotal),
       maximumSubtotal: Number(draftConfig.maximumSubtotal),
       minimumItemPrice: Number(draftConfig.minimumItemPrice),
       maximumItemPrice: Number(draftConfig.maximumItemPrice),
       startDate: draftConfig.startDate,
       endDate: draftConfig.endDate,
+      eligibleOrderTypes: draftConfig.eligibleOrderTypes,
     };
 
     if (
@@ -320,6 +385,18 @@ export default function AdminLuckyDrawPage() {
   );
   return;
 }
+
+    if (
+      !Number.isSafeInteger(nextConfig.winnerCount) ||
+      (nextConfig.winnerCount ?? 0) < 1 ||
+      (nextConfig.winnerCount ?? 0) > 50
+    ) {
+      showNotice(
+        "Number of prize winners must be a whole number between 1 and 50.",
+        true,
+      );
+      return;
+    }
 
     if (
       [
@@ -613,8 +690,41 @@ export default function AdminLuckyDrawPage() {
         {winner ? (
           <div className="lucky-winner-record">
             <p>
-              Winning Order ID: <strong>{winner.orderId}</strong>
+              Winning Order{" "}
+              {currentWinningOrderIds.length > 1
+                ? `IDs (${currentWinningOrderIds.length} Winners)`
+                : "ID"}
+              :
             </p>
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "8px",
+                margin: "6px 0 10px",
+              }}
+            >
+              {currentWinningOrderIds.map((id, idx) => (
+                <span
+                  key={id}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    padding: "5px 11px",
+                    borderRadius: "999px",
+                    background: "#fef3c7",
+                    border: "1px solid #f59e0b",
+                    color: "#78350f",
+                    fontWeight: 700,
+                    fontSize: "0.86rem",
+                  }}
+                >
+                  <span>#{idx + 1}</span>
+                  <strong>{id}</strong>
+                </span>
+              ))}
+            </div>
             <p>
               Announced:{" "}
               {winner.drawnAt
@@ -638,21 +748,109 @@ export default function AdminLuckyDrawPage() {
         )}
 
         <div className="lucky-winner-announce-controls">
-          <label className="lucky-winner-picker">
-            Winner selection mode
-            <select
-              value={selectedWinnerOrderId}
-              onChange={(event) => setSelectedWinnerOrderId(event.target.value)}
-            >
-              <option value="">Draw randomly by ticket weight</option>
-              {entries.map((entry) => (
-                <option key={entry.id} value={entry.orderId}>
-                  {entry.orderId} ({entry.tickets}{" "}
-                  {entry.tickets === 1 ? "ticket" : "tickets"})
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+              gap: "12px",
+            }}
+          >
+            <label className="lucky-winner-picker">
+              Number of prize winners (for random draw)
+              <input
+                type="number"
+                min={1}
+                max={50}
+                step={1}
+                value={winnerDrawCountOverride || String(config.winnerCount ?? 1)}
+                onChange={(event) => setWinnerDrawCountOverride(event.target.value)}
+              />
+              <small style={{ color: "#64748b", fontWeight: 400 }}>
+                Events can draw 1 or more unique winners without duplicates.
+              </small>
+            </label>
+
+            <label className="lucky-winner-picker">
+              Optional: manually add specific winner(s)
+              <select
+                value=""
+                onChange={(event) => {
+                  const chosen = event.target.value;
+                  if (!chosen) return;
+                  setSelectedWinnerOrderIds((prev) =>
+                    prev.includes(chosen) ? prev : [...prev, chosen],
+                  );
+                }}
+              >
+                <option value="">
+                  {selectedWinnerOrderIds.length > 0
+                    ? `+ Add another order (${selectedWinnerOrderIds.length} selected)`
+                    : "Draw randomly by ticket weight (default)"}
                 </option>
+                {entries
+                  .filter((e) => !selectedWinnerOrderIds.includes(e.orderId))
+                  .map((entry) => (
+                    <option key={entry.id} value={entry.orderId}>
+                      {entry.orderId} ({entry.orderType} · {entry.tickets}{" "}
+                      {entry.tickets === 1 ? "ticket" : "tickets"})
+                    </option>
+                  ))}
+              </select>
+            </label>
+          </div>
+
+          {selectedWinnerOrderIds.length > 0 && (
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                alignItems: "center",
+                gap: "8px",
+                marginTop: "6px",
+              }}
+            >
+              <small style={{ fontWeight: 700, color: "#475569" }}>
+                Manual Winners ({selectedWinnerOrderIds.length}):
+              </small>
+              {selectedWinnerOrderIds.map((id, idx) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() =>
+                    setSelectedWinnerOrderIds((prev) =>
+                      prev.filter((item) => item !== id),
+                    )
+                  }
+                  style={{
+                    border: "1px solid #cbd5e1",
+                    background: "#f8fafc",
+                    borderRadius: "999px",
+                    padding: "4px 10px",
+                    fontSize: "0.8rem",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                  title="Click to remove"
+                >
+                  #{idx + 1} {id} ×
+                </button>
               ))}
-            </select>
-          </label>
+              <button
+                type="button"
+                onClick={() => setSelectedWinnerOrderIds([])}
+                style={{
+                  border: "none",
+                  background: "transparent",
+                  color: "#dc2626",
+                  fontSize: "0.78rem",
+                  fontWeight: 700,
+                  cursor: "pointer",
+                }}
+              >
+                Clear Manual Picks
+              </button>
+            </div>
+          )}
 
           <div className="lucky-winner-action-row">
             <button
@@ -663,11 +861,15 @@ export default function AdminLuckyDrawPage() {
             >
               {isDrawingWinner
                 ? "Announcing..."
-                : winner
-                  ? selectedWinnerOrderId
-                    ? "Announce Selected Winner"
-                    : "Draw & Announce New Winner"
-                  : "Announce Winner"}
+                : selectedWinnerOrderIds.length > 0
+                  ? `Announce ${selectedWinnerOrderIds.length} Selected Winner${
+                      selectedWinnerOrderIds.length > 1 ? "s" : ""
+                    }`
+                  : activeWinnerDrawCount > 1
+                    ? `Draw & Announce ${activeWinnerDrawCount} Winners`
+                    : winner
+                      ? "Draw & Announce New Winner"
+                      : "Announce Winner"}
             </button>
 
             {winner && (
@@ -675,10 +877,12 @@ export default function AdminLuckyDrawPage() {
                 <button
                   className="lucky-admin-secondary-button"
                   type="button"
-                  onClick={() => void handleAnnounceWinner(winner.orderId)}
+                  onClick={() =>
+                    void handleAnnounceWinner(currentWinningOrderIds)
+                  }
                   disabled={isDrawingWinner}
                 >
-                  Re-announce Current Winner
+                  Re-announce Current Winner{currentWinningOrderIds.length > 1 ? "s" : ""}
                 </button>
 
                 <button
@@ -844,6 +1048,24 @@ export default function AdminLuckyDrawPage() {
             </label>
 
             <label>
+              Default prize winners per draw
+              <input
+                type="number"
+                min="1"
+                max="50"
+                step="1"
+                required
+                value={draftConfig.winnerCount}
+                onChange={(event) =>
+                  changeConfig("winnerCount", event.target.value)
+                }
+              />
+              <small>
+                Set above 1 for special events announcing multiple winners.
+              </small>
+            </label>
+
+            <label>
               Minimum order subtotal (₹)
               <input
                 type="number"
@@ -945,13 +1167,68 @@ export default function AdminLuckyDrawPage() {
                 Leave blank for no end-date restriction.
               </small>
             </label>
+            <div className="lucky-admin-full-width" style={{ display: "grid", gap: "8px" }}>
+              <span style={{ fontWeight: 700, fontSize: "0.88rem" }}>
+                Eligible order types (select / deselect for Lucky Draw)
+              </span>
+              <div
+                style={{
+                  display: "flex",
+                  flexWrap: "wrap",
+                  gap: "12px",
+                  padding: "10px 12px",
+                  borderRadius: "10px",
+                  border: "1px solid #e2e8f0",
+                  background: "#f8fafc",
+                }}
+              >
+                {ALL_ORDER_TYPE_OPTIONS.map((opt) => {
+                  const checked = draftConfig.eligibleOrderTypes.includes(opt.value);
+                  return (
+                    <label
+                      key={opt.value}
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "7px",
+                        fontWeight: 600,
+                        fontSize: "0.85rem",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) => {
+                          const current = draftConfig.eligibleOrderTypes;
+                          const next = e.target.checked
+                            ? Array.from(new Set([...current, opt.value]))
+                            : current.filter((t) => t !== opt.value);
+                          changeConfig("eligibleOrderTypes", next);
+                        }}
+                      />
+                      <span>{opt.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              <small style={{ color: "#64748b" }}>
+                Only checked order types can enter the Lucky Draw. Save Campaign Settings after changing.
+              </small>
+            </div>
           </div>
 
           <div className="lucky-admin-rule-note">
-            Eligible order types: dine-in, waiting lounge, and takeaway. Only
-            completed orders qualify. Subtotal excludes tax. At least one item
-            must match the individual item-price range. All menu categories
-            are eligible.
+            Active eligible order types:{" "}
+            <strong>
+              {ALL_ORDER_TYPE_OPTIONS.filter((o) =>
+                draftConfig.eligibleOrderTypes.includes(o.value),
+              )
+                .map((o) => o.label)
+                .join(", ") || "None selected"}
+            </strong>
+            . Only completed, paid orders qualify. Subtotal excludes tax. At least
+            one item must match the individual item-price range.
           </div>
 
           <button

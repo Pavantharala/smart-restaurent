@@ -413,7 +413,7 @@ service cloud.firestore {
         && request.resource.data.additionalBatches is list
         && request.resource.data.additionalBatches.size() == resource.data.get("additionalBatches", []).size() + 1
         && (
-          resource.data.type in ["dine-in", "waiting-lounge"]
+          resource.data.type in ["dine-in", "waiting-lounge", "room-service"]
           || request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].get("isReplacement", false) == true
         )
         && request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].paymentMethod in ["upi", "counter"]
@@ -546,10 +546,20 @@ service cloud.firestore {
         ])
         && request.resource.data.keys().hasOnly([
           "orderId",
+          "orderIds",
           "drawnAt"
         ])
         && request.resource.data.orderId is string
         && request.resource.data.orderId.size() > 0
+        && (
+          !("orderIds" in request.resource.data)
+          || (
+            request.resource.data.orderIds is list
+            && request.resource.data.orderIds.size() >= 1
+            && request.resource.data.orderIds.size() <= 50
+            && request.resource.data.orderIds[0] == request.resource.data.orderId
+          )
+        )
         && exists(
           /databases/$(database)/documents/luckyDrawEntries/$(request.resource.data.orderId)
         )
@@ -607,6 +617,14 @@ service cloud.firestore {
           "room-service"
         ]
 
+        && exists(campaignPath)
+        && get(campaignPath).data.config is map
+
+        && get(orderPath).data.type in get(campaignPath).data.config.get(
+          "eligibleOrderTypes",
+          ["dine-in", "waiting-lounge", "takeaway", "room-service"]
+        )
+
         && request.resource.data.orderType
           == get(orderPath).data.type
 
@@ -623,9 +641,6 @@ service cloud.firestore {
             "luckyDrawEligibleSubtotal",
             get(orderPath).data.subtotal
           )
-
-        && exists(campaignPath)
-        && get(campaignPath).data.config is map
 
         && get(campaignPath).data.config.ticketsPerEntry is int
         && get(campaignPath).data.config.ticketsPerEntry > 0
@@ -669,8 +684,26 @@ service cloud.firestore {
           "minimumItemPrice",
           "maximumItemPrice",
           "startDate",
-          "endDate"
+          "endDate",
+          "winnerCount",
+          "eligibleOrderTypes"
         ])
+        && (
+          !("winnerCount" in request.resource.data.config)
+          || (
+            request.resource.data.config.winnerCount is int
+            && request.resource.data.config.winnerCount >= 1
+            && request.resource.data.config.winnerCount <= 50
+          )
+        )
+        && (
+          !("eligibleOrderTypes" in request.resource.data.config)
+          || (
+            request.resource.data.config.eligibleOrderTypes is list
+            && request.resource.data.config.eligibleOrderTypes.size() >= 1
+            && request.resource.data.config.eligibleOrderTypes.size() <= 4
+          )
+        )
         && request.resource.data.config.ticketsPerEntry is int
         && request.resource.data.config.ticketsPerEntry > 0
         && request.resource.data.config.minimumSubtotal is number
@@ -1342,7 +1375,33 @@ service cloud.firestore {
     match /lodgeRooms/{roomId} {
       allow get, list: if true;
 
-      allow create, update, delete: if isAdmin();
+      allow create, delete: if isAdmin();
+
+      allow update: if isStaffOrAdmin()
+        || (
+          accountNotDisabled()
+          && resource.data.get("isEnabled", true) == true
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            "activeOrderId",
+            "activeOrderOwnerUid",
+            "updatedAt"
+          ])
+          && (
+            (
+              !("activeOrderId" in resource.data)
+              && request.resource.data.activeOrderId is string
+              && request.resource.data.activeOrderId.size() > 0
+              && request.resource.data.activeOrderOwnerUid == request.auth.uid
+            )
+            || (
+              resource.data.get("activeOrderOwnerUid", "") == request.auth.uid
+              && !("activeOrderId" in request.resource.data)
+              && !("activeOrderOwnerUid" in request.resource.data)
+              && resource.data.activeOrderId is string
+              && !exists(/databases/$(database)/documents/orders/$(resource.data.activeOrderId))
+            )
+          )
+        );
     }
 
     // =====================================================

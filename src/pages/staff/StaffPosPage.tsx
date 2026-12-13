@@ -992,13 +992,18 @@ function StaffPosTerminalInner({
 
     let stopped = false;
     let stream: MediaStream | null = null;
-    let rafId = 0;
+    let timerId: number | null = null;
 
-    type BarcodeDetectorCtor = new (opts?: { formats?: string[] }) => {
+    type BarcodeDetectorInstance = {
       detect: (
-        source: HTMLVideoElement,
+        source: HTMLVideoElement | HTMLCanvasElement,
       ) => Promise<Array<{ rawValue?: string }>>;
     };
+    type BarcodeDetectorCtor = {
+      new (opts?: { formats?: string[] }): BarcodeDetectorInstance;
+      getSupportedFormats?: () => Promise<string[]>;
+    };
+
     const DetectorCtor = (
       window as unknown as { BarcodeDetector?: BarcodeDetectorCtor }
     ).BarcodeDetector;
@@ -1006,60 +1011,157 @@ function StaffPosTerminalInner({
     async function startCamera() {
       if (!navigator.mediaDevices?.getUserMedia) {
         setCameraScanStatus(
-          "Camera access is unavailable. Use USB barcode scanner or type barcode below.",
-        );
-        return;
-      }
-      if (!DetectorCtor) {
-        setCameraScanStatus(
-          "Live camera barcode detection is not supported in this browser. Type or scan with a USB scanner below.",
+          "Camera access is unavailable. Use USB barcode scanner or type code below.",
         );
         return;
       }
 
       try {
         stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: "environment" },
+          video: {
+            facingMode: { ideal: "environment" },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          },
+          audio: false,
         });
         if (stopped || !scanVideoRef.current) return;
         scanVideoRef.current.srcObject = stream;
         await scanVideoRef.current.play();
-        setCameraScanStatus("Point camera at item barcode...");
 
-        const detector = new DetectorCtor({
-          formats: [
-            "ean_13",
-            "ean_8",
-            "code_128",
-            "code_39",
-            "upc_a",
-            "upc_e",
-            "qr_code",
-          ],
-        });
+        let nativeDetector: BarcodeDetectorInstance | null = null;
+        if (DetectorCtor) {
+          try {
+            const desired = [
+              "qr_code",
+              "ean_13",
+              "ean_8",
+              "code_128",
+              "code_39",
+              "upc_a",
+              "upc_e",
+            ];
+            const supported = DetectorCtor.getSupportedFormats
+              ? await DetectorCtor.getSupportedFormats()
+              : desired;
+            const validFormats = desired.filter((fmt) =>
+              supported.includes(fmt),
+            );
+            nativeDetector =
+              validFormats.length > 0
+                ? new DetectorCtor({ formats: validFormats })
+                : new DetectorCtor();
+          } catch {
+            nativeDetector = null;
+          }
+        }
 
+        // Load ZXing reader dynamically for universal QR + 1D barcode camera support across all browsers
+        let zxingDecodeCanvas: ((canvas: HTMLCanvasElement) => string) | null =
+          null;
+
+        try {
+          const zxing = await import("@zxing/library");
+          if (stopped) return;
+          const hints = new Map();
+          hints.set(zxing.DecodeHintType.POSSIBLE_FORMATS, [
+            zxing.BarcodeFormat.QR_CODE,
+            zxing.BarcodeFormat.EAN_13,
+            zxing.BarcodeFormat.EAN_8,
+            zxing.BarcodeFormat.CODE_128,
+            zxing.BarcodeFormat.CODE_39,
+            zxing.BarcodeFormat.UPC_A,
+            zxing.BarcodeFormat.UPC_E,
+          ]);
+          const reader = new zxing.MultiFormatReader();
+          reader.setHints(hints);
+          zxingDecodeCanvas = (canvas: HTMLCanvasElement) => {
+            const luminanceSource = new zxing.HTMLCanvasElementLuminanceSource(
+              canvas,
+            );
+            const bitmap = new zxing.BinaryBitmap(
+              new zxing.HybridBinarizer(luminanceSource),
+            );
+            return reader.decode(bitmap).getText()?.trim() ?? "";
+          };
+        } catch {
+          // Native detector will still run if available
+        }
+
+        if (!nativeDetector && !zxingDecodeCanvas) {
+          setCameraScanStatus(
+            "Live camera detection is unavailable in this browser. Type or scan with a USB scanner below.",
+          );
+          return;
+        }
+
+        setCameraScanStatus("Point camera at item barcode or QR code...");
+
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d", { willReadFrequently: true });
         let lastCode = "";
         let lastTime = 0;
+
+        const scheduleNext = () => {
+          if (!stopped) {
+            timerId = window.setTimeout(() => void tick(), 160);
+          }
+        };
+
         const tick = async () => {
           if (stopped || !scanVideoRef.current) return;
-          try {
-            const found = await detector.detect(scanVideoRef.current);
-            const code = found[0]?.rawValue?.trim();
-            if (code && (code !== lastCode || Date.now() - lastTime > 1800)) {
-              lastCode = code;
-              lastTime = Date.now();
-              if (addItemByBarcodeValue(code)) {
-                setScanModalOpen(false);
-                return;
-              }
-              setCameraScanStatus(`No item matched barcode "${code}".`);
-            }
-          } catch {
-            // Keep scanning frame
+          const video = scanVideoRef.current;
+
+          if (video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) {
+            scheduleNext();
+            return;
           }
-          rafId = window.requestAnimationFrame(() => void tick());
+
+          let detectedCode = "";
+
+          if (nativeDetector) {
+            try {
+              const found = await nativeDetector.detect(video);
+              detectedCode = found[0]?.rawValue?.trim() ?? "";
+            } catch {
+              // Fall through to canvas ZXing decode
+            }
+          }
+
+          if (!detectedCode && zxingDecodeCanvas && ctx) {
+            try {
+              const targetW = Math.min(960, video.videoWidth);
+              const targetH = Math.round(
+                (video.videoHeight / video.videoWidth) * targetW,
+              );
+              if (canvas.width !== targetW || canvas.height !== targetH) {
+                canvas.width = targetW;
+                canvas.height = targetH;
+              }
+              ctx.drawImage(video, 0, 0, targetW, targetH);
+              detectedCode = zxingDecodeCanvas(canvas);
+            } catch {
+              // No barcode/QR in current frame
+            }
+          }
+
+          if (
+            detectedCode &&
+            (detectedCode !== lastCode || Date.now() - lastTime > 1800)
+          ) {
+            lastCode = detectedCode;
+            lastTime = Date.now();
+            if (addItemByBarcodeValue(detectedCode)) {
+              setScanModalOpen(false);
+              return;
+            }
+            setCameraScanStatus(`Scanned "${detectedCode}" — no matching menu item found.`);
+          }
+
+          scheduleNext();
         };
-        rafId = window.requestAnimationFrame(() => void tick());
+
+        scheduleNext();
       } catch {
         setCameraScanStatus(
           "Camera permission denied or unavailable. Enter/scan barcode manually below.",
@@ -1071,7 +1173,7 @@ function StaffPosTerminalInner({
 
     return () => {
       stopped = true;
-      if (rafId) window.cancelAnimationFrame(rafId);
+      if (timerId !== null) window.clearTimeout(timerId);
       if (stream) {
         stream.getTracks().forEach((t) => t.stop());
       }

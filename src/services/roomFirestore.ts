@@ -1,9 +1,11 @@
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   onSnapshot,
+  runTransaction,
   setDoc,
   updateDoc,
   type Firestore,
@@ -136,4 +138,70 @@ export async function getLodgeRoomById(
     return null;
   }
   return snap.data() as LodgeRoom;
+}
+
+/**
+ * Atomically occupies a Partner Lodge Room with an active order (just like a dine-in table).
+ * Rejects if another active order already occupies the room until that order is completed.
+ */
+export async function assignOrderToLodgeRoom(
+  roomId: string,
+  orderId: string,
+  ownerUid: string,
+  firestore: Firestore = db,
+): Promise<void> {
+  const roomRef = doc(firestore, LODGE_ROOMS_COLLECTION, roomId);
+  await runTransaction(firestore, async (tx) => {
+    const snap = await tx.get(roomRef);
+    if (!snap.exists()) {
+      throw new Error(
+        "This Partner Lodge Room QR is no longer active. Please contact Lodge Reception.",
+      );
+    }
+    const room = snap.data() as LodgeRoom;
+    if (room.isEnabled === false) {
+      throw new Error(
+        `${room.roomServiceName || "This room"} is currently disabled. Please contact Lodge Reception.`,
+      );
+    }
+    if (room.activeOrderId && room.activeOrderId !== orderId) {
+      throw new Error(
+        `${room.roomServiceName || "This room"} currently has an active order (#${room.activeOrderId}). New orders can be placed once the current order is completed.`,
+      );
+    }
+    tx.update(roomRef, {
+      activeOrderId: orderId,
+      activeOrderOwnerUid: ownerUid,
+      updatedAt: new Date().toISOString(),
+    });
+  });
+}
+
+/**
+ * Releases a Partner Lodge Room so the QR is unlocked for the next customer
+ * once the active order completes or is cancelled.
+ */
+export async function releaseLodgeRoomOrder(
+  roomId: string,
+  expectedOrderId?: string,
+  firestore: Firestore = db,
+): Promise<void> {
+  const roomRef = doc(firestore, LODGE_ROOMS_COLLECTION, roomId);
+  await runTransaction(firestore, async (tx) => {
+    const snap = await tx.get(roomRef);
+    if (!snap.exists()) return;
+    const room = snap.data() as LodgeRoom;
+    if (
+      expectedOrderId &&
+      room.activeOrderId &&
+      room.activeOrderId !== expectedOrderId
+    ) {
+      return;
+    }
+    tx.update(roomRef, {
+      activeOrderId: deleteField(),
+      activeOrderOwnerUid: deleteField(),
+      updatedAt: new Date().toISOString(),
+    });
+  });
 }

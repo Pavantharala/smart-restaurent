@@ -48,6 +48,14 @@ import type {
   LuckyDrawPrize,
   LuckyDrawWinner,
 } from "../types/LuckyDraw";
+import type { OrderType } from "../types/Order";
+
+const ALL_LUCKY_DRAW_ORDER_TYPES: OrderType[] = [
+  "dine-in",
+  "waiting-lounge",
+  "takeaway",
+  "room-service",
+];
 
 // =========================================================
 // STORAGE KEYS
@@ -75,6 +83,8 @@ export const DEFAULT_LUCKY_DRAW_CONFIG: LuckyDrawConfig = {
   maximumItemPrice: 100000,
   startDate: "",
   endDate: "",
+  winnerCount: 1,
+  eligibleOrderTypes: [...ALL_LUCKY_DRAW_ORDER_TYPES],
 };
 
 // =========================================================
@@ -225,7 +235,10 @@ interface LuckyDrawContextType {
 
   drawWinner: () => Promise<LuckyDrawEntryResult>;
 
-  announceWinner: (orderId?: string) => Promise<LuckyDrawEntryResult>;
+  announceWinner: (
+    orderIdsOrSingle?: string | string[],
+    winnerCountOverride?: number,
+  ) => Promise<LuckyDrawEntryResult>;
 
   clearWinner: () => Promise<LuckyDrawEntryResult>;
 }
@@ -442,6 +455,26 @@ useEffect(() => {
       return false;
     }
 
+    const rawWinnerCount = Number(next.winnerCount ?? 1);
+    const normalizedWinnerCount =
+      Number.isSafeInteger(rawWinnerCount) && rawWinnerCount >= 1
+        ? Math.min(50, rawWinnerCount)
+        : 1;
+
+    const normalizedOrderTypes = Array.isArray(next.eligibleOrderTypes)
+      ? Array.from(
+          new Set(
+            next.eligibleOrderTypes.filter((t): t is OrderType =>
+              ALL_LUCKY_DRAW_ORDER_TYPES.includes(t),
+            ),
+          ),
+        )
+      : [...ALL_LUCKY_DRAW_ORDER_TYPES];
+
+    if (normalizedOrderTypes.length === 0) {
+      return false;
+    }
+
     const normalized: LuckyDrawConfig = {
       ticketsPerEntry: Number(next.ticketsPerEntry),
       minimumSubtotal: Number(next.minimumSubtotal),
@@ -456,6 +489,8 @@ useEffect(() => {
         typeof next.endDate === "string"
           ? next.endDate
           : "",
+      winnerCount: normalizedWinnerCount,
+      eligibleOrderTypes: normalizedOrderTypes,
     };
 
     const numbers = [
@@ -796,7 +831,10 @@ return {
 // =======================================================
 
 const announceWinner = useCallback(
-  async (explicitOrderId?: string): Promise<LuckyDrawEntryResult> => {
+  async (
+    explicitOrderIdsOrSingle?: string | string[],
+    winnerCountOverride?: number,
+  ): Promise<LuckyDrawEntryResult> => {
     if (role !== "admin" || !user?.uid) {
       return {
         success: false,
@@ -811,18 +849,33 @@ const announceWinner = useCallback(
       };
     }
 
-    let chosenOrderId = explicitOrderId?.trim() || "";
+    const rawExplicitList = Array.isArray(explicitOrderIdsOrSingle)
+      ? explicitOrderIdsOrSingle
+      : explicitOrderIdsOrSingle
+        ? [explicitOrderIdsOrSingle]
+        : [];
+    const cleanedExplicitList = Array.from(
+      new Set(rawExplicitList.map((id) => id.trim()).filter(Boolean)),
+    );
 
-    if (chosenOrderId) {
-      const matchingEntry = entries.find(
-        (entry) => entry.orderId === chosenOrderId,
-      );
-      if (!matchingEntry) {
-        return {
-          success: false,
-          message: "Selected order is not in the Lucky Draw entries list.",
-        };
+    const requestedCount = Math.max(
+      1,
+      Math.min(50, Math.floor(Number(winnerCountOverride ?? config.winnerCount ?? 1) || 1)),
+    );
+
+    let chosenOrderIds: string[] = [];
+
+    if (cleanedExplicitList.length > 0) {
+      for (const id of cleanedExplicitList) {
+        const matchingEntry = entries.find((entry) => entry.orderId === id);
+        if (!matchingEntry) {
+          return {
+            success: false,
+            message: `Selected order "${id}" is not in the Lucky Draw entries list.`,
+          };
+        }
       }
+      chosenOrderIds = cleanedExplicitList;
     } else {
       const validEntries = entries.filter(
         (entry) =>
@@ -837,53 +890,53 @@ const announceWinner = useCallback(
         };
       }
 
-      const totalTickets = validEntries.reduce(
-        (total, entry) => total + entry.tickets,
-        0,
-      );
-
-      if (
-        !Number.isSafeInteger(totalTickets) ||
-        totalTickets <= 0
-      ) {
+      if (validEntries.length < requestedCount) {
         return {
           success: false,
-          message: "The total ticket count is invalid.",
+          message: `Cannot draw ${requestedCount} unique winners because only ${validEntries.length} eligible order(s) have entered.`,
         };
       }
 
-      let randomTicket = Math.floor(
-        Math.random() * totalTickets,
-      );
-
-      const selectedEntry = validEntries.find((entry) => {
-        if (randomTicket < entry.tickets) {
-          return true;
+      const pool = [...validEntries];
+      for (let round = 0; round < requestedCount; round += 1) {
+        const poolTickets = pool.reduce((sum, e) => sum + e.tickets, 0);
+        if (!Number.isSafeInteger(poolTickets) || poolTickets <= 0) {
+          return {
+            success: false,
+            message: "The total ticket count is invalid.",
+          };
         }
-
-        randomTicket -= entry.tickets;
-        return false;
-      });
-
-      if (!selectedEntry) {
-        return {
-          success: false,
-          message: "Could not select a winner. Please try again.",
-        };
+        let randomTicket = Math.floor(Math.random() * poolTickets);
+        const pickedIdx = pool.findIndex((entry) => {
+          if (randomTicket < entry.tickets) {
+            return true;
+          }
+          randomTicket -= entry.tickets;
+          return false;
+        });
+        if (pickedIdx < 0) {
+          return {
+            success: false,
+            message: "Could not select winner(s). Please try again.",
+          };
+        }
+        const [picked] = pool.splice(pickedIdx, 1);
+        chosenOrderIds.push(picked.orderId);
       }
-
-      chosenOrderId = selectedEntry.orderId;
     }
 
     try {
       await saveFirestoreLuckyDrawWinner(
-        chosenOrderId,
+        chosenOrderIds,
         user.uid,
       );
 
       return {
         success: true,
-        message: `Winner announced successfully: ${chosenOrderId}`,
+        message:
+          chosenOrderIds.length === 1
+            ? `Winner announced successfully: ${chosenOrderIds[0]}`
+            : `${chosenOrderIds.length} prize winners announced: ${chosenOrderIds.join(", ")}`,
       };
     } catch (error) {
       console.error(
@@ -896,11 +949,11 @@ const announceWinner = useCallback(
         message:
           error instanceof Error
             ? error.message
-            : "Could not announce the winner.",
+            : "Could not announce the winner(s).",
       };
     }
   },
-  [role, user, entries],
+  [role, user, entries, config.winnerCount],
 );
 
 const drawWinner = useCallback(

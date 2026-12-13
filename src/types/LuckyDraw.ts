@@ -1,4 +1,3 @@
-
 import type { OrderType } from "./Order";
 
 // One completed order can enter once and receive multiple tickets.
@@ -25,6 +24,8 @@ export interface LuckyDrawConfig {
   maximumItemPrice: number;
   startDate: string;
   endDate: string;
+  winnerCount?: number;
+  eligibleOrderTypes?: OrderType[];
 }
 
 // Official campaign configuration stored in Firestore.
@@ -57,5 +58,6 @@ export interface LuckyDrawPrize {
 // Deliberately contains no customer personal information.
 export interface LuckyDrawWinner {
   orderId: string;
+  orderIds?: string[];
   drawnAt: string;
 }

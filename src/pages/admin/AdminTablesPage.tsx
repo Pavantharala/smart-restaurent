@@ -25,6 +25,7 @@ import {
   buildRoomQrUrl,
   createLodgeRoomInFirestore,
   deleteLodgeRoomInFirestore,
+  releaseLodgeRoomOrder,
   subscribeToLodgeRooms,
   toggleLodgeRoomEnabledInFirestore,
 } from "../../services/roomFirestore";
@@ -348,6 +349,29 @@ export default function AdminTablesPage() {
     }
   };
 
+  const handleReleaseRoom = async (room: LodgeRoom, linkedOrderId?: string) => {
+    if (role !== "admin" && role !== "staff") return;
+    try {
+      if (linkedOrderId) {
+        const linked = orders.find((o) => o.id === linkedOrderId);
+        if (linked && linked.status !== "completed" && linked.status !== "cancelled") {
+          const ok = await completeOrderForTableRelease(linked.id);
+          if (!ok) {
+            window.alert(
+              `Order #${linked.id} could not be completed. Confirm payment first in Orders/Payments before releasing ${room.roomServiceName}.`,
+            );
+            return;
+          }
+        }
+      }
+      await releaseLodgeRoomOrder(room.id);
+    } catch (err) {
+      window.alert(
+        err instanceof Error ? err.message : "Could not release room QR.",
+      );
+    }
+  };
+
   const isPrintingRoomsOnly =
     printTarget === "all-rooms" ||
     (typeof printTarget === "string" && printTarget.startsWith("room:"));
@@ -515,8 +539,8 @@ export default function AdminTablesPage() {
                   <div className="admin-table-qr-image">
                     <QRCodeSVG
                       value={getTableQrUrl(table.qrToken)}
-                      size={160}
-                      level="H"
+                      size={172}
+                      level="M"
                       includeMargin
                       title={`QR code for Table ${table.number}`}
                     />
@@ -751,6 +775,22 @@ export default function AdminTablesPage() {
           <div className="admin-table-grid">
             {lodgeRooms.map((room) => {
               const roomUrl = buildRoomQrUrl(room);
+              const liveRoomOrder =
+                orders.find(
+                  (o) =>
+                    o.id === room.activeOrderId &&
+                    o.status !== "completed" &&
+                    o.status !== "cancelled",
+                ) ??
+                orders.find(
+                  (o) =>
+                    o.type === "room-service" &&
+                    o.roomId === room.id &&
+                    o.status !== "completed" &&
+                    o.status !== "cancelled",
+                );
+              const occupiedOrderId =
+                liveRoomOrder?.id ?? room.activeOrderId;
               const isHiddenForPrint = Boolean(
                 printTarget &&
                   printTarget !== "all" &&
@@ -762,7 +802,11 @@ export default function AdminTablesPage() {
                 <article
                   key={room.id}
                   className={`admin-table-card ${
-                    room.isEnabled ? "status-available" : "status-cleaning"
+                    occupiedOrderId
+                      ? "status-occupied"
+                      : room.isEnabled
+                        ? "status-available"
+                        : "status-cleaning"
                   }${isHiddenForPrint ? " print-hidden" : ""}`}
                 >
                   <div className="admin-table-card-header">
@@ -772,6 +816,11 @@ export default function AdminTablesPage() {
                       </span>
                       <span className="admin-table-id">
                         {room.lodgeName} · Room {room.roomNumber}
+                        {occupiedOrderId
+                          ? ` • Occupied (Order #${occupiedOrderId})`
+                          : room.isEnabled
+                            ? " • Available for Room QR"
+                            : " • Disabled"}
                       </span>
                     </div>
                     <div className="admin-table-status-icon">
@@ -783,8 +832,8 @@ export default function AdminTablesPage() {
                     <div className="admin-table-qr-image">
                       <QRCodeSVG
                         value={roomUrl}
-                        size={160}
-                        level="H"
+                        size={172}
+                        level="M"
                         includeMargin
                         title={`QR code for ${room.roomServiceName}`}
                       />
@@ -812,26 +861,50 @@ export default function AdminTablesPage() {
                     </div>
                   </div>
 
-                  {role === "admin" && (
+                  {(role === "admin" || role === "staff") && (
                     <div className="admin-table-actions">
-                      <button
-                        type="button"
-                        className="admin-table-toggle"
-                        onClick={() => void handleToggleRoomEnabled(room)}
-                      >
-                        <Power size={16} />
-                        {room.isEnabled ? "Disable Room QR" : "Enable Room QR"}
-                      </button>
+                      {occupiedOrderId && (
+                        <button
+                          type="button"
+                          className="admin-table-toggle"
+                          style={{
+                            background: "#ecfdf5",
+                            color: "#065f46",
+                            borderColor: "#6ee7b7",
+                          }}
+                          onClick={() =>
+                            void handleReleaseRoom(room, occupiedOrderId)
+                          }
+                        >
+                          <CheckCircle size={16} />
+                          {liveRoomOrder
+                            ? `Complete & Release (${occupiedOrderId})`
+                            : "Release Room QR"}
+                        </button>
+                      )}
 
-                      <button
-                        type="button"
-                        className="admin-table-toggle"
-                        style={{ color: "#b91c1c" }}
-                        onClick={() => void handleDeleteRoom(room)}
-                      >
-                        <Trash2 size={16} />
-                        Delete Room
-                      </button>
+                      {role === "admin" && (
+                        <>
+                          <button
+                            type="button"
+                            className="admin-table-toggle"
+                            onClick={() => void handleToggleRoomEnabled(room)}
+                          >
+                            <Power size={16} />
+                            {room.isEnabled ? "Disable Room QR" : "Enable Room QR"}
+                          </button>
+
+                          <button
+                            type="button"
+                            className="admin-table-toggle"
+                            style={{ color: "#b91c1c" }}
+                            onClick={() => void handleDeleteRoom(room)}
+                          >
+                            <Trash2 size={16} />
+                            Delete Room
+                          </button>
+                        </>
+                      )}
                     </div>
                   )}
                 </article>

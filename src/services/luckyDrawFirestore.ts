@@ -21,12 +21,28 @@ const SETTINGS_COLLECTION = "settings";
 const ENTRIES_COLLECTION = "luckyDrawEntries";
 const CAMPAIGNS_COLLECTION = "luckyDrawCampaigns";
 
-const ELIGIBLE_ORDER_TYPES: OrderType[] = [
+const ALL_ORDER_TYPES: OrderType[] = [
   "dine-in",
   "waiting-lounge",
   "takeaway",
   "room-service",
 ];
+
+function getConfiguredEligibleOrderTypes(config?: LuckyDrawConfig): OrderType[] {
+  if (
+    config &&
+    Array.isArray(config.eligibleOrderTypes) &&
+    config.eligibleOrderTypes.length > 0
+  ) {
+    const filtered = config.eligibleOrderTypes.filter((t): t is OrderType =>
+      ALL_ORDER_TYPES.includes(t),
+    );
+    if (filtered.length > 0) {
+      return filtered;
+    }
+  }
+  return ALL_ORDER_TYPES;
+}
 
 export interface FirestoreLuckyDrawEntry {
   orderId: string;
@@ -260,7 +276,7 @@ export async function createFirestoreLuckyDrawEntry(
     }
 
     if (
-      !ELIGIBLE_ORDER_TYPES.includes(
+      !ALL_ORDER_TYPES.includes(
         order.type as OrderType,
       )
     ) {
@@ -282,6 +298,12 @@ export async function createFirestoreLuckyDrawEntry(
     const config = campaign.config as LuckyDrawConfig | undefined;
 
     validateCampaignConfig(config);
+    const configuredOrderTypes = getConfiguredEligibleOrderTypes(config);
+    if (!configuredOrderTypes.includes(order.type as OrderType)) {
+      throw new Error(
+        `Order type "${String(order.type).replace(/-/g, " ")}" is not currently enabled by Admin for this Lucky Draw campaign.`,
+      );
+    }
     validateCampaignDates(config);
 
     const originalSubtotal = Number(order.subtotal);

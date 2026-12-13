@@ -13,7 +13,6 @@ import { Link } from "react-router-dom";
 import {
   ArrowRight,
   Armchair,
-  BedDouble,
   CalendarDays,
   Clock3,
   Coffee,
@@ -55,8 +54,14 @@ export default function HomePage() {
     settings,
   );
 
+  const winningOrderIds = winner
+    ? winner.orderIds && winner.orderIds.length > 0
+      ? winner.orderIds
+      : [winner.orderId]
+    : [];
+
   const isMyWinningOrder = Boolean(
-    winner && orders.some((order) => order.id === winner.orderId),
+    winner && orders.some((order) => winningOrderIds.includes(order.id)),
   );
 
   const featuredPrize = prizes.find((prize) => prize.active);
@@ -135,70 +140,6 @@ export default function HomePage() {
         </div>
       )}
 
-      {roomSession && (
-        <div
-          style={{
-            maxWidth: "1200px",
-            margin: "0 auto 18px",
-            padding: "0 16px",
-          }}
-        >
-          <section
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "12px",
-              padding: "16px 20px",
-              borderRadius: "16px",
-              background: "linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%)",
-              border: "1px solid #818cf8",
-              color: "#1e1b4b",
-            }}
-          >
-            <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-              <div
-                style={{
-                  width: "44px",
-                  height: "44px",
-                  borderRadius: "12px",
-                  background: "#4338ca",
-                  color: "#ffffff",
-                  display: "grid",
-                  placeItems: "center",
-                  flexShrink: 0,
-                }}
-              >
-                <BedDouble size={22} />
-              </div>
-              <div>
-                <div style={{ fontSize: "0.75rem", fontWeight: 800, letterSpacing: "0.08em", color: "#4338ca", textTransform: "uppercase" }}>
-                  Partner Lodge Room Service Active
-                </div>
-                <strong style={{ fontSize: "1.1rem", display: "block" }}>
-                  {roomSession.lodgeName
-                    ? `${roomSession.lodgeName} • Room ${roomSession.roomNumber || ""}`
-                    : roomSession.roomServiceName}
-                </strong>
-                <span style={{ fontSize: "0.84rem", color: "#312e81" }}>
-                  Your order goes directly to this room — no table selection needed. Staff will call to verify.
-                </span>
-              </div>
-            </div>
-
-            <Link
-              to="/menu"
-              className="home-v2-primary-btn"
-              style={{ whiteSpace: "nowrap" }}
-            >
-              Order to Room
-              <ArrowRight size={17} />
-            </Link>
-          </section>
-        </div>
-      )}
-
       {/* =====================================================
           1. HERO SECTION
       ===================================================== */}
@@ -229,15 +170,13 @@ export default function HomePage() {
           <div className="home-v2-hero-actions">
 
             <Link to="/menu" className="home-v2-primary-btn">
-              {roomSession ? "Order Room Service Menu" : "Explore Menu"}
+              Explore Menu
               <ArrowRight size={18} />
             </Link>
 
-            {!roomSession && (
-              <Link to="/reserve-table" className="home-v2-outline-btn">
-                Reserve a Table
-              </Link>
-            )}
+            <Link to="/reserve-table" className="home-v2-outline-btn">
+              Reserve a Table
+            </Link>
 
           </div>
 
@@ -326,7 +265,9 @@ export default function HomePage() {
               <h2>
                 {isMyWinningOrder
                   ? "Congratulations! You Won the Lucky Draw!"
-                  : `Congratulations to Our ${settings.restaurantName} Lucky Draw Winner!`}
+                  : winningOrderIds.length > 1
+                    ? `Congratulations to Our ${winningOrderIds.length} ${settings.restaurantName} Lucky Draw Winners!`
+                    : `Congratulations to Our ${settings.restaurantName} Lucky Draw Winner!`}
               </h2>
 
               {settings.luckyDrawAnnouncementMessage && (
@@ -337,8 +278,16 @@ export default function HomePage() {
 
               <div className="home-v2-winner-meta">
                 <div className="home-v2-winner-ticket">
-                  <span>Winning Order ID</span>
-                  <strong>{winner.orderId}</strong>
+                  <span>
+                    {winningOrderIds.length > 1
+                      ? `Winning Order IDs (${winningOrderIds.length})`
+                      : "Winning Order ID"}
+                  </span>
+                  <strong>
+                    {winningOrderIds.length > 1
+                      ? winningOrderIds.map((id, i) => `#${i + 1} ${id}`).join(" • ")
+                      : winner.orderId}
+                  </strong>
                 </div>
 
                 {formattedWinnerDate && (

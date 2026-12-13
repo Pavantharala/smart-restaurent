@@ -71,7 +71,7 @@ function getStatusMessage(
       return "Your order has been created.";
 
     case "payment-pending":
-      return "Payment is pending before this order can continue.";
+      return "Awaiting order confirmation / payment verification.";
 
     case "confirmed":
       return "Your order has been confirmed and is waiting for the kitchen.";
@@ -227,13 +227,14 @@ function OrderCard({
 
   const { date, time } = formatOrderDate(order.createdAt);
 
-  // Only dine-in and waiting-lounge orders can access games.
-  // Cancelled and unpaid orders cannot access games.
+  // Dine-in, room-service, and waiting-lounge orders can access games while active.
+  // Cancelled and completed orders cannot start new games.
   const canPlayGames =
     (order.type === "dine-in" ||
+      order.type === "room-service" ||
       order.type === "waiting-lounge") &&
     order.status !== "cancelled" &&
-    order.paymentStatus === "paid";
+    order.status !== "completed";
 
   // Pass the existing order ID and session ID to the gaming system.
   const gamingUrl =
@@ -243,7 +244,9 @@ function OrderCard({
       : "");
 
   const canOrderMore =
-    (order.type === "dine-in" || order.type === "waiting-lounge") &&
+    (order.type === "dine-in" ||
+      order.type === "room-service" ||
+      order.type === "waiting-lounge") &&
     order.status !== "completed" &&
     order.status !== "cancelled";
 
@@ -580,7 +583,6 @@ export default function OrdersPage() {
     return (
       <main className="customer-orders-page">
         {tableBanner}
-      {roomBanner}
         {roomBanner}
 
         <section className="customer-orders-empty">

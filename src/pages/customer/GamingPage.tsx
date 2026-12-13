@@ -44,12 +44,14 @@ export default function GamingPage() {
 
   const {
     sessions,
+    startGamingSession,
     getGamingSessionById,
     getGamingSessionByOrderId,
     getRemainingSeconds,
   } = useGaming();
 
   const {
+    orders,
     getOrderById,
   } = useOrder();
 
@@ -64,8 +66,19 @@ export default function GamingPage() {
     searchParams.get("session");
 
   // =========================================================
-  // FIND SESSION
+  // FIND SESSION & ORDER (INCLUDING ROOM-SERVICE & EXISTING ORDERS)
   // =========================================================
+
+  const fallbackActiveOrder = !orderId && !sessionId
+    ? orders.find(
+        (candidate) =>
+          (candidate.type === "dine-in" ||
+            candidate.type === "room-service" ||
+            candidate.type === "waiting-lounge") &&
+          candidate.status !== "completed" &&
+          candidate.status !== "cancelled",
+      )
+    : undefined;
 
   const fallbackActiveSession = !sessionId && !orderId
     ? sessions.find(
@@ -79,7 +92,43 @@ export default function GamingPage() {
       ? getGamingSessionById(sessionId)
       : orderId
         ? getGamingSessionByOrderId(orderId)
-        : fallbackActiveSession;
+        : fallbackActiveSession ??
+          (fallbackActiveOrder
+            ? getGamingSessionByOrderId(fallbackActiveOrder.id)
+            : undefined);
+
+  const requestedOrder = orderId
+    ? getOrderById(orderId)
+    : gamingSession
+      ? getOrderById(gamingSession.orderId)
+      : fallbackActiveOrder;
+
+  // Auto-unlock gaming session for active dine-in / room-service / waiting-lounge orders
+  useEffect(() => {
+    if (gamingSession || !requestedOrder) return;
+    if (
+      requestedOrder.status === "completed" ||
+      requestedOrder.status === "cancelled"
+    ) {
+      return;
+    }
+    if (
+      requestedOrder.type !== "dine-in" &&
+      requestedOrder.type !== "room-service" &&
+      requestedOrder.type !== "waiting-lounge"
+    ) {
+      return;
+    }
+    try {
+      startGamingSession({
+        orderId: requestedOrder.id,
+        customerId: requestedOrder.customerId,
+        mode: "single-player",
+      });
+    } catch {
+      // Ignore if session cannot be started
+    }
+  }, [gamingSession, requestedOrder, startGamingSession]);
 
   // =========================================================
   // FIND ORDER
@@ -88,7 +137,7 @@ export default function GamingPage() {
   const order =
     gamingSession
       ? getOrderById(gamingSession.orderId)
-      : undefined;
+      : requestedOrder;
 
   // =========================================================
   // PAGE STATE
@@ -105,6 +154,7 @@ export default function GamingPage() {
       : gamingSession.orderId !== order.id
         ? "Invalid gaming session and order relationship."
         : order.type !== "dine-in" &&
+            order.type !== "room-service" &&
             order.type !== "waiting-lounge"
           ? "Gaming is not available for this order."
           : gamingSession.status === "cancelled"
@@ -218,7 +268,7 @@ export default function GamingPage() {
             }}
           >
             {!gamingSession
-              ? "Games are unlocked automatically when you place a Dine-In or Waiting Lounge order. Once your order is confirmed and paid, open Play Games from your Order Confirmation or My Orders page."
+              ? "Games are unlocked automatically when you place a Dine-In, Partner Lodge Room Service, or Waiting Lounge order. Open Gaming Lounge from your Order Confirmation or My Orders page."
               : error}
           </p>
 

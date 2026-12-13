@@ -115,14 +115,12 @@ const STATUS_INDEX: Record<Order["status"], number> = {
 export default function OrderStatusTracker({
   order,
 }: OrderStatusTrackerProps) {
+  const isRoomService = order.type === "room-service";
+
   // ==========================================================
-  // PAYMENT PENDING
+  // PAYMENT PENDING (NON-ROOM ORDERS)
   // ==========================================================
-  //
-  // Payment-pending orders have not entered the normal kitchen
-  // workflow yet.
-  //
-  if (order.status === "payment-pending") {
+  if (order.status === "payment-pending" && !isRoomService) {
     return (
       <section className="order-status-tracker">
         <div className="order-tracker-heading">
@@ -183,7 +181,66 @@ export default function OrderStatusTracker({
   // CURRENT STEP
   // ==========================================================
 
-  const currentIndex = STATUS_INDEX[order.status];
+  const baseIndex = STATUS_INDEX[order.status];
+  const currentIndex =
+    isRoomService && order.roomDeliveryStatus === "delivered" && baseIndex < 4
+      ? 4
+      : isRoomService && order.roomDeliveryStatus === "dispatched" && baseIndex < 4
+        ? 4
+        : baseIndex;
+
+  const displaySteps = isRoomService
+    ? TRACKING_STEPS.map((step) => {
+        if (step.status === "confirmed") {
+          return {
+            ...step,
+            label: "Call Verified & Confirmed",
+            description: order.roomCallVerified
+              ? "Staff verified your call and confirmed to kitchen."
+              : "Staff will call to verify and confirm your room order.",
+          };
+        }
+        if (step.status === "served") {
+          return {
+            ...step,
+            label:
+              order.roomDeliveryStatus === "delivered"
+                ? "Delivered to Room"
+                : order.roomDeliveryStatus === "dispatched"
+                  ? "Out for Room Delivery"
+                  : "Room Delivery",
+            description:
+              order.roomDeliveryStatus === "delivered"
+                ? `Delivered to ${order.roomServiceName || "your room"}${
+                    order.roomRunnerName ? ` by ${order.roomRunnerName}` : ""
+                  }.`
+                : order.roomDeliveryStatus === "dispatched"
+                  ? `On the way to ${order.roomServiceName || "your room"}${
+                      order.roomRunnerName ? ` (${order.roomRunnerName})` : ""
+                    }.`
+                  : `Order will be delivered straight to ${
+                      order.roomServiceName || "your room"
+                    }.`,
+          };
+        }
+        return step;
+      })
+    : TRACKING_STEPS;
+
+  const badgeLabel =
+    isRoomService && order.status === "payment-pending"
+      ? order.roomCallVerified
+        ? "Confirmed"
+        : "Awaiting Call Verification"
+      : displaySteps[currentIndex]?.label ?? "Processing";
+
+  const liveMessage =
+    isRoomService && order.status === "payment-pending"
+      ? `Order received for ${
+          order.roomServiceName || "your Partner Lodge room"
+        }. Restaurant staff will call to verify and send it to the kitchen.`
+      : displaySteps[currentIndex]?.description ??
+        "Your order is being processed.";
 
   // ==========================================================
   // RENDER TRACKER
@@ -204,8 +261,14 @@ export default function OrderStatusTracker({
           <h3>Track Your Order</h3>
         </div>
 
-        <span className="order-tracker-status active">
-          {TRACKING_STEPS[currentIndex]?.label ?? "Processing"}
+        <span
+          className={`order-tracker-status ${
+            isRoomService && order.status === "payment-pending"
+              ? "pending"
+              : "active"
+          }`}
+        >
+          {badgeLabel}
         </span>
       </div>
 
@@ -214,7 +277,7 @@ export default function OrderStatusTracker({
       ====================================================== */}
 
       <div className="order-tracker-steps">
-        {TRACKING_STEPS.map((step, index) => {
+        {displaySteps.map((step, index) => {
           // --------------------------------------------------
           // Determine the visual state of this step.
           // --------------------------------------------------
@@ -257,7 +320,7 @@ export default function OrderStatusTracker({
                   Do not show a connector after the final step.
               ================================================= */}
 
-              {index < TRACKING_STEPS.length - 1 && (
+              {index < displaySteps.length - 1 && (
                 <div className="order-tracker-line" />
               )}
             </div>
@@ -272,10 +335,7 @@ export default function OrderStatusTracker({
       <div className="order-tracker-live-message">
         <span className="order-tracker-live-dot" />
 
-        <span>
-          {TRACKING_STEPS[currentIndex]?.description ??
-            "Your order is being processed."}
-        </span>
+        <span>{liveMessage}</span>
       </div>
     </section>
   );

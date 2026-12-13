@@ -22,6 +22,10 @@ import {
 } from "../services/paymentFirestore";
 import type { RefundMethod } from "../types/Financial";
 import { aggregateStockRequests } from "../services/inventoryFirestore";
+import {
+  assignOrderToLodgeRoom,
+  releaseLodgeRoomOrder,
+} from "../services/roomFirestore";
 
 import { useTable } from "./TableContext";
 import { useGaming } from "./GamingContext";
@@ -583,6 +587,7 @@ function validateOrderInput(
     "dine-in",
     "waiting-lounge",
     "takeaway",
+    "room-service",
   ];
 
   if (!validOrderTypes.includes(input.type)) {
@@ -1477,12 +1482,25 @@ const paymentMethodEnabled =
       }
     }
 
+    let roomAssigned = false;
+
+    if (input.type === "room-service" && input.roomId) {
+      await assignOrderToLodgeRoom(
+        input.roomId,
+        newOrder.id,
+        orderOwnerUid,
+        orderDatabase,
+      );
+      roomAssigned = true;
+    }
+
     // --------------------------------------------------------
     // START GAMING SESSION
     // --------------------------------------------------------
 
     const gamingEligible =
       input.type === "dine-in" ||
+      input.type === "room-service" ||
       input.type === "waiting-lounge";
 
     if (gamingEligible) {
@@ -1639,6 +1657,21 @@ if (isStaffOrder) {
         }
       }
 
+      if (roomAssigned && input.roomId) {
+        try {
+          await releaseLodgeRoomOrder(
+            input.roomId,
+            newOrder.id,
+            orderDatabase,
+          );
+        } catch (rollbackError) {
+          console.error(
+            "Smart Cafe: Room ownership rollback failed:",
+            rollbackError,
+          );
+        }
+      }
+
       if (newOrder.gamingSessionId) {
         try {
           const gamingSession = getGamingSessionById(
@@ -1726,10 +1759,11 @@ if (isStaffOrder) {
     if (
       !input.replacement &&
       currentOrder.type !== "dine-in" &&
+      currentOrder.type !== "room-service" &&
       currentOrder.type !== "waiting-lounge"
     ) {
       throw new Error(
-        "Additional items can only be added to dine-in or waiting-lounge orders.",
+        "Additional items can only be added to dine-in, room-service, or waiting-lounge orders.",
       );
     }
 
@@ -1909,10 +1943,11 @@ if (isStaffOrder) {
         if (
           !input.replacement &&
           latestOrder.type !== "dine-in" &&
+          latestOrder.type !== "room-service" &&
           latestOrder.type !== "waiting-lounge"
         ) {
           throw new Error(
-            "Additional items can only be added to dine-in or waiting-lounge orders.",
+            "Additional items can only be added to dine-in, room-service, or waiting-lounge orders.",
           );
         }
 
@@ -2213,6 +2248,7 @@ if (isStaffOrder) {
   ): void {
     if (
       order.type !== "dine-in" &&
+      order.type !== "room-service" &&
       order.type !== "waiting-lounge"
     ) {
       return;
@@ -2624,6 +2660,14 @@ try {
             entityId: updatedOrder.tableId,
           });
         }
+      }
+
+      if (updatedOrder.type === "room-service" && updatedOrder.roomId) {
+        void releaseLodgeRoomOrder(updatedOrder.roomId, updatedOrder.id, db).catch(
+          (roomReleaseErr) => {
+            console.error("Smart Cafe: Room QR release failed:", roomReleaseErr);
+          },
+        );
       }
     }
 
@@ -4322,6 +4366,14 @@ try {
         }
       }
 
+      if (savedOrder.type === "room-service" && savedOrder.roomId) {
+        void releaseLodgeRoomOrder(savedOrder.roomId, savedOrder.id, db).catch(
+          (roomReleaseErr) => {
+            console.error("Smart Cafe: Room QR release failed:", roomReleaseErr);
+          },
+        );
+      }
+
       return true;
     } catch (error) {
       console.error(
@@ -5022,6 +5074,13 @@ try {
           console.error("Smart Cafe: Table cleanup on reversal failed:", err);
         }
       }
+      if (savedOrder.type === "room-service" && savedOrder.roomId) {
+        void releaseLodgeRoomOrder(savedOrder.roomId, savedOrder.id, db).catch(
+          (roomReleaseErr) => {
+            console.error("Smart Cafe: Room release on reversal failed:", roomReleaseErr);
+          },
+        );
+      }
     }
 
     recordStaffHistoryEvent({
@@ -5121,6 +5180,17 @@ try {
         }.`,
         entityId: saved.id,
       });
+
+      if (!approved && saved.roomId) {
+        void releaseLodgeRoomOrder(saved.roomId, saved.id, db).catch(
+          (roomReleaseErr) => {
+            console.error(
+              "Smart Cafe: Room release after declined call failed:",
+              roomReleaseErr,
+            );
+          },
+        );
+      }
 
       return true;
     } catch (error) {

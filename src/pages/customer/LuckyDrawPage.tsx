@@ -93,21 +93,39 @@ const {
     settings,
   );
 
+  const winningOrderIds = winner
+    ? winner.orderIds && winner.orderIds.length > 0
+      ? winner.orderIds
+      : [winner.orderId]
+    : [];
+
   const winnerAnnouncement =
     showWinnerBanner && winner ? (
       <div className="lucky-draw-rules">
         <h2>
           {settings.luckyDrawAnnouncementTitle ||
-            "Official Lucky Draw Winner"}
+            (winningOrderIds.length > 1
+              ? "Official Lucky Draw Winners"
+              : "Official Lucky Draw Winner")}
         </h2>
 
         {settings.luckyDrawAnnouncementMessage && (
           <p>{settings.luckyDrawAnnouncementMessage}</p>
         )}
 
-        <p>
-          Winning Order ID: <strong>{winner.orderId}</strong>
-        </p>
+        {winningOrderIds.length > 1 ? (
+          <ul>
+            {winningOrderIds.map((id, idx) => (
+              <li key={id}>
+                Prize Winner #{idx + 1}: <strong>{id}</strong>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p>
+            Winning Order ID: <strong>{winner.orderId}</strong>
+          </p>
+        )}
 
         <p>
           Announced:{" "}
@@ -117,6 +135,20 @@ const {
         </p>
       </div>
     ) : null;
+
+  const ORDER_TYPE_DISPLAY: Record<string, string> = {
+    "dine-in": "Dine-in",
+    "waiting-lounge": "Waiting Lounge",
+    takeaway: "Takeaway",
+    "room-service": "Room Service",
+  };
+  const activeEligibleTypeLabels = (
+    Array.isArray(config.eligibleOrderTypes) && config.eligibleOrderTypes.length > 0
+      ? config.eligibleOrderTypes
+      : ["dine-in", "waiting-lounge", "takeaway", "room-service"]
+  )
+    .map((t) => ORDER_TYPE_DISPLAY[t] ?? t)
+    .join(", ");
   // ----------------------------------------------------------
   // DISABLED PAGE
   // ----------------------------------------------------------
@@ -200,8 +232,7 @@ const {
 
           <ul>
             <li>
-              Eligible orders: Dine-in, Waiting Lounge, Takeaway, and
-              Room Service.
+              Eligible orders: <strong>{activeEligibleTypeLabels}</strong>.
             </li>
 
             <li>

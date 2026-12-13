@@ -37,6 +37,7 @@ import {
   clearRoomQrSession,
 } from "./utils/roomQrSession";
 import { getLodgeRoomById } from "./services/roomFirestore";
+import { customerAuth } from "./firebase";
 
 // =========================================================
 // LAYOUTS
@@ -273,8 +274,13 @@ function QrTableSync() {
         ...(roomToken ? { token: roomToken } : {}),
       });
 
-      void getLodgeRoomById(roomId)
-        .then((liveRoom) => {
+      void Promise.all([
+        getLodgeRoomById(roomId),
+        typeof customerAuth.authStateReady === "function"
+          ? customerAuth.authStateReady()
+          : Promise.resolve(),
+      ])
+        .then(([liveRoom]) => {
           if (!liveRoom) {
             activateRoomQrSession({
               roomId,
@@ -307,6 +313,22 @@ function QrTableSync() {
               ...(roomToken ? { token: roomToken } : {}),
               disabledReason:
                 "This Room QR code has been rotated or replaced. Please scan the latest QR in your room.",
+            });
+            return;
+          }
+          const currentCustomerUid = customerAuth.currentUser?.uid;
+          if (
+            liveRoom.activeOrderId &&
+            (!currentCustomerUid ||
+              currentCustomerUid !== liveRoom.activeOrderOwnerUid)
+          ) {
+            activateRoomQrSession({
+              roomId,
+              roomServiceName: liveRoom.roomServiceName || resolvedServiceName,
+              lodgeName: liveRoom.lodgeName,
+              roomNumber: liveRoom.roomNumber,
+              ...(roomToken ? { token: roomToken } : {}),
+              disabledReason: `${liveRoom.roomServiceName || resolvedServiceName} currently has active order #${liveRoom.activeOrderId}. This Room QR unlocks for the next guest once the current order is completed.`,
             });
           }
         })

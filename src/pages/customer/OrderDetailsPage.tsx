@@ -214,15 +214,23 @@ export default function OrderDetailsPage() {
     minute: "2-digit",
   });
 
-  // Dine-in and waiting-lounge orders can receive additional items anytime;
+  // Dine-in, room-service, and waiting-lounge orders can receive additional items anytime;
   // takeaway orders can also add replacement items when an item became unavailable.
   const hasUnavailableItems = (order.pendingItemActionCount ?? 0) > 0;
   const canOrderMore =
     order.status !== "completed" &&
     order.status !== "cancelled" &&
     (order.type === "dine-in" ||
+      order.type === "room-service" ||
       order.type === "waiting-lounge" ||
       hasUnavailableItems);
+
+  const canAccessGames =
+    order.status !== "completed" &&
+    order.status !== "cancelled" &&
+    (order.type === "dine-in" ||
+      order.type === "room-service" ||
+      order.type === "waiting-lounge");
 
   const canSelectReplacementForItem =
     order.status !== "completed" && order.status !== "cancelled";
@@ -1377,9 +1385,13 @@ export default function OrderDetailsPage() {
             </div>
 
             <div className="order-details-actions-group">
-              {gamingSession && (
+              {(gamingSession || canAccessGames) && (
                 <Link
-                  to={`/games?session=${encodeURIComponent(gamingSession.id)}`}
+                  to={
+                    gamingSession
+                      ? `/games?session=${encodeURIComponent(gamingSession.id)}&order=${encodeURIComponent(order.id)}`
+                      : `/games?order=${encodeURIComponent(order.id)}`
+                  }
                   className="primary-button"
                 >
                   <Gamepad2 size={16} />

@@ -184,14 +184,12 @@ export default function CustomerLayout() {
       </header>
 
       <div className="customer-content">
-        {roomSession && (
+        {roomSession?.disabledReason && (
           <div
-            role={roomSession.disabledReason ? "alert" : "status"}
+            role="alert"
             style={{
-              background: roomSession.disabledReason ? "#fef2f2" : "#eef2ff",
-              borderBottom: roomSession.disabledReason
-                ? "1px solid #fecaca"
-                : "1px solid #c7d2fe",
+              background: "#fef2f2",
+              borderBottom: "1px solid #fecaca",
               padding: "8px 18px",
               display: "flex",
               justifyContent: "space-between",
@@ -199,35 +197,13 @@ export default function CustomerLayout() {
               flexWrap: "wrap",
               gap: "8px",
               fontSize: "13px",
-              color: roomSession.disabledReason ? "#991b1b" : "#312e81",
+              color: "#991b1b",
             }}
           >
-            {roomSession.disabledReason ? (
-              <span>
-                <strong>Room QR Unavailable:</strong>{" "}
-                {roomSession.disabledReason}
-              </span>
-            ) : (
-              <>
-                <span>
-                  <strong>Room Service Locked:</strong>{" "}
-                  {roomSession.lodgeName
-                    ? `${roomSession.lodgeName} • Room ${roomSession.roomNumber || ""}`
-                    : roomSession.roomServiceName}{" "}
-                  (Orders deliver straight to your room)
-                </span>
-                <Link
-                  to="/menu"
-                  style={{
-                    color: "#4338ca",
-                    fontWeight: 800,
-                    textDecoration: "none",
-                  }}
-                >
-                  Browse Menu →
-                </Link>
-              </>
-            )}
+            <span>
+              <strong>Room QR Unavailable:</strong>{" "}
+              {roomSession.disabledReason}
+            </span>
           </div>
         )}
         {orderNeedingItemAction && (

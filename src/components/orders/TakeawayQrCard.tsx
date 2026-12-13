@@ -76,8 +76,8 @@ export default function TakeawayQrCard({
         >
           <QRCodeSVG
             value={takeawayUrl}
-            size={150}
-            level="H"
+            size={164}
+            level="M"
             includeMargin
             title={`${restaurantName} Takeaway QR Code`}
           />

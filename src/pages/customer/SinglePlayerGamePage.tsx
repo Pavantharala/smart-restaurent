@@ -201,6 +201,7 @@ export default function SinglePlayerGamePage() {
 
   if (
     order.type !== "dine-in" &&
+    order.type !== "room-service" &&
     order.type !== "waiting-lounge"
   ) {
     return (
@@ -212,8 +213,8 @@ export default function SinglePlayerGamePage() {
         <h1>Gaming Not Available</h1>
 
         <p>
-          Gaming is available only for
-          dine-in and waiting-lounge orders.
+          Gaming is available only for dine-in, room-service, and
+          waiting-lounge orders.
         </p>
       </main>
     );

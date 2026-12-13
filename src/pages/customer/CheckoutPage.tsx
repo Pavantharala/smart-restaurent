@@ -537,6 +537,7 @@ const selectablePaymentMethods = useMemo<PaymentMethod[]>(() => {
       existingOrder &&
       (
         existingOrder.type === "dine-in" ||
+        existingOrder.type === "room-service" ||
         existingOrder.type === "waiting-lounge" ||
         isReplacementMode ||
         (existingOrder.pendingItemActionCount ?? 0) > 0
@@ -1192,6 +1193,13 @@ async function handleSubmit(
         setIsSubmitting(false);
         return;
       }
+      if (liveRoom.activeOrderId) {
+        setSubmitError(
+          `${liveRoom.roomServiceName || roomQrSession.roomServiceName} currently has active order #${liveRoom.activeOrderId}. Use My Orders → Order More to add items, or wait until the current order is completed for the next guest.`,
+        );
+        setIsSubmitting(false);
+        return;
+      }
     } catch {
       // Allow checkout to continue if Firestore room check is temporarily offline
     }
@@ -1547,9 +1555,13 @@ async function handleSubmit(
                     existingOrder.tableId ??
                     "Not assigned"
                   }. `
-                : existingOrder.type === "takeaway"
-                  ? "Original order: Takeaway. "
-                  : "Original order: Waiting Lounge. "}
+                : existingOrder.type === "room-service"
+                  ? `Original room service: ${
+                      existingOrder.roomServiceName || "Partner Lodge Room"
+                    }. `
+                  : existingOrder.type === "takeaway"
+                    ? "Original order: Takeaway. "
+                    : "Original order: Waiting Lounge. "}
               These customer-approved items stay attached to your existing order
               and will go straight to Kitchen / Staff after confirmation.
             </p>

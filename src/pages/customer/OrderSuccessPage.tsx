@@ -144,13 +144,18 @@ export default function OrderSuccessPage() {
     order.paymentStatus !== "paid" && order.paymentMethod === "counter";
 
   const canOrderMore =
-    (order.type === "dine-in" || order.type === "waiting-lounge") &&
+    (order.type === "dine-in" ||
+      order.type === "room-service" ||
+      order.type === "waiting-lounge") &&
     order.status !== "completed" &&
     order.status !== "cancelled";
 
   const canAccessGames =
-    (order.type === "dine-in" || order.type === "waiting-lounge") &&
-    order.status === "confirmed";
+    (order.type === "dine-in" ||
+      order.type === "room-service" ||
+      order.type === "waiting-lounge") &&
+    order.status !== "completed" &&
+    order.status !== "cancelled";
 
   const gamingUrl =
     `/games?order=${encodeURIComponent(order.id)}` +

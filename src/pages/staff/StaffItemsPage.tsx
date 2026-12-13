@@ -13,6 +13,7 @@ import {
   X,
 } from "lucide-react";
 
+import { QRCodeSVG } from "qrcode.react";
 import { useAuth } from "../../context/AuthContext";
 import { useMenu } from "../../context/MenuContext";
 import { useInventory } from "../../context/InventoryContext";
@@ -34,6 +35,7 @@ import {
   formatValiditySummary,
   generateItemBarcode,
   generateUniqueItemBarcode,
+  getBarcodeTotalWidth,
   getTodayDateInput,
   getValidityExpiryStatus,
 } from "../../utils/barcode";
@@ -103,25 +105,25 @@ const VALIDITY_PRESETS: Array<{ label: string; days: number }> = [
 
 function BarcodeVisual({ code }: { code: string }) {
   const bars = useMemo(() => buildBarcodeBars(code), [code]);
-  const totalWidth =
-    bars.length > 0 ? bars[bars.length - 1].x + bars[bars.length - 1].w + 2 : 120;
+  const totalWidth = useMemo(() => getBarcodeTotalWidth(bars), [bars]);
 
   return (
-    <div style={{ display: "inline-flex", flexDirection: "column", alignItems: "center" }}>
+    <div style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", gap: "4px" }}>
       <svg
-        width={Math.max(120, Math.min(220, totalWidth * 1.4))}
-        height={36}
-        viewBox={`0 0 ${totalWidth} 36`}
+        width={Math.max(150, Math.min(260, totalWidth * 1.6))}
+        height={46}
+        viewBox={`0 0 ${totalWidth} 46`}
+        shapeRendering="crispEdges"
         aria-label={`Barcode ${code}`}
       >
-        <rect x={0} y={0} width={totalWidth} height={36} fill="#ffffff" />
+        <rect x={0} y={0} width={totalWidth} height={46} fill="#ffffff" />
         {bars.map((bar, idx) => (
           <rect
             key={`${bar.x}-${idx}`}
             x={bar.x}
-            y={2}
+            y={3}
             width={bar.w}
-            height={28}
+            height={40}
             fill="#0f172a"
           />
         ))}
@@ -151,10 +153,9 @@ function renderPrintableStickerHtml(params: {
   validityExpiresOn?: string;
 }): string {
   const bars = buildBarcodeBars(params.code);
-  const totalWidth =
-    bars.length > 0 ? bars[bars.length - 1].x + bars[bars.length - 1].w + 2 : 120;
+  const totalWidth = getBarcodeTotalWidth(bars);
   const svgBars = bars
-    .map((b) => `<rect x="${b.x}" y="2" width="${b.w}" height="32" fill="#000"/>`)
+    .map((b) => `<rect x="${b.x}" y="3" width="${b.w}" height="40" fill="#000"/>`)
     .join("");
   const escape = (s: string) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -174,7 +175,7 @@ function renderPrintableStickerHtml(params: {
     <div class="sticker">
       <div class="store">${escape(params.storeName || "Aroma Bakery")}</div>
       <div class="product">${escape(params.productName)} - ${escape(formatCurrency(params.price))}</div>
-      <svg width="190" height="38" viewBox="0 0 ${totalWidth} 36">${svgBars}</svg>
+      <svg width="204" height="46" viewBox="0 0 ${totalWidth} 46" shape-rendering="crispEdges"><rect x="0" y="0" width="${totalWidth}" height="46" fill="#fff"/>${svgBars}</svg>
       <div class="code">${escape(params.code)}</div>
       ${
         dateRangeLine
@@ -1797,9 +1798,26 @@ export default function StaffItemsPage() {
                     {draft.name.trim() || "Product Name"} -{" "}
                     {formatCurrency(Number(draft.price) || 0)}
                   </div>
-                  <BarcodeVisual
-                    code={draft.barcode.trim() || draft.shortCode.trim()}
-                  />
+                  <div
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      flexWrap: "wrap",
+                      gap: "12px",
+                    }}
+                  >
+                    <BarcodeVisual
+                      code={draft.barcode.trim() || draft.shortCode.trim()}
+                    />
+                    <QRCodeSVG
+                      value={draft.barcode.trim() || draft.shortCode.trim()}
+                      size={56}
+                      level="M"
+                      includeMargin
+                      title={`QR code for ${draft.name.trim() || "item"}`}
+                    />
+                  </div>
                   {(draft.validityFrom.trim() || draft.validityExpiresOn.trim()) && (
                     <div className="sitems-barcode-validity">
                       {formatValiditySummary({
