@@ -48,6 +48,7 @@ import {
   type TableUpdater,
 } from "../services/tableFirestore";
 import { customerAuth, customerDb, db } from "../firebase";
+import { CUSTOMER_BROWSER_DATA_TTL_MS } from "../utils/browserSessionTtl";
 
 // =========================================================
 // STORAGE KEYS
@@ -81,6 +82,7 @@ interface StoredTableSession {
   source: "qr" | "manual";
   qrToken?: string;
   orderId?: string;
+  expiresAt?: number;
 }
 
 // =========================================================
@@ -151,8 +153,9 @@ function isTerminalOrderStatus(status: string | undefined): boolean {
 }
 
 /**
- * Treat missing order records as stale connections.
- * If storage cannot be read, preserve ownership for safety.
+ * Check cached order status when available in localStorage.
+ * Live Firestore orders are not stored in ORDERS_STORAGE_KEY, so missing
+ * entries must remain active until the Firestore table listener reconciles state.
  */
 function isStoredOrderActive(orderId: string): boolean {
   try {
@@ -172,7 +175,7 @@ function isStoredOrderActive(orderId: string): boolean {
         item.id === orderId,
     );
 
-    if (!order) return false;
+    if (!order) return true;
 
     const status =
       typeof order === "object" &&
@@ -475,6 +478,11 @@ function readSavedTableSession(): StoredTableSession | null {
     const parsed: unknown = JSON.parse(saved);
 
     if (isValidStoredSession(parsed)) {
+      const rawExpiresAt = (parsed as StoredTableSession).expiresAt;
+      if (typeof rawExpiresAt !== "number" || Date.now() > rawExpiresAt) {
+        localStorage.removeItem(TABLE_SESSION_KEY);
+        return null;
+      }
       return parsed;
     }
 
@@ -748,6 +756,7 @@ export function TableProvider({
     const session: StoredTableSession = {
       id: table.id,
       source,
+      expiresAt: Date.now() + CUSTOMER_BROWSER_DATA_TTL_MS,
       ...(source === "qr" ? { qrToken: table.qrToken } : {}),
       ...(orderId ? { orderId } : {}),
     };
@@ -812,8 +821,11 @@ export function TableProvider({
     const checkCleaningTables = () => {
       const now = Date.now();
 
-      const cleaningDurationMs =
-        settings.cleaningDurationMinutes * 60 * 1000;
+      const cleaningDurationMinutes = Math.max(
+        1,
+        Number(settings.cleaningDurationMinutes) || 5,
+      );
+      const cleaningDurationMs = cleaningDurationMinutes * 60 * 1000;
 
       const dueTables = tablesRef.current.filter((table) => {
         if (table.status !== "cleaning") return false;
@@ -1809,7 +1821,7 @@ export function TableProvider({
       return false;
     }
 
-    if (currentTable.orderId !== expectedOrderId) {
+    if (currentTable.orderId && currentTable.orderId !== expectedOrderId) {
       console.warn(
         "Smart Cafe: Refusing terminal table transition because ownership changed.",
         {
@@ -1829,7 +1841,7 @@ export function TableProvider({
       currentTables.map((table) => {
         if (
           table.id !== tableId ||
-          table.orderId !== expectedOrderId
+          (table.orderId && table.orderId !== expectedOrderId)
         ) {
           return table;
         }
@@ -1846,7 +1858,7 @@ export function TableProvider({
     if (!committed) return false;
 
     syncStaffTableUpdate(tableId, (current) =>
-      current.orderId === expectedOrderId
+      !current.orderId || current.orderId === expectedOrderId
         ? {
             ...current,
             orderId: undefined,

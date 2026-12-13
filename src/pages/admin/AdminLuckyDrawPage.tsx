@@ -4,12 +4,14 @@ import { useState, type FormEvent } from "react";
 import { useLuckyDraw } from "../../context/LuckyDrawContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useMenu } from "../../context/MenuContext";
+import { useLuckyDrawWinnerVisibility } from "../../utils/luckyDrawVisibility";
 
 import type {
   LuckyDrawConfig,
   LuckyDrawPrize,
   LuckyDrawPrizeType,
 } from "../../types/LuckyDraw";
+import type { CafeSettings } from "../../types/Settings";
 
 import "./AdminLuckyDrawPage.css";
 
@@ -80,15 +82,21 @@ export default function AdminLuckyDrawPage() {
     config,
     prizes,
     winner,
-    drawWinner,
+    announceWinner,
+    clearWinner,
     updateConfig,
     addPrize,
     updatePrize,
     deletePrize,
   } = useLuckyDraw();
 
-  const { settings } = useSettings();
+  const { settings, updateSettings } = useSettings();
   const { menuItems } = useMenu();
+  const {
+    isVisible: isWinnerVisibleToCustomer,
+    expiresAtMs: winnerExpiresAtMs,
+    isPeriodCompleted: isWinnerPeriodCompleted,
+  } = useLuckyDrawWinnerVisibility(winner, settings);
 
   // Store only fields changed by the admin.
   // Unedited fields use the latest saved configuration.
@@ -111,6 +119,34 @@ export default function AdminLuckyDrawPage() {
   const [noticeIsError, setNoticeIsError] = useState(false);
   const [isDrawingWinner, setIsDrawingWinner] =
   useState(false);
+  const [selectedWinnerOrderId, setSelectedWinnerOrderId] = useState("");
+
+  const [announcementOverrides, setAnnouncementOverrides] = useState<{
+    bannerEnabled?: boolean;
+    visibleValue?: string;
+    visibleUnit?: CafeSettings["luckyDrawWinnerVisibleUnit"];
+    title?: string;
+    message?: string;
+  }>({});
+  const [isSavingAnnouncementSettings, setIsSavingAnnouncementSettings] =
+    useState(false);
+
+  const announcementDraft = {
+    bannerEnabled:
+      announcementOverrides.bannerEnabled ??
+      settings.luckyDrawWinnerBannerEnabled,
+    visibleValue:
+      announcementOverrides.visibleValue ??
+      String(settings.luckyDrawWinnerVisibleValue),
+    visibleUnit:
+      announcementOverrides.visibleUnit ??
+      settings.luckyDrawWinnerVisibleUnit,
+    title:
+      announcementOverrides.title ?? settings.luckyDrawAnnouncementTitle,
+    message:
+      announcementOverrides.message ??
+      settings.luckyDrawAnnouncementMessage,
+  };
 
   // Display a success or error message.
   function showNotice(message: string, isError = false) {
@@ -118,50 +154,113 @@ export default function AdminLuckyDrawPage() {
     setNoticeIsError(isError);
   }
 
-  // Draw and save the official Lucky Draw winner.
-async function handleDrawWinner() {
-  if (winner) {
-    showNotice(
-      "An official winner has already been announced.",
-      true,
+  // Announce (random or selected) Lucky Draw winner.
+  async function handleAnnounceWinner(explicitOrderId?: string) {
+    if (entries.length === 0) {
+      showNotice("There are no eligible entries to announce.", true);
+      return;
+    }
+
+    const totalTickets = entries.reduce(
+      (total, entry) => total + entry.tickets,
+      0,
     );
-    return;
+
+    const targetOrderId = explicitOrderId?.trim() || selectedWinnerOrderId.trim();
+    const promptMessage = targetOrderId
+      ? winner
+        ? `Replace current winner (${winner.orderId}) and announce ${targetOrderId} as the Official Lucky Draw Winner?`
+        : `Announce order ${targetOrderId} as the Official Lucky Draw Winner?`
+      : winner
+        ? `Draw and announce a new random winner from ${entries.length} eligible orders and ${totalTickets} tickets?`
+        : `Draw and announce the Official Lucky Draw Winner from ${entries.length} eligible orders and ${totalTickets} tickets?`;
+
+    if (!window.confirm(promptMessage)) {
+      return;
+    }
+
+    setIsDrawingWinner(true);
+
+    try {
+      const result = await announceWinner(targetOrderId || undefined);
+      showNotice(result.message, !result.success);
+    } catch (error) {
+      showNotice(
+        error instanceof Error
+          ? error.message
+          : "The winner could not be announced.",
+        true,
+      );
+    } finally {
+      setIsDrawingWinner(false);
+    }
   }
 
-  if (entries.length === 0) {
-    showNotice("There are no eligible entries to draw.", true);
-    return;
+  async function handleClearWinner() {
+    if (!winner) return;
+    if (
+      !window.confirm(
+        `Remove the winner banner for ${winner.orderId} from customer pages?`,
+      )
+    ) {
+      return;
+    }
+    setIsDrawingWinner(true);
+    try {
+      const result = await clearWinner();
+      showNotice(result.message, !result.success);
+    } finally {
+      setIsDrawingWinner(false);
+    }
   }
 
-  const totalTickets = entries.reduce(
-    (total, entry) => total + entry.tickets,
-    0,
-  );
+  async function handleSaveAnnouncementSettings(
+    event: FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault();
 
-  const confirmed = window.confirm(
-    `Draw the official winner from ${entries.length} eligible orders and ${totalTickets} tickets? This action cannot be repeated.`,
-  );
+    const parsedValue = Number(announcementDraft.visibleValue.trim());
+    if (
+      announcementDraft.visibleValue.trim() === "" ||
+      !Number.isInteger(parsedValue) ||
+      parsedValue < 0 ||
+      parsedValue > 3650
+    ) {
+      showNotice(
+        "Visible period must be a whole number between 0 and 3650 (0 = stay visible until manually hidden).",
+        true,
+      );
+      return;
+    }
 
-  if (!confirmed) {
-    return;
+    const cleanTitle = announcementDraft.title.trim();
+    if (!cleanTitle) {
+      showNotice("Announcement heading cannot be empty.", true);
+      return;
+    }
+
+    setIsSavingAnnouncementSettings(true);
+    try {
+      const ok = await updateSettings({
+        luckyDrawWinnerBannerEnabled: announcementDraft.bannerEnabled,
+        luckyDrawWinnerVisibleValue: parsedValue,
+        luckyDrawWinnerVisibleUnit: announcementDraft.visibleUnit,
+        luckyDrawAnnouncementTitle: cleanTitle,
+        luckyDrawAnnouncementMessage: announcementDraft.message.trim(),
+      });
+      if (ok) {
+        setAnnouncementOverrides({});
+        showNotice("Customer winner announcement settings saved.");
+      } else {
+        showNotice(
+          "Could not save announcement settings. Please try again.",
+          true,
+        );
+      }
+    } finally {
+      setIsSavingAnnouncementSettings(false);
+    }
   }
-
-  setIsDrawingWinner(true);
-
-  try {
-    const result = await drawWinner();
-    showNotice(result.message, !result.success);
-  } catch (error) {
-    showNotice(
-      error instanceof Error
-        ? error.message
-        : "The winner could not be drawn.",
-      true,
-    );
-  } finally {
-    setIsDrawingWinner(false);
-  }
-}
 
   // Update only the campaign field being edited.
   function changeConfig<K extends keyof ConfigDraft>(
@@ -487,39 +586,228 @@ async function handleDrawWinner() {
   </div>
 )}
 
-<div className="lucky-admin-winner-panel">
-  <h3>Official Winner</h3>
+      <section className="lucky-admin-card lucky-admin-winner-panel">
+        <div className="lucky-section-heading">
+          <div>
+            <h2>Official Winner Announcement</h2>
+            <p>
+              All winner and entry records remain visible here in Admin even after
+              the customer-facing banner period ends.
+            </p>
+          </div>
+          {winner && (
+            <span
+              className={`lucky-admin-status ${
+                isWinnerVisibleToCustomer ? "is-enabled" : "is-disabled"
+              }`}
+            >
+              {isWinnerVisibleToCustomer
+                ? "Visible to Customers"
+                : isWinnerPeriodCompleted
+                  ? "Period Completed (Customer Banner Hidden)"
+                  : "Hidden on Customer Pages"}
+            </span>
+          )}
+        </div>
 
-  {winner ? (
-    <>
-      <p>
-        Winning Order ID: <strong>{winner.orderId}</strong>
-      </p>
+        {winner ? (
+          <div className="lucky-winner-record">
+            <p>
+              Winning Order ID: <strong>{winner.orderId}</strong>
+            </p>
+            <p>
+              Announced:{" "}
+              {winner.drawnAt
+                ? new Date(winner.drawnAt).toLocaleString("en-IN")
+                : "Date unavailable"}
+            </p>
+            {winnerExpiresAtMs !== null && (
+              <p>
+                Customer Banner Window{" "}
+                {isWinnerPeriodCompleted ? "Ended:" : "Visible Until:"}{" "}
+                <strong>
+                  {new Date(winnerExpiresAtMs).toLocaleString("en-IN")}
+                </strong>
+              </p>
+            )}
+          </div>
+        ) : (
+          <p className="lucky-admin-empty" style={{ padding: "8px 0" }}>
+            No winner has been announced yet.
+          </p>
+        )}
 
-      <p>
-        Announced:{" "}
-        {winner.drawnAt
-          ? new Date(winner.drawnAt).toLocaleString("en-IN")
-          : "Date unavailable"}
-      </p>
+        <div className="lucky-winner-announce-controls">
+          <label className="lucky-winner-picker">
+            Winner selection mode
+            <select
+              value={selectedWinnerOrderId}
+              onChange={(event) => setSelectedWinnerOrderId(event.target.value)}
+            >
+              <option value="">Draw randomly by ticket weight</option>
+              {entries.map((entry) => (
+                <option key={entry.id} value={entry.orderId}>
+                  {entry.orderId} ({entry.tickets}{" "}
+                  {entry.tickets === 1 ? "ticket" : "tickets"})
+                </option>
+              ))}
+            </select>
+          </label>
 
-      <p>The official winner has already been announced.</p>
-    </>
-  ) : (
-    <>
-      <p>No winner has been announced yet.</p>
+          <div className="lucky-winner-action-row">
+            <button
+              className="lucky-admin-primary-button"
+              type="button"
+              onClick={() => void handleAnnounceWinner()}
+              disabled={isDrawingWinner || entries.length === 0}
+            >
+              {isDrawingWinner
+                ? "Announcing..."
+                : winner
+                  ? selectedWinnerOrderId
+                    ? "Announce Selected Winner"
+                    : "Draw & Announce New Winner"
+                  : "Announce Winner"}
+            </button>
 
-      <button
-        className="lucky-admin-primary-button"
-        type="button"
-        onClick={handleDrawWinner}
-        disabled={isDrawingWinner || entries.length === 0}
-      >
-        {isDrawingWinner ? "Drawing..." : "Draw Winner"}
-      </button>
-    </>
-  )}
-</div>
+            {winner && (
+              <>
+                <button
+                  className="lucky-admin-secondary-button"
+                  type="button"
+                  onClick={() => void handleAnnounceWinner(winner.orderId)}
+                  disabled={isDrawingWinner}
+                >
+                  Re-announce Current Winner
+                </button>
+
+                <button
+                  className="lucky-admin-danger-button"
+                  type="button"
+                  onClick={() => void handleClearWinner()}
+                  disabled={isDrawingWinner}
+                >
+                  Clear Winner Banner
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* ANNOUNCEMENT VIEW SETTINGS */}
+
+      <section className="lucky-admin-card">
+        <div className="lucky-section-heading">
+          <div>
+            <h2>Customer Winner Announcement View &amp; Visible Period</h2>
+            <p>
+              Customize the winner banner shown on Home &amp; Lucky Draw pages and
+              how long it stays visible to customers.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveAnnouncementSettings}>
+          <div className="lucky-admin-form-grid">
+            <label className="lucky-admin-checkbox lucky-admin-full-width">
+              <input
+                type="checkbox"
+                checked={announcementDraft.bannerEnabled}
+                onChange={(event) =>
+                  setAnnouncementOverrides((prev) => ({
+                    ...prev,
+                    bannerEnabled: event.target.checked,
+                  }))
+                }
+              />
+              <span>Show winner announcement banner on customer pages</span>
+            </label>
+
+            <label>
+              Visible period duration
+              <input
+                type="number"
+                min="0"
+                max="3650"
+                step="1"
+                required
+                value={announcementDraft.visibleValue}
+                onChange={(event) =>
+                  setAnnouncementOverrides((prev) => ({
+                    ...prev,
+                    visibleValue: event.target.value,
+                  }))
+                }
+              />
+              <small>
+                After this period completes, the banner hides on customer pages
+                while records remain here. Set 0 to keep visible until hidden
+                manually.
+              </small>
+            </label>
+
+            <label>
+              Duration unit
+              <select
+                value={announcementDraft.visibleUnit}
+                onChange={(event) =>
+                  setAnnouncementOverrides((prev) => ({
+                    ...prev,
+                    visibleUnit: event.target.value as CafeSettings["luckyDrawWinnerVisibleUnit"],
+                  }))
+                }
+              >
+                <option value="minutes">Minutes</option>
+                <option value="hours">Hours</option>
+                <option value="days">Days</option>
+              </select>
+            </label>
+
+            <label>
+              Banner heading
+              <input
+                type="text"
+                maxLength={120}
+                required
+                value={announcementDraft.title}
+                onChange={(event) =>
+                  setAnnouncementOverrides((prev) => ({
+                    ...prev,
+                    title: event.target.value,
+                  }))
+                }
+              />
+            </label>
+
+            <label>
+              Custom celebration message (optional)
+              <input
+                type="text"
+                maxLength={300}
+                placeholder="e.g. Visit the counter with your Order ID to claim your prize!"
+                value={announcementDraft.message}
+                onChange={(event) =>
+                  setAnnouncementOverrides((prev) => ({
+                    ...prev,
+                    message: event.target.value,
+                  }))
+                }
+              />
+            </label>
+          </div>
+
+          <button
+            className="lucky-admin-primary-button"
+            type="submit"
+            disabled={isSavingAnnouncementSettings}
+          >
+            {isSavingAnnouncementSettings
+              ? "Saving..."
+              : "Save Announcement Settings"}
+          </button>
+        </form>
+      </section>
 
       {/* CAMPAIGN SETTINGS */}
 

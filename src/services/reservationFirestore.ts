@@ -174,17 +174,14 @@ export async function createFirestoreReservation(
   const sanitizedAvailability = cleanFirestoreValue(availability);
 
   // Transactionally create both records.
+  // Note: Check availabilityRef (publicly readable to signed-in guests) rather than
+  // calling transaction.get(reservationRef) on a non-existent doc, while Firestore
+  // create rules guarantee reservationRef cannot overwrite an existing document.
   await runTransaction(firestore, async (transaction) => {
-    const existingReservation =
-      await transaction.get(reservationRef);
-
     const existingAvailabilityDocument =
       await transaction.get(availabilityRef);
 
-    if (
-      existingReservation.exists() ||
-      existingAvailabilityDocument.exists()
-    ) {
+    if (existingAvailabilityDocument.exists()) {
       throw new Error("This reservation ID already exists.");
     }
 

@@ -43,7 +43,10 @@ import {
   readReplacementParams,
 } from "../../utils/addToOrderUrl";
 import ProductReviewsSection from "../../components/reviews/ProductReviewsSection";
+import StoreClosedBanner from "../../components/customer/StoreClosedBanner";
 import { useSettings } from "../../context/SettingsContext";
+import { getStoreAvailabilityStatus } from "../../utils/storeHours";
+import { useRoomQrSession } from "../../utils/roomQrSession";
 
 import type {
   MenuCustomization,
@@ -54,6 +57,8 @@ import "./ProductDetailsPage.css";
 
 export default function ProductDetailsPage() {
   const { settings } = useSettings();
+  const roomSession = useRoomQrSession();
+  const storeAvailability = getStoreAvailabilityStatus(settings);
   const { itemId } = useParams<{ itemId: string }>();
 
   const [searchParams] = useSearchParams();
@@ -216,7 +221,8 @@ export default function ProductDetailsPage() {
       ? Math.max(0, productTrackedStock - qtyAlreadyInCart)
       : null;
   const isOutOfStock = productTrackedStock !== null && productTrackedStock <= 0;
-  const canOrderProduct = Boolean(product?.isAvailable) && !isOutOfStock;
+  const canOrderProduct =
+    Boolean(product?.isAvailable) && !isOutOfStock && storeAvailability.isOpen;
 
   function increaseQuantity() {
     setQuantity((current) => {
@@ -299,6 +305,14 @@ export default function ProductDetailsPage() {
             <strong>{addToOrderId}</strong>
           </span>
         </div>
+      )}
+
+      {!storeAvailability.isOpen && (
+        <StoreClosedBanner
+          restaurantName={settings.restaurantName}
+          status={storeAvailability}
+          roomServiceName={roomSession?.roomServiceName}
+        />
       )}
 
       <section className="product-details-container">
@@ -607,15 +621,17 @@ export default function ProductDetailsPage() {
           >
             {addedToCart ? <Check size={20} /> : <ShoppingCart size={20} />}
 
-            {!product.isAvailable
-              ? "Currently Unavailable"
-              : isOutOfStock
-                ? "Out of Stock"
-                : remainingAddableStock === 0
-                  ? "Max Available in Cart"
-                  : addedToCart
-                    ? "Added to Cart"
-                    : "Add to Cart"}
+            {!storeAvailability.isOpen
+              ? "Restaurant Closed"
+              : !product.isAvailable
+                ? "Currently Unavailable"
+                : isOutOfStock
+                  ? "Out of Stock"
+                  : remainingAddableStock === 0
+                    ? "Max Available in Cart"
+                    : addedToCart
+                      ? "Added to Cart"
+                      : "Add to Cart"}
           </button>
 
           <Link

@@ -17,6 +17,7 @@ import { useTable } from "../../context/TableContext";
 import { useOrder } from "../../context/OrderContext";
 import { useSettings } from "../../context/SettingsContext";
 import QueueReadyNotification from "../../components/QueueReadyNotification";
+import { readExpiringBrowserValue } from "../../utils/browserSessionTtl";
 
 // =========================================================
 // CUSTOMER WAITING LOUNGE
@@ -72,7 +73,7 @@ export default function WaitingLoungePage() {
   // FIND CURRENT QUEUE ENTRY
   // -------------------------------------------------------
 
-  const queueEntryId = localStorage.getItem(
+  const queueEntryId = readExpiringBrowserValue(
     CURRENT_QUEUE_ENTRY_KEY,
   );
 

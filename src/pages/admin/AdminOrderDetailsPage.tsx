@@ -29,6 +29,7 @@ import { useMenu } from "../../context/MenuContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useTable } from "../../context/TableContext";
 import OrderSlipModal from "../../components/orders/OrderSlipModal";
+import RoomCallVerifyBanner from "../../components/orders/RoomCallVerifyBanner";
 
 import type {
   KitchenPrepStatus,
@@ -107,6 +108,8 @@ function formatOrderType(type: string) {
       return "Waiting Lounge";
     case "takeaway":
       return "Takeaway";
+    case "room-service":
+      return "Room Service";
     default:
       return type;
   }
@@ -726,7 +729,13 @@ export default function AdminOrderDetailsPage() {
 
           <p style={{ margin: 0, color: "#666" }}>
             {formatOrderType(currentOrder.type)}
+            {currentOrder.type === "room-service" && currentOrder.roomServiceName
+              ? ` · ${currentOrder.roomServiceName}`
+              : ""}
           </p>
+          {currentOrder.type === "room-service" && (
+            <RoomCallVerifyBanner order={currentOrder} />
+          )}
         </div>
 
         <div

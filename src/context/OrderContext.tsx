@@ -15,7 +15,12 @@ import {
   subscribeToStaffOrders,
   type FirestoreOrder,
 } from "../services/orderFirestore";
-import { recordVerifiedPayment } from "../services/paymentFirestore";
+import {
+  completeManualRefundInFirestore,
+  createManualRefundRequestInFirestore,
+  recordVerifiedPayment,
+} from "../services/paymentFirestore";
+import type { RefundMethod } from "../types/Financial";
 import { aggregateStockRequests } from "../services/inventoryFirestore";
 
 import { useTable } from "./TableContext";
@@ -45,6 +50,8 @@ import type { MenuCategory, MenuItem } from "../types/Menu";
 import { canChangeOrderStatus } from "../utils/orderStatus";
 import { recalculateOrderFinancials } from "../utils/orderCancellation";
 import { recordStaffHistoryEvent } from "../utils/staffHistory";
+import { allocateSerialOrderId } from "../utils/orderId";
+import { getStoreAvailabilityStatus } from "../utils/storeHours";
 
 import { onAuthStateChanged } from "firebase/auth";
 
@@ -54,9 +61,14 @@ import {
   customerDb,
 } from "../firebase";
 
+import {
+  CUSTOMER_BROWSER_DATA_TTL_MS,
+  isWithinCustomerBrowserWindow,
+} from "../utils/browserSessionTtl";
+
 const ORDERS_STORAGE_KEY = "smart-cafe-orders";
 const CUSTOMER_ORDER_SESSION_KEY = "smart-cafe-customer-order-session";
-const CUSTOMER_ORDER_SESSION_TTL_MS = 60 * 60 * 1000; // 1 hour
+const CUSTOMER_ORDER_SESSION_TTL_MS = CUSTOMER_BROWSER_DATA_TTL_MS; // 1 hour
 
 function generateAdditionBatchId(orderId: string): string {
   return (
@@ -78,19 +90,35 @@ interface StoredCustomerOrderSession {
   orders: FirestoreOrder[];
 }
 
+function filterRecentCustomerOrders(
+  ordersList: FirestoreOrder[],
+  nowMs: number = Date.now(),
+): FirestoreOrder[] {
+  return ordersList.filter((order) =>
+    isWithinCustomerBrowserWindow(order.updatedAt || order.createdAt, nowMs),
+  );
+}
+
 function loadCustomerOrderSession(): StoredCustomerOrderSession | null {
   try {
     const raw = localStorage.getItem(CUSTOMER_ORDER_SESSION_KEY);
     if (!raw) return null;
 
+    const nowMs = Date.now();
     const parsed = JSON.parse(raw) as Partial<StoredCustomerOrderSession>;
     if (
       !parsed ||
       typeof parsed.uid !== "string" ||
       typeof parsed.expiresAt !== "number" ||
-      Date.now() > parsed.expiresAt ||
+      nowMs > parsed.expiresAt ||
       !Array.isArray(parsed.orders)
     ) {
+      localStorage.removeItem(CUSTOMER_ORDER_SESSION_KEY);
+      return null;
+    }
+
+    const recentOrders = filterRecentCustomerOrders(parsed.orders, nowMs);
+    if (recentOrders.length === 0) {
       localStorage.removeItem(CUSTOMER_ORDER_SESSION_KEY);
       return null;
     }
@@ -98,7 +126,7 @@ function loadCustomerOrderSession(): StoredCustomerOrderSession | null {
     return {
       uid: parsed.uid,
       expiresAt: parsed.expiresAt,
-      orders: parsed.orders,
+      orders: recentOrders,
     };
   } catch {
     return null;
@@ -171,6 +199,9 @@ export interface CreateOrderInput {
   tableId?: string;
   reservationId?: string;
   queueEntryId?: string;
+  roomId?: string;
+  roomServiceName?: string;
+  sendToKitchenImmediately?: boolean;
 }
 
 export interface AddOrderItemsInput {
@@ -178,6 +209,7 @@ export interface AddOrderItemsInput {
   paymentMethod: PaymentMethod;
   paymentReference?: string;
   serviceType?: "dine-in" | "takeaway";
+  sendToKitchenImmediately?: boolean;
   replacement?: {
     itemName?: string;
     itemIndex?: number;
@@ -191,6 +223,8 @@ export interface ManualPaymentConfirmationInput {
   amountReceived?: number;
   transactionReference?: string;
   notes?: string;
+  salesChannel?: string;
+  externalOrderRef?: string;
 }
 
 export interface SubmitPaymentReferenceInput {
@@ -208,6 +242,23 @@ export interface MarkOrderItemUnavailableInput {
   reason: string;
 }
 
+export interface ModifyRunningOrderItemInput {
+  orderId: string;
+  targetType?: "original" | "batch";
+  batchId?: string;
+  itemIndex: number;
+  quantity: number;
+  unitPrice?: number;
+  specialInstructions?: string;
+  staffName?: string;
+  adminVerification?: {
+    verifiedByAdmin: boolean;
+    adminVerifierLabel: string;
+    reason: string;
+    verifiedAt: string;
+  };
+}
+
 export interface AcknowledgeItemCancellationInput {
   orderId: string;
   targetType?: "original" | "batch";
@@ -221,6 +272,38 @@ export interface UpdateKitchenItemPrepInput {
   batchId?: string;
   itemIndex: number;
   prepStatus: KitchenPrepStatus;
+}
+
+export interface ReturnReversalItemSelection {
+  targetType: "original" | "batch";
+  batchId?: string;
+  itemIndex: number;
+  returnQuantity?: number;
+}
+
+export interface ProcessOrderReturnInput {
+  orderId: string;
+  scope: "full-order" | "item";
+  selectedItems?: ReturnReversalItemSelection[];
+  reason: string;
+  staffName?: string;
+  refundMethod: RefundMethod;
+  payoutReference?: string;
+  notes?: string;
+}
+
+export interface ProcessOrderReturnResult {
+  orderId: string;
+  scope: "full-order" | "item";
+  cancelledAmount: number;
+  refundAmount: number;
+  refundId?: string;
+  cancelledOrderStatus: OrderStatus;
+  returnedItems: Array<{
+    menuItemId: string;
+    name: string;
+    quantity: number;
+  }>;
 }
 
 // ============================================================
@@ -300,6 +383,25 @@ interface OrderContextType {
 
   completeOrderForTableRelease: (
     orderId: string,
+  ) => Promise<boolean>;
+
+  modifyRunningOrderItem: (
+    input: ModifyRunningOrderItemInput,
+  ) => Promise<boolean>;
+
+  processOrderReturnReversal: (
+    input: ProcessOrderReturnInput,
+  ) => Promise<ProcessOrderReturnResult>;
+
+  verifyRoomServiceCall: (
+    orderId: string,
+    approved: boolean,
+  ) => Promise<boolean>;
+
+  dispatchRoomServiceOrder: (
+    orderId: string,
+    runnerName: string,
+    markDelivered?: boolean,
   ) => Promise<boolean>;
 }
 
@@ -511,6 +613,7 @@ function validateOrderInput(
 function validateCurrentMenuItems(
   input: CreateOrderInput,
   getItemById: (id: string) => MenuItem | undefined,
+  allowStaffPriceOverride = false,
 ): string | null {
   const PRICE_TOLERANCE = 0.000001;
 
@@ -539,8 +642,8 @@ function validateCurrentMenuItems(
     }
 
     if (
-      Math.abs(cartItem.basePrice - currentPrice) >
-      PRICE_TOLERANCE
+      !allowStaffPriceOverride &&
+      Math.abs(cartItem.basePrice - currentPrice) > PRICE_TOLERANCE
     ) {
       return `The price of "${menuItem.name}" has changed. Please remove it from your cart and add it again.`;
     }
@@ -603,9 +706,8 @@ function validateCurrentMenuItems(
       currentPrice + customizationTotal;
 
     if (
-      Math.abs(
-        cartItem.unitPrice - expectedUnitPrice,
-      ) > PRICE_TOLERANCE
+      !allowStaffPriceOverride &&
+      Math.abs(cartItem.unitPrice - expectedUnitPrice) > PRICE_TOLERANCE
     ) {
       return `The total price for "${menuItem.name}" has changed. Please update your cart before checkout.`;
     }
@@ -659,8 +761,20 @@ export function OrderProvider({
     updateGamingSessionStatus,
   } = useGaming();
 
-  // Historical localStorage orders are read-only.
-  const [legacyOrders] = useState<Order[]>(loadOrders);
+  // Historical localStorage orders are migrated on demand or updated locally.
+  const [legacyOrders, setLegacyOrders] = useState<Order[]>(loadOrders);
+
+  const updateLegacyOrders = (updater: (previous: Order[]) => Order[]) => {
+    setLegacyOrders((previous) => {
+      const next = updater(previous);
+      try {
+        localStorage.setItem(ORDERS_STORAGE_KEY, JSON.stringify(next));
+      } catch (err) {
+        console.error("Smart Cafe: Failed to persist legacy orders:", err);
+      }
+      return next;
+    });
+  };
 
   // Restore any active 1-hour customer guest order session across page reloads.
   const [restoredCustomerSession] = useState<StoredCustomerOrderSession | null>(
@@ -773,7 +887,9 @@ async function persistFirestoreOrder(
   }
 
   return customerFirestoreOrders.filter(
-    (order) => order.ownerUid === customerUid,
+    (order) =>
+      order.ownerUid === customerUid &&
+      isWithinCustomerBrowserWindow(order.updatedAt || order.createdAt),
   );
 }, [
   legacyOrders,
@@ -888,14 +1004,20 @@ useEffect(() => {
   let unsubscribe: (() => void) | undefined;
 
   const handleOrders = (loadedOrders: FirestoreOrder[]) => {
-    setCustomerFirestoreOrders(loadedOrders);
+    const recentOrders = filterRecentCustomerOrders(loadedOrders);
+    setCustomerFirestoreOrders(recentOrders);
+
+    if (recentOrders.length === 0) {
+      clearCustomerOrderSession();
+      return;
+    }
 
     const activeExpiry =
       customerSessionExpiresAt && customerSessionExpiresAt > Date.now()
         ? customerSessionExpiresAt
         : Date.now() + CUSTOMER_ORDER_SESSION_TTL_MS;
 
-    saveCustomerOrderSession(customerUid, loadedOrders, activeExpiry);
+    saveCustomerOrderSession(customerUid, recentOrders, activeExpiry);
   };
 
   const handleError = (error: Error) => {
@@ -935,6 +1057,13 @@ useEffect(() => {
   ): Promise<Order | null> {
    const isStaffOrder =
   role === "admin" || role === "staff";
+
+if (!isStaffOrder) {
+  const storeStatus = getStoreAvailabilityStatus(settings);
+  if (!storeStatus.isOpen) {
+    throw new Error(storeStatus.message);
+  }
+}
 
 let orderOwnerUid: string;
 
@@ -978,14 +1107,35 @@ if (input.ownerUid !== orderOwnerUid) {
       );
     }
 
+    if (input.type === "dine-in" && settings.dineInEnabled === false) {
+      throw new Error("Dine-In ordering is currently disabled by the admin.");
+    }
+
+    if (input.type === "takeaway" && settings.takeawayEnabled === false) {
+      throw new Error("Takeaway ordering is currently disabled by the admin.");
+    }
+
+    if (
+      input.type === "waiting-lounge" &&
+      settings.waitingLoungeEnabled === false
+    ) {
+      throw new Error(
+        "Waiting Lounge ordering is currently disabled by the admin.",
+      );
+    }
+
     const validationError = validateOrderInput(input);
 
     if (validationError) {
       throw new Error(validationError);
     }
 
-    const menuValidationError =
-      validateCurrentMenuItems(input, getItemById);
+    const allowStaffOverride = role === "staff" || role === "admin";
+    const menuValidationError = validateCurrentMenuItems(
+      input,
+      getItemById,
+      allowStaffOverride,
+    );
 
     if (menuValidationError) {
       throw new Error(menuValidationError);
@@ -1183,18 +1333,19 @@ const paymentMethodEnabled =
     // CREATE ORDER AND CALCULATE TOTALS
     // --------------------------------------------------------
 
-    // Generate a readable order prefix based on the order type.
-    // Reservations are identified through reservationId.
-    const orderPrefix = input.reservationId
-      ? "SCR"
-      : input.type === "dine-in"
-        ? "SCD"
-        : "SCW";
+    // Generate monthly serial order ID: AR<Month><Type><YY>-<Serial>
+    // e.g. Dec 2026: ARDD26-1 (Dine-In), ARDT26-1 (Takeaway), ARDW26-1 (Wait Lounge), ARDR26-1 (Reservation), ARDRM26-1 (Room Service)
+    const orderIdChannel = input.reservationId
+      ? "reservation"
+      : input.type === "room-service"
+        ? "room-service"
+        : input.type === "dine-in"
+          ? "dine-in"
+          : input.type === "takeaway"
+            ? "takeaway"
+            : "waiting-lounge";
 
-    // Keep UUID-based uniqueness to avoid counter collisions
-    // when multiple customers place orders simultaneously.
-    const orderId =
-      `${orderPrefix}-${crypto.randomUUID().replace(/-/g, "")}`;
+    const orderId = await allocateSerialOrderId(orderIdChannel, orderDatabase);
 
     const now = new Date().toISOString();
 
@@ -1224,10 +1375,15 @@ const paymentMethodEnabled =
     // Payment remains pending until manually verified.
     const paymentStatus = "pending" as const;
 
+    const isCounterStaff = role === "staff" || role === "admin";
     const orderStatus: OrderStatus =
-      input.type === "takeaway" && paymentStatus === "pending"
+      input.type === "room-service"
         ? "payment-pending"
-        : "confirmed";
+        : input.type === "takeaway" &&
+            paymentStatus === "pending" &&
+            !(isCounterStaff && input.sendToKitchenImmediately)
+          ? "payment-pending"
+          : "confirmed";
 
     const trimmedCheckoutRef =
       input.paymentMethod === "upi" ? input.paymentReference?.trim() : "";
@@ -1269,6 +1425,9 @@ const paymentMethodEnabled =
       tableId: input.tableId,
       reservationId: input.reservationId,
       queueEntryId: input.queueEntryId,
+      ...(input.roomId ? { roomId: input.roomId } : {}),
+      ...(input.roomServiceName ? { roomServiceName: input.roomServiceName.trim() } : {}),
+      ...(input.type === "room-service" ? { roomCallVerified: false } : {}),
       gamingSessionId: undefined,
       createdAt: now,
       updatedAt: now,
@@ -1399,7 +1558,10 @@ if (isStaffOrder) {
   setCustomerSessionExpiresAt(nextExpiresAt);
 
   setCustomerFirestoreOrders((previousOrders) => {
-    const nextOrders = [...previousOrders, firestoreOrder];
+    const nextOrders = filterRecentCustomerOrders([
+      ...previousOrders,
+      firestoreOrder,
+    ]);
     saveCustomerOrderSession(orderOwnerUid, nextOrders, nextExpiresAt);
     return nextOrders;
   });
@@ -1616,11 +1778,11 @@ if (isStaffOrder) {
       throw new Error(validationError);
     }
 
-    const menuValidationError =
-      validateCurrentMenuItems(
-        validationInput,
-        getItemById,
-      );
+    const menuValidationError = validateCurrentMenuItems(
+      validationInput,
+      getItemById,
+      isStaffOrAdmin,
+    );
 
     if (menuValidationError) {
       throw new Error(menuValidationError);
@@ -1669,12 +1831,71 @@ if (isStaffOrder) {
 
     const batchId = generateAdditionBatchId(orderId);
 
-    const ownerUid = currentOrder.ownerUid;
+    let ownerUid = currentOrder.ownerUid;
+    const preserveLegacyPaidStatus =
+      !ownerUid && currentOrder.paymentStatus === "paid";
 
     if (!ownerUid) {
-      throw new Error(
-        "This order has no Firebase owner and cannot be modified.",
+      const isLegacyLocalOrder = legacyOrders.some(
+        (legacy) => legacy.id === orderId,
       );
+      if (isStaffOrAdmin && firebaseUid && isLegacyLocalOrder) {
+        const promotedBaseOrder: FirestoreOrder = {
+          id: currentOrder.id,
+          ...(currentOrder.customerId
+            ? { customerId: currentOrder.customerId }
+            : {}),
+          ownerUid: firebaseUid,
+          customer: {
+            name: currentOrder.customer?.name?.trim() || "Walk-in Guest",
+            ...(currentOrder.customer?.phone
+              ? { phone: currentOrder.customer.phone }
+              : {}),
+            ...(currentOrder.customer?.email
+              ? { email: currentOrder.customer.email }
+              : {}),
+          },
+          items: currentOrder.items,
+          additionalItems: [],
+          additionalBatches: [],
+          type: currentOrder.type,
+          status:
+            currentOrder.type === "takeaway" ? "payment-pending" : "confirmed",
+          paymentStatus: "pending",
+          paymentMethod:
+            currentOrder.paymentMethod === "upi" ? "upi" : "counter",
+          paymentVerificationStatus: "not-submitted",
+          subtotal: Number(currentOrder.subtotal) || 0,
+          gstRate: Number(currentOrder.gstRate) || 0,
+          taxAmount: Number(currentOrder.taxAmount) || 0,
+          totalAmount: Number(currentOrder.totalAmount) || 0,
+          ...(currentOrder.orderNotes
+            ? { orderNotes: currentOrder.orderNotes }
+            : {}),
+          ...(currentOrder.tableId ? { tableId: currentOrder.tableId } : {}),
+          ...(currentOrder.reservationId
+            ? { reservationId: currentOrder.reservationId }
+            : {}),
+          inventoryDeducted: true,
+          createdAt: currentOrder.createdAt || now,
+          updatedAt: now,
+        };
+
+        await createFirestoreOrder(promotedBaseOrder, db);
+        updateLegacyOrders((previous) =>
+          previous.filter((legacy) => legacy.id !== orderId),
+        );
+        setFirestoreOrders((previous) =>
+          previous.some((existing) => existing.id === promotedBaseOrder.id)
+            ? previous
+            : [promotedBaseOrder, ...previous],
+        );
+        ownerUid = firebaseUid;
+      } else {
+        throw new Error(
+          "This order has no Firebase owner and cannot be modified.",
+        );
+      }
     }
 
     // Read the latest order and append the new batch transactionally.
@@ -1815,10 +2036,16 @@ if (isStaffOrder) {
         const trimmedBatchRef =
           input.paymentMethod === "upi" ? input.paymentReference?.trim() : "";
 
+        const isCounterStaff = role === "staff" || role === "admin";
         const newBatch: OrderAdditionBatch = {
           id: batchId,
           items: batchItems,
-          status: coveredCompletelyByCredit ? "confirmed" : "payment-pending",
+          status:
+            coveredCompletelyByCredit ||
+            latestOrder.type !== "takeaway" ||
+            (isCounterStaff && input.sendToKitchenImmediately)
+              ? "confirmed"
+              : "payment-pending",
           paymentStatus: coveredCompletelyByCredit ? "paid" : "pending",
           paymentMethod: input.paymentMethod,
           ...(input.serviceType ? { serviceType: input.serviceType } : {}),
@@ -1859,6 +2086,12 @@ if (isStaffOrder) {
 
         return {
           ...latestOrder,
+          ...(preserveLegacyPaidStatus
+            ? {
+                paymentStatus: "paid" as const,
+                collectedAmount: latestOrder.totalAmount,
+              }
+            : {}),
           items: updatedItems,
           additionalItems: [
             ...(latestOrder.additionalItems ?? []),
@@ -1898,10 +2131,16 @@ if (isStaffOrder) {
       savedOrder.additionalBatches?.find((b) => b.id === batchId) ?? null;
 
     // Update this tab's React state after Firestore succeeds.
-    const updateOrderState = (previousOrders: FirestoreOrder[]) =>
-      previousOrders.map((existingOrder) =>
-        existingOrder.id === orderId ? savedOrder : existingOrder,
+    const updateOrderState = (previousOrders: FirestoreOrder[]) => {
+      const exists = previousOrders.some(
+        (existingOrder) => existingOrder.id === orderId,
       );
+      return exists
+        ? previousOrders.map((existingOrder) =>
+            existingOrder.id === orderId ? savedOrder : existingOrder,
+          )
+        : [savedOrder, ...previousOrders];
+    };
 
     if (isStaffOrAdmin) {
       setFirestoreOrders(updateOrderState);
@@ -2736,6 +2975,31 @@ try {
 
     const ownerUid = currentOrder.ownerUid;
     if (!ownerUid) {
+      const isLegacyLocalOrder = legacyOrders.some(
+        (legacy) => legacy.id === orderId,
+      );
+      if (isLegacyLocalOrder) {
+        const now = new Date().toISOString();
+        updateLegacyOrders((previous) =>
+          previous.map((existing) =>
+            existing.id === orderId
+              ? {
+                  ...existing,
+                  paymentStatus: "paid" as const,
+                  status:
+                    existing.status === "payment-pending"
+                      ? ("confirmed" as OrderStatus)
+                      : existing.status,
+                  ...(details?.transactionReference?.trim()
+                    ? { paymentReference: details.transactionReference.trim() }
+                    : {}),
+                  updatedAt: now,
+                }
+              : existing,
+          ),
+        );
+        return true;
+      }
       console.warn("Smart Cafe: Order has no Firebase owner.", { orderId });
       return false;
     }
@@ -2776,8 +3040,19 @@ try {
               ? Math.round(Number(details.amountReceived) * 100) / 100
               : latestOrder.totalAmount;
 
-          if (!Number.isFinite(amountReceived) || amountReceived <= 0) {
-            throw new Error("Received amount must be greater than ₹0.");
+          const coveredByReservationCredit =
+            latestOrder.totalAmount === 0 &&
+            Number(latestOrder.reservationCreditApplied ?? 0) > 0;
+
+          if (
+            !Number.isFinite(amountReceived) ||
+            (coveredByReservationCredit ? amountReceived < 0 : amountReceived <= 0)
+          ) {
+            throw new Error(
+              coveredByReservationCredit
+                ? "Received amount cannot be negative."
+                : "Received amount must be greater than ₹0.",
+            );
           }
 
           const resolvedReference =
@@ -2839,6 +3114,12 @@ try {
             verifiedAt: now,
             ...(details?.notes?.trim()
               ? { paymentNotes: details.notes.trim() }
+              : {}),
+            ...(details?.salesChannel?.trim()
+              ? { salesChannel: details.salesChannel.trim() }
+              : {}),
+            ...(details?.externalOrderRef?.trim()
+              ? { externalOrderRef: details.externalOrderRef.trim() }
               : {}),
             collectedAmount: amountReceived,
             paymentRecords: [...(latestOrder.paymentRecords ?? []), record],
@@ -2903,7 +3184,7 @@ try {
     }
 
     const currentOrder = orders.find((order) => order.id === orderId);
-    if (!currentOrder || !currentOrder.ownerUid) {
+    if (!currentOrder) {
       return false;
     }
 
@@ -2916,6 +3197,34 @@ try {
     }
 
     const combinedAmount = Math.round((cashAmount + upiAmount) * 100) / 100;
+
+    if (!currentOrder.ownerUid) {
+      const isLegacyLocalOrder = legacyOrders.some(
+        (legacy) => legacy.id === orderId,
+      );
+      if (!isLegacyLocalOrder) {
+        return false;
+      }
+      const now = new Date().toISOString();
+      updateLegacyOrders((previous) =>
+        previous.map((existing) =>
+          existing.id === orderId
+            ? {
+                ...existing,
+                paymentStatus: "paid" as const,
+                isSplitPayment: true,
+                collectedAmount: combinedAmount,
+                status:
+                  existing.status === "payment-pending"
+                    ? ("confirmed" as OrderStatus)
+                    : existing.status,
+                updatedAt: now,
+              }
+            : existing,
+        ),
+      );
+      return true;
+    }
     const now = new Date().toISOString();
     const verifierUid = user.uid;
     const verifierEmail = user.email;
@@ -2941,7 +3250,19 @@ try {
           );
         }
 
-        const expected = Math.round(latestOrder.totalAmount * 100) / 100;
+        const unpaidBatchTotal = (latestOrder.additionalBatches ?? [])
+          .filter(
+            (batch) =>
+              batch.status !== "cancelled" && batch.paymentStatus !== "paid",
+          )
+          .reduce((sum, batch) => sum + (Number(batch.totalAmount) || 0), 0);
+        const origDue = Math.round(latestOrder.totalAmount * 100) / 100;
+        const combinedDue =
+          Math.round((origDue + unpaidBatchTotal) * 100) / 100;
+        const expected =
+          unpaidBatchTotal > 0 && Math.abs(combinedAmount - combinedDue) <= 0.05
+            ? combinedDue
+            : origDue;
         if (Math.abs(combinedAmount - expected) > 0.05) {
           throw new Error(
             `Split total (₹${combinedAmount.toFixed(2)}) must equal order total (₹${expected.toFixed(2)}).`,
@@ -3120,6 +3441,37 @@ try {
 
     const ownerUid = currentOrder.ownerUid;
     if (!ownerUid) {
+      const isLegacyLocalOrder = legacyOrders.some(
+        (legacy) => legacy.id === orderId,
+      );
+      if (isLegacyLocalOrder) {
+        const now = new Date().toISOString();
+        updateLegacyOrders((previous) =>
+          previous.map((existing) =>
+            existing.id === orderId
+              ? {
+                  ...existing,
+                  additionalBatches: (existing.additionalBatches ?? []).map(
+                    (batch) =>
+                      batch.id === batchId
+                        ? {
+                            ...batch,
+                            paymentStatus: "paid" as const,
+                            status:
+                              batch.status === "payment-pending"
+                                ? ("confirmed" as const)
+                                : batch.status,
+                            updatedAt: now,
+                          }
+                        : batch,
+                  ),
+                  updatedAt: now,
+                }
+              : existing,
+          ),
+        );
+        return true;
+      }
       console.warn("Smart Cafe: Order has no Firebase owner.", { orderId });
       return false;
     }
@@ -3836,7 +4188,47 @@ try {
     ).ownerUid;
 
     if (!ownerUid) {
-      return false;
+      const isLegacyLocalOrder = legacyOrders.some(
+        (legacy) => legacy.id === orderId,
+      );
+      if (!isLegacyLocalOrder) {
+        return false;
+      }
+      const now = new Date().toISOString();
+      updateLegacyOrders((previous) =>
+        previous.map((existing) =>
+          existing.id === orderId
+            ? {
+                ...existing,
+                paymentStatus: "paid" as const,
+                status: "completed" as const,
+                additionalBatches: (existing.additionalBatches ?? []).map(
+                  (batch) =>
+                    batch.status === "cancelled"
+                      ? batch
+                      : {
+                          ...batch,
+                          paymentStatus: "paid" as const,
+                          status: "served" as const,
+                          updatedAt: now,
+                        },
+                ),
+                updatedAt: now,
+              }
+            : existing,
+        ),
+      );
+      if (currentOrder.type === "dine-in" && currentOrder.tableId) {
+        try {
+          completeTableOrder(currentOrder.tableId, currentOrder.id);
+        } catch (error) {
+          console.error(
+            "Smart Cafe: Moving legacy table to cleaning failed:",
+            error,
+          );
+        }
+      }
+      return true;
     }
 
     const now = new Date().toISOString();
@@ -3919,6 +4311,17 @@ try {
         }
       }
 
+      if (savedOrder.type === "dine-in" && savedOrder.tableId) {
+        try {
+          completeTableOrder(savedOrder.tableId, savedOrder.id);
+        } catch (error) {
+          console.error(
+            "Smart Cafe: Moving table to cleaning failed:",
+            error,
+          );
+        }
+      }
+
       return true;
     } catch (error) {
       console.error(
@@ -3929,7 +4332,884 @@ try {
     }
   }
 
-    // ==========================================================
+  async function modifyRunningOrderItem(
+    input: ModifyRunningOrderItemInput,
+  ): Promise<boolean> {
+    if (role !== "staff" && role !== "admin") {
+      throw new Error("Only staff or admin accounts can edit order items.");
+    }
+
+    const targetOrder = orders.find((order) => order.id === input.orderId);
+    if (!targetOrder) {
+      throw new Error(`Order #${input.orderId} was not found.`);
+    }
+
+    if (
+      targetOrder.status === "completed" ||
+      targetOrder.status === "cancelled"
+    ) {
+      throw new Error("Completed or cancelled orders cannot be edited.");
+    }
+
+    const nextQty = Math.max(0, Math.floor(Number(input.quantity) || 0));
+    const now = new Date().toISOString();
+    const targetType = input.targetType ?? "original";
+
+    const applyEditTransform = (latestOrder: Order) => {
+      if (
+        latestOrder.status === "completed" ||
+        latestOrder.status === "cancelled"
+      ) {
+        throw new Error("Completed or cancelled orders cannot be edited.");
+      }
+
+      let editedItemName = "";
+      let prevQty = 0;
+      let prevUnitPrice = 0;
+      let resolvedNextPrice = 0;
+      let updatedItems = [...(latestOrder.items ?? [])];
+      let updatedBatches = [...(latestOrder.additionalBatches ?? [])];
+
+      if (targetType === "batch") {
+        if (!input.batchId) {
+          throw new Error("Batch ID is required.");
+        }
+        let foundBatch = false;
+        updatedBatches = updatedBatches.map((batch) => {
+          if (batch.id !== input.batchId) return batch;
+          foundBatch = true;
+          const targetItem = batch.items[input.itemIndex];
+          if (!targetItem) {
+            throw new Error("Target item no longer exists in this batch.");
+          }
+          editedItemName = targetItem.name;
+          prevQty = targetItem.quantity;
+          prevUnitPrice = targetItem.unitPrice;
+          resolvedNextPrice =
+            input.unitPrice !== undefined &&
+            Number.isFinite(input.unitPrice) &&
+            input.unitPrice >= 0
+              ? Math.round(input.unitPrice * 100) / 100
+              : targetItem.unitPrice;
+
+          let nextBatchItems: OrderItem[];
+          if (nextQty <= 0) {
+            nextBatchItems = batch.items.filter(
+              (_, idx) => idx !== input.itemIndex,
+            );
+          } else {
+            const trimmedNote = input.specialInstructions?.trim();
+            nextBatchItems = batch.items.map((entry, idx) => {
+              if (idx !== input.itemIndex) return entry;
+              const updatedEntry: OrderItem = {
+                ...entry,
+                quantity: nextQty,
+                unitPrice: resolvedNextPrice,
+              };
+              if (trimmedNote) {
+                updatedEntry.specialInstructions = trimmedNote;
+              } else {
+                delete updatedEntry.specialInstructions;
+              }
+              return updatedEntry;
+            });
+          }
+
+          const hasActiveInBatch = nextBatchItems.some(
+            (i) => i.itemStatus !== "unavailable" && i.itemStatus !== "cancelled",
+          );
+
+          return {
+            ...batch,
+            items: nextBatchItems,
+            status: hasActiveInBatch ? batch.status : ("cancelled" as const),
+            updatedAt: now,
+          };
+        });
+
+        if (!foundBatch) {
+          throw new Error("Target KOT batch was not found.");
+        }
+      } else {
+        const targetItem = updatedItems[input.itemIndex];
+        if (!targetItem) {
+          throw new Error("Target item no longer exists in this order.");
+        }
+        editedItemName = targetItem.name;
+        prevQty = targetItem.quantity;
+        prevUnitPrice = targetItem.unitPrice;
+        resolvedNextPrice =
+          input.unitPrice !== undefined &&
+          Number.isFinite(input.unitPrice) &&
+          input.unitPrice >= 0
+            ? Math.round(input.unitPrice * 100) / 100
+            : targetItem.unitPrice;
+
+        if (nextQty <= 0) {
+          updatedItems = updatedItems.filter(
+            (_, idx) => idx !== input.itemIndex,
+          );
+        } else {
+          const trimmedNote = input.specialInstructions?.trim();
+          updatedItems = updatedItems.map((entry, idx) => {
+            if (idx !== input.itemIndex) return entry;
+            const updatedEntry: OrderItem = {
+              ...entry,
+              quantity: nextQty,
+              unitPrice: resolvedNextPrice,
+            };
+            if (trimmedNote) {
+              updatedEntry.specialInstructions = trimmedNote;
+            } else {
+              delete updatedEntry.specialInstructions;
+            }
+            return updatedEntry;
+          });
+        }
+      }
+
+      const anyRemainingActive =
+        updatedItems.some(
+          (i) => i.itemStatus !== "unavailable" && i.itemStatus !== "cancelled",
+        ) ||
+        updatedBatches.some(
+          (b) =>
+            b.status !== "cancelled" &&
+            b.items.some(
+              (i) =>
+                i.itemStatus !== "unavailable" && i.itemStatus !== "cancelled",
+            ),
+        );
+
+      const resolvedStaffName =
+        input.staffName?.trim() ||
+        user?.email?.trim() ||
+        "Staff";
+      const nextEditEntry = {
+        id: `EDIT-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        itemName: editedItemName,
+        action: nextQty <= 0 ? ("removed" as const) : ("edited" as const),
+        previousQty: prevQty,
+        newQty: nextQty,
+        previousUnitPrice: prevUnitPrice,
+        newUnitPrice: nextQty <= 0 ? prevUnitPrice : resolvedNextPrice,
+        reason:
+          input.adminVerification?.reason?.trim() ||
+          input.specialInstructions?.trim() ||
+          "Running order edit",
+        staffName: resolvedStaffName,
+        actorUid: user?.uid || "staff",
+        ...(user?.email ? { actorEmail: user.email } : {}),
+        verifiedByAdmin: Boolean(
+          input.adminVerification?.verifiedByAdmin ?? role === "admin",
+        ),
+        ...(input.adminVerification?.adminVerifierLabel
+          ? { adminVerifierLabel: input.adminVerification.adminVerifierLabel }
+          : {}),
+        editedAt: now,
+      };
+
+      const recalculated = recalculateOrderFinancials({
+        ...latestOrder,
+        items: updatedItems,
+        additionalBatches: updatedBatches,
+        editHistory: [...(latestOrder.editHistory ?? []), nextEditEntry],
+        status: anyRemainingActive ? latestOrder.status : ("cancelled" as const),
+        ...(!anyRemainingActive && latestOrder.paymentStatus !== "paid"
+          ? { paymentStatus: "cancelled" as const }
+          : {}),
+        updatedAt: now,
+      });
+
+      return { recalculated, editedItemName, anyRemainingActive };
+    };
+
+    const ownerUid = targetOrder.ownerUid;
+    let savedOrder: Order;
+    let editedName = "";
+    let stillHasItems = true;
+
+    if (!ownerUid) {
+      const outcome = applyEditTransform(targetOrder);
+      savedOrder = outcome.recalculated;
+      editedName = outcome.editedItemName;
+      stillHasItems = outcome.anyRemainingActive;
+      updateLegacyOrders((prev) =>
+        prev.map((o) => (o.id === input.orderId ? savedOrder : o)),
+      );
+    } else {
+      let capturedName = "";
+      let capturedActive = true;
+      const persisted = await updateFirestoreOrderTransaction(
+        input.orderId,
+        ownerUid,
+        (latestOrder) => {
+          const outcome = applyEditTransform(latestOrder);
+          capturedName = outcome.editedItemName;
+          capturedActive = outcome.anyRemainingActive;
+          const { ownerUid: _omitOwner, ...rest } =
+            outcome.recalculated as FirestoreOrder;
+          void _omitOwner;
+          return {
+            ...rest,
+            ownerUid: latestOrder.ownerUid,
+          } as FirestoreOrder;
+        },
+        db,
+      );
+      savedOrder = persisted;
+      editedName = capturedName;
+      stillHasItems = capturedActive;
+      setFirestoreOrders((prev) =>
+        prev.map((o) => (o.id === input.orderId ? persisted : o)),
+      );
+    }
+
+    if (!stillHasItems && savedOrder.type === "dine-in" && savedOrder.tableId) {
+      try {
+        cancelTableOrder(savedOrder.tableId, savedOrder.id);
+      } catch (err) {
+        console.error(
+          "Smart Cafe: Table cleanup after removing all items failed:",
+          err,
+        );
+      }
+    }
+
+    recordStaffHistoryEvent({
+      dedupeKey: `order-item-edit-${savedOrder.id}-${now}`,
+      category: "order",
+      title: nextQty <= 0 ? "Order Item Removed" : "Order Item Updated",
+      description:
+        nextQty <= 0
+          ? `Removed "${editedName}" from Order #${savedOrder.id}.`
+          : `Updated "${editedName}" (Qty ${nextQty}) on Order #${savedOrder.id}.`,
+      entityId: savedOrder.id,
+    });
+
+    return true;
+  }
+
+  async function processOrderReturnReversal(
+    input: ProcessOrderReturnInput,
+  ): Promise<ProcessOrderReturnResult> {
+    if (role !== "staff" && role !== "admin") {
+      throw new Error(
+        "Only staff or admin accounts can process order reversals.",
+      );
+    }
+
+    if (!user?.uid || user.uid.startsWith("local-")) {
+      throw new Error(
+        "A signed-in Staff or Admin Firebase account is required to reverse orders.",
+      );
+    }
+
+    const reason = input.reason.trim();
+    if (!reason) {
+      throw new Error("Please enter a reason for the return / reversal.");
+    }
+
+    const currentOrder = orders.find((order) => order.id === input.orderId);
+    if (!currentOrder) {
+      throw new Error(`Order #${input.orderId} was not found.`);
+    }
+
+    if (currentOrder.status === "cancelled") {
+      throw new Error(`Order #${currentOrder.id} is already cancelled.`);
+    }
+
+    if (
+      input.scope === "item" &&
+      (!input.selectedItems || input.selectedItems.length === 0)
+    ) {
+      throw new Error(
+        "Select at least one product to reverse, or choose Full Order Reversal.",
+      );
+    }
+
+    const now = new Date().toISOString();
+    const staffUid = user.uid;
+    const staffRole: "admin" | "staff" = role === "admin" ? "admin" : "staff";
+    const ownerUid = currentOrder.ownerUid;
+
+    const applyReversalTransform = (latestOrder: Order) => {
+      if (latestOrder.status === "cancelled") {
+        throw new Error(`Order #${latestOrder.id} is already cancelled.`);
+      }
+
+      const preActiveTotal =
+        (latestOrder.items ?? [])
+          .filter(
+            (i) => i.itemStatus !== "unavailable" && i.itemStatus !== "cancelled",
+          )
+          .reduce((s, i) => s + i.unitPrice * i.quantity, 0) +
+        (latestOrder.additionalBatches ?? [])
+          .filter((b) => b.status !== "cancelled")
+          .reduce(
+            (bs, b) =>
+              bs +
+              b.items
+                .filter(
+                  (i) =>
+                    i.itemStatus !== "unavailable" &&
+                    i.itemStatus !== "cancelled",
+                )
+                .reduce((s, i) => s + i.unitPrice * i.quantity, 0),
+            0,
+          );
+
+      const newCancellationRecords: OrderItemCancellationRecord[] = [];
+      const returnedItemsSummary: Array<{
+        menuItemId: string;
+        name: string;
+        quantity: number;
+      }> = [];
+
+      const reverseLineList = (
+        list: OrderItem[],
+        targetType: "original" | "batch",
+        batchId?: string,
+        itemSelections?: Map<number, number>,
+      ): OrderItem[] => {
+        const nextList: OrderItem[] = [];
+        list.forEach((item, idx) => {
+          const isAlreadyOut =
+            item.itemStatus === "unavailable" || item.itemStatus === "cancelled";
+
+          if (isAlreadyOut) {
+            nextList.push(item);
+            return;
+          }
+
+          const shouldReverseAll = input.scope === "full-order";
+          const requestedQty = itemSelections?.get(idx) ?? 0;
+          const qtyToReverse = shouldReverseAll
+            ? item.quantity
+            : Math.min(item.quantity, Math.max(0, Math.floor(requestedQty)));
+
+          if (qtyToReverse <= 0) {
+            nextList.push(item);
+            return;
+          }
+
+          returnedItemsSummary.push({
+            menuItemId: item.menuItemId,
+            name: item.name,
+            quantity: qtyToReverse,
+          });
+
+          const preTaxAmount =
+            Math.round(item.unitPrice * qtyToReverse * 100) / 100;
+          const gstMult = 1 + (Math.max(0, Number(latestOrder.gstRate) || 0) / 100);
+          const withTaxAmount = Math.round(preTaxAmount * gstMult * 100) / 100;
+
+          const cancellationRecord: OrderItemCancellationRecord = {
+            id: `REV-${crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`,
+            targetType,
+            ...(batchId ? { batchId } : {}),
+            itemIndex: idx,
+            ...(item.lineId ? { lineId: item.lineId } : {}),
+            menuItemId: item.menuItemId,
+            name: item.name,
+            quantity: qtyToReverse,
+            unitPrice: item.unitPrice,
+            itemTotalBeforeTax: preTaxAmount,
+            reason,
+            staffUid,
+            staffRole,
+            markedUnavailableAt: now,
+            customerAcknowledgedAt: now,
+            refundEligibleAmount: withTaxAmount,
+            refundStatus: "none",
+          };
+          newCancellationRecords.push(cancellationRecord);
+
+          const cancelledEntry: OrderItem = {
+            ...item,
+            ...(qtyToReverse < item.quantity
+              ? { lineId: crypto.randomUUID().slice(0, 12) }
+              : {}),
+            quantity: qtyToReverse,
+            itemStatus: "cancelled",
+            cancellationReason: reason,
+            cancelledByUid: staffUid,
+            cancelledByRole: staffRole,
+            cancelledAt: now,
+            customerAcknowledgedAt: now,
+          };
+
+          if (qtyToReverse < item.quantity) {
+            nextList.push({
+              ...item,
+              quantity: item.quantity - qtyToReverse,
+            });
+          }
+          nextList.push(cancelledEntry);
+        });
+        return nextList;
+      };
+
+      const origSelections = new Map<number, number>();
+      const batchSelections = new Map<string, Map<number, number>>();
+      for (const sel of input.selectedItems ?? []) {
+        const qty = sel.returnQuantity ?? Number.MAX_SAFE_INTEGER;
+        if (sel.targetType === "batch" && sel.batchId) {
+          const map = batchSelections.get(sel.batchId) ?? new Map<number, number>();
+          map.set(sel.itemIndex, qty);
+          batchSelections.set(sel.batchId, map);
+        } else {
+          origSelections.set(sel.itemIndex, qty);
+        }
+      }
+
+      const updatedItems = reverseLineList(
+        latestOrder.items ?? [],
+        "original",
+        undefined,
+        origSelections,
+      );
+
+      const updatedBatches = (latestOrder.additionalBatches ?? []).map((batch) => {
+        if (batch.status === "cancelled") return batch;
+        const map = batchSelections.get(batch.id);
+        if (input.scope !== "full-order" && (!map || map.size === 0)) {
+          return batch;
+        }
+        const nextBatchItems = reverseLineList(
+          batch.items,
+          "batch",
+          batch.id,
+          map,
+        );
+        const remainingActiveInBatch = nextBatchItems.some(
+          (entry) =>
+            entry.itemStatus !== "unavailable" &&
+            entry.itemStatus !== "cancelled",
+        );
+        return {
+          ...batch,
+          items: nextBatchItems,
+          status:
+            !remainingActiveInBatch || input.scope === "full-order"
+              ? ("cancelled" as const)
+              : batch.status,
+          updatedAt: now,
+        };
+      });
+
+      if (returnedItemsSummary.length === 0) {
+        throw new Error("No active products selected for reversal.");
+      }
+
+      const anyRemainingActive =
+        updatedItems.some(
+          (i) => i.itemStatus !== "unavailable" && i.itemStatus !== "cancelled",
+        ) ||
+        updatedBatches.some(
+          (b) =>
+            b.status !== "cancelled" &&
+            b.items.some(
+              (i) =>
+                i.itemStatus !== "unavailable" && i.itemStatus !== "cancelled",
+            ),
+        );
+
+      const effectiveScope: "full-order" | "item" =
+        input.scope === "full-order" || !anyRemainingActive
+          ? "full-order"
+          : "item";
+
+      const recalculated = recalculateOrderFinancials({
+        ...latestOrder,
+        items: updatedItems,
+        additionalBatches: updatedBatches,
+      });
+
+      const postActiveTotal =
+        (recalculated.items ?? [])
+          .filter(
+            (i) => i.itemStatus !== "unavailable" && i.itemStatus !== "cancelled",
+          )
+          .reduce((s, i) => s + i.unitPrice * i.quantity, 0) +
+        (recalculated.additionalBatches ?? [])
+          .filter((b) => b.status !== "cancelled")
+          .reduce(
+            (bs, b) =>
+              bs +
+              b.items
+                .filter(
+                  (i) =>
+                    i.itemStatus !== "unavailable" &&
+                    i.itemStatus !== "cancelled",
+                )
+                .reduce((s, i) => s + i.unitPrice * i.quantity, 0),
+            0,
+          );
+
+      const gstFactor = 1 + (Math.max(0, Number(latestOrder.gstRate) || 0) / 100);
+      const cancelledAmountWithTax = Math.max(
+        0,
+        Math.round((preActiveTotal - postActiveTotal) * gstFactor * 100) / 100,
+      );
+
+      const collectedTotal = (() => {
+        const explicitCollected = Number(latestOrder.collectedAmount ?? 0);
+        if (explicitCollected > 0) return explicitCollected;
+        let sum = latestOrder.paymentStatus === "paid" ? latestOrder.totalAmount : 0;
+        for (const b of latestOrder.additionalBatches ?? []) {
+          if (b.status !== "cancelled" && b.paymentStatus === "paid") {
+            sum += b.totalAmount;
+          }
+        }
+        return Math.round(sum * 100) / 100;
+      })();
+
+      const alreadyRefunded = Math.round(Number(latestOrder.refundedAmount ?? 0) * 100) / 100;
+      const maxRemainingRefundable = Math.max(
+        0,
+        Math.round((collectedTotal - alreadyRefunded) * 100) / 100,
+      );
+      const actualRefundAmount = Math.min(
+        maxRemainingRefundable,
+        cancelledAmountWithTax,
+      );
+
+      const nextStatus: OrderStatus =
+        effectiveScope === "full-order" ? "cancelled" : latestOrder.status;
+
+      return {
+        updatedOrder: {
+          ...recalculated,
+          status: nextStatus,
+          ...(effectiveScope === "full-order" && collectedTotal === 0
+            ? { paymentStatus: "cancelled" as const }
+            : {}),
+          itemCancellations: [
+            ...(latestOrder.itemCancellations ?? []),
+            ...newCancellationRecords,
+          ],
+          orderNotes: input.notes?.trim()
+            ? `${latestOrder.orderNotes ? `${latestOrder.orderNotes} · ` : ""}Reversal: ${reason} (${input.notes.trim()})`
+            : `${latestOrder.orderNotes ? `${latestOrder.orderNotes} · ` : ""}Reversal: ${reason}`,
+          updatedAt: now,
+        } as Order,
+        effectiveScope,
+        cancelledAmountWithTax,
+        actualRefundAmount,
+        cancellationRecordIds: newCancellationRecords.map((r) => r.id),
+        returnedItemsSummary,
+        nextStatus,
+      };
+    };
+
+    let savedOrder: Order;
+    let outcome: ReturnType<typeof applyReversalTransform>;
+
+    if (!ownerUid) {
+      const isLegacyLocalOrder = legacyOrders.some(
+        (legacy) => legacy.id === input.orderId,
+      );
+      if (!isLegacyLocalOrder) {
+        throw new Error(
+          "This order has no Firebase owner and cannot be reversed.",
+        );
+      }
+      outcome = applyReversalTransform(currentOrder);
+      const nextOrder: Order = {
+        ...outcome.updatedOrder,
+        ...(outcome.actualRefundAmount > 0
+          ? {
+              refundedAmount:
+                Math.round(
+                  ((Number(currentOrder.refundedAmount ?? 0) || 0) +
+                    outcome.actualRefundAmount) *
+                    100,
+                ) / 100,
+              ...(outcome.effectiveScope === "full-order"
+                ? { paymentStatus: "refunded" as const }
+                : {}),
+            }
+          : {}),
+      };
+      updateLegacyOrders((prev) =>
+        prev.map((o) => (o.id === input.orderId ? nextOrder : o)),
+      );
+      savedOrder = nextOrder;
+    } else {
+      let computedOutcome!: ReturnType<typeof applyReversalTransform>;
+      const persisted = await updateFirestoreOrderTransaction(
+        input.orderId,
+        ownerUid,
+        (latestOrder) => {
+          computedOutcome = applyReversalTransform(latestOrder);
+          const { ownerUid: _omitOwner, ...rest } = computedOutcome.updatedOrder;
+          void _omitOwner;
+          return {
+            ...rest,
+            ownerUid: latestOrder.ownerUid,
+          } as FirestoreOrder;
+        },
+        db,
+      );
+      outcome = computedOutcome;
+      savedOrder = persisted;
+      setFirestoreOrders((prev) =>
+        prev.map((o) => (o.id === input.orderId ? persisted : o)),
+      );
+    }
+
+    let createdRefundId: string | undefined;
+    const resolvedReversalStaff =
+      input.staffName?.trim() ||
+      user?.email?.trim() ||
+      "Staff";
+    const reversalNoteWithStaff = [
+      `Staff: ${resolvedReversalStaff}`,
+      input.notes?.trim() || "",
+    ]
+      .filter(Boolean)
+      .join(" | ");
+
+    if (outcome.actualRefundAmount > 0) {
+      const createdRefund = await createManualRefundRequestInFirestore(
+        {
+          orderId: savedOrder.id,
+          scope: outcome.effectiveScope,
+          cancellationRecordIds: outcome.cancellationRecordIds,
+          customerName: savedOrder.customer?.name || "Guest",
+          originalPaymentReference: savedOrder.paymentReference,
+          refundMethod: input.refundMethod,
+          amount: outcome.actualRefundAmount,
+          reason,
+          notes: reversalNoteWithStaff,
+          actorUid: staffUid,
+          actorEmail: user.email ?? undefined,
+        },
+        db,
+      );
+
+      if (ownerUid) {
+        await completeManualRefundInFirestore(
+          {
+            refundId: createdRefund.id,
+            payoutReference: input.payoutReference?.trim() || undefined,
+            notes: reversalNoteWithStaff,
+            actorUid: staffUid,
+            actorEmail: user.email ?? undefined,
+          },
+          db,
+        );
+      }
+      createdRefundId = createdRefund.id;
+    }
+
+    if (outcome.nextStatus === "cancelled") {
+      try {
+        cleanupGamingForOrder(savedOrder);
+      } catch (err) {
+        console.error("Smart Cafe: Gaming cleanup failed:", err);
+      }
+      try {
+        notifyOrderLifecycle(savedOrder, "cancelled");
+      } catch (err) {
+        console.error("Smart Cafe: Queue cleanup failed:", err);
+      }
+      if (savedOrder.type === "dine-in" && savedOrder.tableId) {
+        try {
+          cancelTableOrder(savedOrder.tableId, savedOrder.id);
+        } catch (err) {
+          console.error("Smart Cafe: Table cleanup on reversal failed:", err);
+        }
+      }
+    }
+
+    recordStaffHistoryEvent({
+      dedupeKey: `order-reversal-${savedOrder.id}-${now}`,
+      category: "order",
+      title:
+        outcome.effectiveScope === "full-order"
+          ? "Order Reversed & Cancelled"
+          : "Product Return / Partial Reversal",
+      description: `By ${resolvedReversalStaff} · Order #${savedOrder.id}: ${outcome.returnedItemsSummary
+        .map((i) => `${i.name} × ${i.quantity}`)
+        .join(", ")} reversed (${reason})${
+        outcome.actualRefundAmount > 0
+          ? ` · Refunded ₹${outcome.actualRefundAmount.toFixed(2)}`
+          : ""
+      }.`,
+      entityId: savedOrder.id,
+    });
+
+    return {
+      orderId: savedOrder.id,
+      scope: outcome.effectiveScope,
+      cancelledAmount: outcome.cancelledAmountWithTax,
+      refundAmount: outcome.actualRefundAmount,
+      refundId: createdRefundId,
+      cancelledOrderStatus: outcome.nextStatus,
+      returnedItems: outcome.returnedItemsSummary,
+    };
+  }
+
+  async function verifyRoomServiceCall(
+    orderId: string,
+    approved: boolean,
+  ): Promise<boolean> {
+    if (role !== "staff" && role !== "admin") {
+      return false;
+    }
+
+    const currentOrder = orders.find((order) => order.id === orderId);
+    if (!currentOrder || currentOrder.type !== "room-service") {
+      return false;
+    }
+
+    const now = new Date().toISOString();
+    const nextStatus: OrderStatus = approved ? "confirmed" : "cancelled";
+    const verifierUid = user?.uid || "staff";
+    const verifierEmail = user?.email || undefined;
+
+    if (!currentOrder.ownerUid || !db) {
+      updateLegacyOrders((previous) =>
+        previous.map((existing) =>
+          existing.id === orderId
+            ? {
+                ...existing,
+                roomCallVerified: approved,
+                roomCallVerifiedByUid: verifierUid,
+                ...(verifierEmail ? { roomCallVerifiedByEmail: verifierEmail } : {}),
+                roomCallVerifiedAt: now,
+                status: nextStatus,
+                updatedAt: now,
+              }
+            : existing,
+        ),
+      );
+      return true;
+    }
+
+    try {
+      const saved = await updateFirestoreOrderTransaction(
+        orderId,
+        currentOrder.ownerUid,
+        (latest) => ({
+          ...latest,
+          roomCallVerified: approved,
+          roomCallVerifiedByUid: verifierUid,
+          ...(verifierEmail ? { roomCallVerifiedByEmail: verifierEmail } : {}),
+          roomCallVerifiedAt: now,
+          status: nextStatus,
+          ...(approved ? {} : { cancellationReason: "Room call verification failed / declined" }),
+          updatedAt: now,
+        }),
+        db,
+      );
+
+      setFirestoreOrders((prev) =>
+        prev.map((entry) => (entry.id === orderId ? saved : entry)),
+      );
+
+      recordStaffHistoryEvent({
+        dedupeKey: `room-verify-${orderId}-${approved ? "ok" : "reject"}-${now}`,
+        category: "order",
+        title: approved
+          ? "Room Service Call Verified"
+          : "Room Service Order Rejected",
+        description: `${saved.roomServiceName || "Partner Room"} · Order #${saved.id}${
+          approved ? " confirmed to Kitchen" : " declined during call verification"
+        }.`,
+        entityId: saved.id,
+      });
+
+      return true;
+    } catch (error) {
+      console.error("Room service call verification failed:", error);
+      return false;
+    }
+  }
+
+  async function dispatchRoomServiceOrder(
+    orderId: string,
+    runnerName: string,
+    markDelivered = false,
+  ): Promise<boolean> {
+    if (role !== "staff" && role !== "admin") {
+      return false;
+    }
+
+    const currentOrder = orders.find((order) => order.id === orderId);
+    if (!currentOrder || currentOrder.type !== "room-service") {
+      return false;
+    }
+
+    const now = new Date().toISOString();
+    const resolvedRunner = runnerName.trim() || currentOrder.roomRunnerName || "Room Runner";
+    const nextDeliveryStatus = markDelivered ? "delivered" : "dispatched";
+
+    if (!currentOrder.ownerUid || !db) {
+      updateLegacyOrders((previous) =>
+        previous.map((existing) =>
+          existing.id === orderId
+            ? {
+                ...existing,
+                roomDeliveryStatus: nextDeliveryStatus,
+                roomRunnerName: resolvedRunner,
+                ...(markDelivered
+                  ? { roomDeliveredAt: now, status: "served" as OrderStatus }
+                  : { roomDispatchedAt: now }),
+                updatedAt: now,
+              }
+            : existing,
+        ),
+      );
+      return true;
+    }
+
+    try {
+      const saved = await updateFirestoreOrderTransaction(
+        orderId,
+        currentOrder.ownerUid,
+        (latest) => ({
+          ...latest,
+          roomDeliveryStatus: nextDeliveryStatus,
+          roomRunnerName: resolvedRunner,
+          ...(markDelivered
+            ? {
+                roomDeliveredAt: now,
+                status:
+                  latest.status !== "completed" && latest.status !== "cancelled"
+                    ? ("served" as OrderStatus)
+                    : latest.status,
+              }
+            : { roomDispatchedAt: now }),
+          updatedAt: now,
+        }),
+        db,
+      );
+
+      setFirestoreOrders((prev) =>
+        prev.map((entry) => (entry.id === orderId ? saved : entry)),
+      );
+
+      recordStaffHistoryEvent({
+        dedupeKey: `room-dispatch-${orderId}-${nextDeliveryStatus}-${now}`,
+        category: "order",
+        title: markDelivered
+          ? "Room Order Delivered"
+          : "Out for Room Delivery",
+        description: `${saved.roomServiceName || "Partner Room"} · Order #${saved.id} (${resolvedRunner}).`,
+        entityId: saved.id,
+      });
+
+      return true;
+    } catch (error) {
+      console.error("Room service dispatch failed:", error);
+      return false;
+    }
+  }
+
+  // ==========================================================
   // PROVIDER VALUE
   // ==========================================================
 
@@ -3952,6 +5232,10 @@ try {
     markPaymentFailed,
     confirmAdditionalPayment,
     completeOrderForTableRelease,
+    modifyRunningOrderItem,
+    processOrderReturnReversal,
+    verifyRoomServiceCall,
+    dispatchRoomServiceOrder,
   };
 
   return (

@@ -285,7 +285,7 @@ export async function prepareInventoryDeductionsInTransaction(
         notes:
           metadata.notes ||
           (metadata.movementType === "pos-sale"
-            ? `POS billing sale (${metadata.orderId})`
+            ? `Counter billing sale (${metadata.orderId})`
             : `Online order sale (${metadata.orderId})`),
         actorUid: metadata.actorUid,
         actorEmail: metadata.actorEmail,

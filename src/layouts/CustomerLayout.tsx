@@ -4,12 +4,14 @@
 // Shared header, navigation, page content and footer.
 //
 
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
+import { ChevronDown } from "lucide-react";
 
 import { useSettings } from "../context/SettingsContext";
 import { useCart } from "../context/CartContext";
 import { useOrder } from "../context/OrderContext";
+import { useRoomQrSession } from "../utils/roomQrSession";
 import WelcomeSplash from "../components/customer/WelcomeSplash";
 
 import "./CustomerLayout.css";
@@ -39,6 +41,15 @@ export default function CustomerLayout() {
   const { itemCount } = useCart();
   const { orders } = useOrder();
   const { pathname } = useLocation();
+  const roomSession = useRoomQrSession();
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const isMoreRouteActive =
+    pathname === "/gallery" ||
+    pathname === "/reserve-table" ||
+    pathname === "/reservations" ||
+    pathname === "/lucky-draw";
 
   const orderNeedingItemAction = orders.find(
     (order) =>
@@ -50,6 +61,32 @@ export default function CustomerLayout() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        moreMenuRef.current &&
+        !moreMenuRef.current.contains(event.target as Node)
+      ) {
+        setMoreOpen(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMoreOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [moreOpen]);
 
   const restaurantName = settings.restaurantName?.trim() || "Aroma Bakery";
   const openingHours =
@@ -73,25 +110,126 @@ export default function CustomerLayout() {
         </Link>
 
         <nav className="customer-nav" aria-label="Customer navigation">
-          <Link to="/">Home</Link>
-          <Link to="/menu">Menu</Link>
-          <Link to="/cart" className="customer-nav-cart">
+          <Link to="/" onClick={() => setMoreOpen(false)}>
+            Home
+          </Link>
+          <Link to="/menu" onClick={() => setMoreOpen(false)}>
+            Menu
+          </Link>
+          <Link
+            to="/cart"
+            className="customer-nav-cart"
+            onClick={() => setMoreOpen(false)}
+          >
             <span>Cart</span>
             {itemCount > 0 && (
               <span className="customer-nav-badge">{itemCount}</span>
             )}
           </Link>
-          <Link to="/orders">Orders</Link>
-          <Link to="/reserve-table">Reserve</Link>
-          <Link to="/reservations">My Reservations</Link>
+          <Link to="/orders" onClick={() => setMoreOpen(false)}>
+            Orders
+          </Link>
 
-          {settings.luckyDrawEnabled && (
-            <Link to="/lucky-draw">Lucky Draw</Link>
-          )}
+          <div className="customer-nav-more" ref={moreMenuRef}>
+            <button
+              type="button"
+              className={`customer-nav-more-btn${isMoreRouteActive || moreOpen ? " is-active" : ""}`}
+              aria-haspopup="menu"
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((prev) => !prev)}
+            >
+              <span>More</span>
+              <ChevronDown
+                size={14}
+                className={moreOpen ? "is-rotated" : undefined}
+              />
+            </button>
+
+            {moreOpen && (
+              <div className="customer-nav-dropdown" role="menu">
+                <Link
+                  to="/gallery"
+                  role="menuitem"
+                  onClick={() => setMoreOpen(false)}
+                >
+                  Gallery
+                </Link>
+                <Link
+                  to="/reserve-table"
+                  role="menuitem"
+                  onClick={() => setMoreOpen(false)}
+                >
+                  Reserve
+                </Link>
+                <Link
+                  to="/reservations"
+                  role="menuitem"
+                  onClick={() => setMoreOpen(false)}
+                >
+                  My Reservations
+                </Link>
+                {settings.luckyDrawEnabled && (
+                  <Link
+                    to="/lucky-draw"
+                    role="menuitem"
+                    onClick={() => setMoreOpen(false)}
+                  >
+                    Lucky Draw
+                  </Link>
+                )}
+              </div>
+            )}
+          </div>
         </nav>
       </header>
 
       <div className="customer-content">
+        {roomSession && (
+          <div
+            role={roomSession.disabledReason ? "alert" : "status"}
+            style={{
+              background: roomSession.disabledReason ? "#fef2f2" : "#eef2ff",
+              borderBottom: roomSession.disabledReason
+                ? "1px solid #fecaca"
+                : "1px solid #c7d2fe",
+              padding: "8px 18px",
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              flexWrap: "wrap",
+              gap: "8px",
+              fontSize: "13px",
+              color: roomSession.disabledReason ? "#991b1b" : "#312e81",
+            }}
+          >
+            {roomSession.disabledReason ? (
+              <span>
+                <strong>Room QR Unavailable:</strong>{" "}
+                {roomSession.disabledReason}
+              </span>
+            ) : (
+              <>
+                <span>
+                  <strong>Room Service Locked:</strong>{" "}
+                  {roomSession.lodgeName
+                    ? `${roomSession.lodgeName} • Room ${roomSession.roomNumber || ""}`
+                    : roomSession.roomServiceName}{" "}
+                  (Orders deliver straight to your room)
+                </span>
+                <Link
+                  to="/menu"
+                  style={{
+                    color: "#4338ca",
+                    fontWeight: 800,
+                    textDecoration: "none",
+                  }}
+                >
+                  Browse Menu →
+                </Link>
+              </>
+            )}
+          </div>
+        )}
         {orderNeedingItemAction && (
           <div
             role="status"
@@ -162,6 +300,7 @@ export default function CustomerLayout() {
             <h3>Explore</h3>
             <div className="customer-footer-links">
               <Link to="/menu">Menu</Link>
+              <Link to="/gallery">Gallery &amp; Guide</Link>
               <Link to="/reserve-table">Reserve a Table</Link>
               <Link to="/orders">My Orders</Link>
               <Link to="/reservations">My Reservations</Link>

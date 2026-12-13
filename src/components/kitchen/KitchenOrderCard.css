@@ -8,8 +8,10 @@
 
 .kitchen-order-card {
   padding: 20px;
-  border: 1px solid rgba(128, 128, 128, 0.25);
-  border-radius: 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05);
 }
 
 
@@ -66,9 +68,10 @@
 
 .kitchen-customer-box {
   margin-top: 16px;
-  padding: 12px;
-  border-radius: 10px;
-  background: rgba(128, 128, 128, 0.08);
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
 }
 
 .kitchen-customer-name {
@@ -100,9 +103,10 @@
 }
 
 .kitchen-item {
-  padding: 12px;
-  border: 1px solid rgba(128, 128, 128, 0.15);
-  border-radius: 10px;
+  padding: 12px 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #f8fafc;
 }
 
 .kitchen-item-main {

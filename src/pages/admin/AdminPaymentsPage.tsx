@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import {
+  ArrowRight,
   Banknote,
   CheckCircle2,
   Clock3,
@@ -68,6 +69,24 @@ function getLocalDateStr(date: Date): string {
   const m = String(date.getMonth() + 1).padStart(2, "0");
   const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
+}
+
+function isoToLocalDateStr(iso: string | undefined): string {
+  if (!iso) return "";
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return iso.slice(0, 10);
+  return getLocalDateStr(parsed);
+}
+
+function formatExactCash(amount: number): string {
+  const num = Number(amount) || 0;
+  const hasDecimals = Math.abs(num - Math.round(num)) > 0.004;
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: hasDecimals ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(num);
 }
 
 function resolveWindow(
@@ -164,6 +183,7 @@ function downloadCsv(filename: string, rows: string[][]) {
 }
 
 export default function AdminPaymentsPage() {
+  const navigate = useNavigate();
   const {
     orders,
     confirmPayment,
@@ -210,7 +230,10 @@ export default function AdminPaymentsPage() {
   const [expenseNotes, setExpenseNotes] = useState("");
   const [withdrawalsInput, setWithdrawalsInput] = useState("0");
   const [withdrawalNotes, setWithdrawalNotes] = useState("");
-  const [actualCashInput, setActualCashInput] = useState("");
+  const [physicalCashInput, setPhysicalCashInput] = useState("");
+  const [onlineCashInput, setOnlineCashInput] = useState("");
+  const [reconStaffName, setReconStaffName] = useState("");
+  const [reconMismatchReason, setReconMismatchReason] = useState("");
   const [drawerNotes, setDrawerNotes] = useState("");
   const [savingDrawer, setSavingDrawer] = useState(false);
 
@@ -555,7 +578,7 @@ export default function AdminPaymentsPage() {
       if (order.status === "cancelled") continue;
       if (
         order.paymentStatus === "paid" &&
-        (order.verifiedAt || order.updatedAt).slice(0, 10) === shiftDate
+        isoToLocalDateStr(order.verifiedAt || order.updatedAt || order.createdAt) === shiftDate
       ) {
         if (order.isSplitPayment && (order.paymentRecords ?? []).length > 0) {
           for (const rec of order.paymentRecords ?? []) {
@@ -573,7 +596,7 @@ export default function AdminPaymentsPage() {
           batch.status !== "cancelled" &&
           batch.paymentStatus === "paid" &&
           batch.paymentMethod === "counter" &&
-          (batch.verifiedAt || batch.updatedAt).slice(0, 10) === shiftDate
+          isoToLocalDateStr(batch.verifiedAt || batch.updatedAt || batch.createdAt) === shiftDate
         ) {
           cashSalesOnline += batch.collectedAmount ?? batch.totalAmount;
         }
@@ -583,7 +606,7 @@ export default function AdminPaymentsPage() {
     for (const tx of posTransactions) {
       if (
         tx.status === "completed" &&
-        tx.createdAt.slice(0, 10) === shiftDate
+        isoToLocalDateStr(tx.createdAt) === shiftDate
       ) {
         cashSalesPos += tx.cashReceived;
       }
@@ -593,7 +616,7 @@ export default function AdminPaymentsPage() {
       if (
         ref.status === "completed" &&
         ref.refundMethod === "cash" &&
-        (ref.completedAt || ref.createdAt).slice(0, 10) === shiftDate
+        isoToLocalDateStr(ref.completedAt || ref.createdAt) === shiftDate
       ) {
         cashRefundsIssued += ref.amount;
       }
@@ -603,18 +626,37 @@ export default function AdminPaymentsPage() {
     const openingCash = Math.max(0, Number(openingCashInput) || 0);
     const expenses = Math.max(0, Number(expensesInput) || 0);
     const withdrawals = Math.max(0, Number(withdrawalsInput) || 0);
-    const expectedClosing =
+    const expectedPhysicalClosing =
       Math.round(
         (openingCash +
-          totalCashSales -
+          cashSalesPos -
           cashRefundsIssued -
           expenses -
           withdrawals) *
           100,
       ) / 100;
-    const actualClosing =
-      actualCashInput.trim() !== "" ? Number(actualCashInput) : expectedClosing;
+    const expectedOnlineClosing = Math.round(cashSalesOnline * 100) / 100;
+    const expectedClosing =
+      Math.round((expectedPhysicalClosing + expectedOnlineClosing) * 100) / 100;
+
+    const hasEnteredPhysical = physicalCashInput.trim() !== "";
+    const hasEnteredOnline = onlineCashInput.trim() !== "";
+    const hasEnteredActual = hasEnteredPhysical || hasEnteredOnline;
+    const parsedPhysical = Number(physicalCashInput);
+    const parsedOnline = Number(onlineCashInput);
+    const actualPhysicalCash =
+      hasEnteredPhysical && Number.isFinite(parsedPhysical)
+        ? Math.round(parsedPhysical * 100) / 100
+        : 0;
+    const actualOnlineCash =
+      hasEnteredOnline && Number.isFinite(parsedOnline)
+        ? Math.round(parsedOnline * 100) / 100
+        : 0;
+    const actualClosing = hasEnteredActual
+      ? Math.round((actualPhysicalCash + actualOnlineCash) * 100) / 100
+      : expectedClosing;
     const difference = Math.round((actualClosing - expectedClosing) * 100) / 100;
+    const hasVariance = Math.abs(difference) > 0.01;
 
     return {
       cashSalesOnline: Math.round(cashSalesOnline * 100) / 100,
@@ -624,9 +666,17 @@ export default function AdminPaymentsPage() {
       openingCash,
       expenses,
       withdrawals,
+      expectedPhysicalClosing,
+      expectedOnlineClosing,
       expectedClosing,
+      actualPhysicalCash,
+      actualOnlineCash,
       actualClosing,
       difference,
+      hasVariance,
+      hasEnteredActual,
+      hasEnteredPhysical,
+      hasEnteredOnline,
     };
   }, [
     orders,
@@ -636,7 +686,8 @@ export default function AdminPaymentsPage() {
     openingCashInput,
     expensesInput,
     withdrawalsInput,
-    actualCashInput,
+    physicalCashInput,
+    onlineCashInput,
   ]);
 
   async function handleCreateRefund(event: React.FormEvent) {
@@ -733,8 +784,24 @@ export default function AdminPaymentsPage() {
     setErrorMessage("");
     setBannerMessage("");
 
-    if (!Number.isFinite(shiftCashSummary.actualClosing)) {
-      setErrorMessage("Please enter a valid Actual Closing Cash count.");
+    if (
+      !shiftCashSummary.hasEnteredPhysical ||
+      !Number.isFinite(Number(physicalCashInput)) ||
+      Number(physicalCashInput) < 0 ||
+      !shiftCashSummary.hasEnteredOnline ||
+      !Number.isFinite(Number(onlineCashInput)) ||
+      Number(onlineCashInput) < 0
+    ) {
+      setErrorMessage(
+        "Please enter valid Physical Cash Counted (₹) and Online Cash Counted (₹).",
+      );
+      return;
+    }
+
+    if (shiftCashSummary.hasVariance && reconMismatchReason.trim().length < 4) {
+      setErrorMessage(
+        "Actual counted cash differs from expected cash. Please enter a mismatch reason.",
+      );
       return;
     }
 
@@ -753,15 +820,25 @@ export default function AdminPaymentsPage() {
         withdrawalNotes: withdrawalNotes.trim() || undefined,
         expectedClosingCash: shiftCashSummary.expectedClosing,
         actualClosingCash: shiftCashSummary.actualClosing,
+        actualPhysicalCash: shiftCashSummary.actualPhysicalCash,
+        actualOnlineCash: shiftCashSummary.actualOnlineCash,
         difference: shiftCashSummary.difference,
+        mismatchReason: shiftCashSummary.hasVariance
+          ? reconMismatchReason.trim()
+          : undefined,
         notes: drawerNotes.trim() || undefined,
         staffUid: user.uid,
+        staffName: reconStaffName.trim() || undefined,
         staffEmail: user.email ?? undefined,
       });
       setBannerMessage(
-        `Saved Cash Drawer Reconciliation ${saved.id} (Difference: ${formatCurrency(saved.difference)}).`,
+        `Saved Cash Drawer Reconciliation ${saved.id} (Difference: ${
+          saved.difference >= 0 ? "+" : ""
+        }${formatExactCash(saved.difference)}).`,
       );
-      setActualCashInput("");
+      setPhysicalCashInput("");
+      setOnlineCashInput("");
+      setReconMismatchReason("");
       setDrawerNotes("");
     } catch (error) {
       setErrorMessage(
@@ -779,7 +856,7 @@ export default function AdminPaymentsPage() {
       [
         "Payment ID",
         "Date",
-        "Reference Order / POS",
+        "Reference Order / Receipt",
         "Channel",
         "Method",
         "Expected",
@@ -796,7 +873,7 @@ export default function AdminPaymentsPage() {
         rec.createdAt,
         rec.orderId,
         rec.targetType === "pos"
-          ? "POS Counter"
+          ? "Counter Billing"
           : rec.targetType === "batch"
             ? "Online Addition Batch"
             : "Online Order",
@@ -937,87 +1014,191 @@ export default function AdminPaymentsPage() {
         </div>
       )}
 
-      {/* Full Financial KPI Grid */}
+      {/* Full Financial KPI Grid (Actionable Cards) */}
       <section className="payments-kpi-grid">
-        <div className="payments-kpi-card">
+        <button
+          type="button"
+          className="payments-kpi-card is-actionable"
+          onClick={() => {
+            setMethodFilter("all");
+            setStatusFilter("all");
+            setActiveTab("transactions");
+          }}
+        >
           <span>Total Gross Sales</span>
           <strong>{formatCurrency(dashboardData.totalGrossSales)}</strong>
-          <small>Online + POS before discounts</small>
-        </div>
+          <small>Online + Counter before discounts</small>
+          <em className="payments-kpi-cta">
+            View Ledger <ArrowRight size={13} />
+          </em>
+        </button>
 
-        <div className="payments-kpi-card">
+        <button
+          type="button"
+          className="payments-kpi-card is-actionable"
+          onClick={() => navigate("/admin/logs")}
+        >
           <span>Discounts Given</span>
           <strong>{formatCurrency(dashboardData.discounts)}</strong>
-          <small>Authorized POS discounts</small>
-        </div>
+          <small>Authorized counter discounts</small>
+          <em className="payments-kpi-cta">
+            Audit Discounts <ArrowRight size={13} />
+          </em>
+        </button>
 
-        <div className="payments-kpi-card success">
+        <button
+          type="button"
+          className="payments-kpi-card success is-actionable"
+          onClick={() => {
+            setMethodFilter("all");
+            setStatusFilter("paid");
+            setActiveTab("transactions");
+          }}
+        >
           <span>Net Collections</span>
           <strong>{formatCurrency(dashboardData.netSales)}</strong>
           <small>Collected minus completed refunds</small>
-        </div>
+          <em className="payments-kpi-cta">
+            View Paid Bills <ArrowRight size={13} />
+          </em>
+        </button>
 
-        <div className="payments-kpi-card">
+        <button
+          type="button"
+          className="payments-kpi-card is-actionable"
+          onClick={() => {
+            setMethodFilter("upi");
+            setStatusFilter("paid");
+            setActiveTab("transactions");
+          }}
+        >
           <span>UPI Collections</span>
           <strong>{formatCurrency(dashboardData.upiCollections)}</strong>
-          <small>Online + POS + Split UPI</small>
-        </div>
+          <small>Online + Billing + Split UPI</small>
+          <em className="payments-kpi-cta">
+            Filter UPI Only <ArrowRight size={13} />
+          </em>
+        </button>
 
-        <div className="payments-kpi-card">
+        <button
+          type="button"
+          className="payments-kpi-card is-actionable"
+          onClick={() => {
+            setMethodFilter("cash");
+            setStatusFilter("paid");
+            setActiveTab("transactions");
+          }}
+        >
           <span>Cash Collections</span>
           <strong>{formatCurrency(dashboardData.cashCollections)}</strong>
-          <small>Counter + POS + Split Cash</small>
-        </div>
+          <small>Counter + Billing + Split Cash</small>
+          <em className="payments-kpi-cta">
+            Filter Cash Only <ArrowRight size={13} />
+          </em>
+        </button>
 
-        <div className="payments-kpi-card">
-          <span>Online vs POS Sales</span>
+        <button
+          type="button"
+          className="payments-kpi-card is-actionable"
+          onClick={() => navigate("/admin/reports")}
+        >
+          <span>Online vs Counter Billing</span>
           <strong>
             {formatCurrency(dashboardData.onlineSales)} /{" "}
             {formatCurrency(dashboardData.posSales)}
           </strong>
           <small>Separated by channel</small>
-        </div>
+          <em className="payments-kpi-cta">
+            Channel Reports <ArrowRight size={13} />
+          </em>
+        </button>
 
-        <div
-          className={`payments-kpi-card ${
+        <button
+          type="button"
+          className={`payments-kpi-card is-actionable ${
             dashboardData.pendingAmount > 0 ? "warn" : ""
           }`}
+          onClick={() => {
+            setStatusFilter("pending");
+            setActiveTab("verifications");
+          }}
         >
           <span>Pending Payments</span>
           <strong>{formatCurrency(dashboardData.pendingAmount)}</strong>
           <small>{dashboardData.pendingQueue.length} waiting approval</small>
-        </div>
+          <em className="payments-kpi-cta">
+            Review &amp; Approve <ArrowRight size={13} />
+          </em>
+        </button>
 
-        <div
-          className={`payments-kpi-card ${
+        <button
+          type="button"
+          className={`payments-kpi-card is-actionable ${
             dashboardData.failedCount > 0 ? "danger" : ""
           }`}
+          onClick={() => {
+            setMethodFilter("all");
+            setStatusFilter("failed");
+            navigate("/admin/orders");
+          }}
         >
           <span>Failed Payments</span>
           <strong>{formatCurrency(dashboardData.failedAmount)}</strong>
           <small>{dashboardData.failedCount} rejected / failed</small>
-        </div>
+          <em className="payments-kpi-cta">
+            Inspect Orders <ArrowRight size={13} />
+          </em>
+        </button>
 
-        <div className="payments-kpi-card">
+        <button
+          type="button"
+          className="payments-kpi-card is-actionable"
+          onClick={() => setActiveTab("refunds")}
+        >
           <span>Refunds Completed</span>
           <strong>{formatCurrency(dashboardData.completedRefundsTotal)}</strong>
           <small>
             Cash: {formatCurrency(dashboardData.completedCashRefunds)} · UPI:{" "}
             {formatCurrency(dashboardData.completedUpiRefunds)}
           </small>
-        </div>
+          <em className="payments-kpi-cta">
+            Open Refunds <ArrowRight size={13} />
+          </em>
+        </button>
 
-        <div className="payments-kpi-card">
+        <button
+          type="button"
+          className="payments-kpi-card is-actionable"
+          onClick={() => {
+            setMethodFilter("all");
+            setStatusFilter("paid");
+            setActiveTab("transactions");
+          }}
+        >
           <span>Split Payments</span>
           <strong>{formatCurrency(dashboardData.splitTotal)}</strong>
           <small>{dashboardData.splitCount} split orders/bills</small>
-        </div>
+          <em className="payments-kpi-cta">
+            View Transactions <ArrowRight size={13} />
+          </em>
+        </button>
 
-        <div className="payments-kpi-card warn">
+        <button
+          type="button"
+          className="payments-kpi-card warn is-actionable"
+          onClick={() =>
+            setActiveTab(
+              dashboardData.pendingQueue.length > 0 ? "verifications" : "refunds",
+            )
+          }
+        >
           <span>Outstanding Balances</span>
           <strong>{formatCurrency(dashboardData.outstandingBalances)}</strong>
           <small>Unpaid bills + pending item refunds</small>
-        </div>
+          <em className="payments-kpi-cta">
+            Resolve Balances <ArrowRight size={13} />
+          </em>
+        </button>
       </section>
 
       {/* Tabs */}
@@ -1251,7 +1432,7 @@ export default function AdminPaymentsPage() {
                       </td>
                       <td>
                         {rec.targetType === "pos"
-                          ? "POS Counter"
+                          ? "Counter Billing"
                           : rec.targetType === "batch"
                             ? "Add-More Batch"
                             : "Online Order"}
@@ -1353,12 +1534,12 @@ export default function AdminPaymentsPage() {
                 >
                   <option value="full-order">Full Order Refund</option>
                   <option value="item">Item-Level Refund</option>
-                  <option value="pos">POS Receipt Refund</option>
+                  <option value="pos">Counter Receipt Refund</option>
                 </select>
               </div>
 
               <div className="payments-field">
-                <label>Order / POS ID (recommended)</label>
+                <label>Order / Receipt ID (recommended)</label>
                 <input
                   type="text"
                   className="payments-input"
@@ -1459,7 +1640,7 @@ export default function AdminPaymentsPage() {
                   <thead>
                     <tr>
                       <th>Refund ID</th>
-                      <th>Order / POS</th>
+                      <th>Order / Receipt</th>
                       <th>Scope</th>
                       <th>Method</th>
                       <th>Amount</th>
@@ -1532,173 +1713,341 @@ export default function AdminPaymentsPage() {
 
       {/* TAB 4: CASH COUNTER RECONCILIATION */}
       {activeTab === "reconciliation" && (
-        <div style={{ display: "grid", gap: "16px" }}>
+        <div style={{ display: "grid", gap: "18px" }}>
           <form className="payments-panel" onSubmit={handleSaveReconciliation}>
-            <h2 style={{ margin: 0, fontSize: "1.1rem" }}>
-              Daily Cash Counter Reconciliation
-            </h2>
-            <p style={{ margin: 0, color: "#57534e", fontSize: "0.86rem" }}>
-              Cash sales and cash refunds for the chosen date populate
-              automatically from verified Online Counter + POS Cash records.
-            </p>
-
-            <div className="payments-reconcile-grid">
-              <div className="payments-field">
-                <label>Shift Date</label>
-                <input
-                  type="date"
-                  className="payments-input"
-                  value={shiftDate}
-                  onChange={(event) => setShiftDate(event.target.value)}
-                  required
-                />
+            <div className="pay-recon-header">
+              <div>
+                <span className="pay-recon-eyebrow">
+                  SHIFT HANDOVER &amp; DRAWER AUDIT
+                </span>
+                <h2 style={{ margin: 0, fontSize: "1.22rem", color: "#0f172a" }}>
+                  Daily Cash Counter Reconciliation
+                </h2>
+                <p style={{ margin: "4px 0 0", color: "#64748b", fontSize: "0.86rem" }}>
+                  Cash sales and cash refunds for the chosen date populate automatically from verified Online Counter + Counter Billing Cash records.
+                </p>
               </div>
-
-              <div className="payments-field">
-                <label>Opening Cash Balance (₹)</label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  className="payments-input"
-                  value={openingCashInput}
-                  onChange={(event) => setOpeningCashInput(event.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="payments-field">
-                <label>Verified Cash Sales (Online + POS)</label>
-                <input
-                  type="text"
-                  readOnly
-                  className="payments-input"
-                  value={`${formatCurrency(shiftCashSummary.totalCashSales)} (Online ${formatCurrency(shiftCashSummary.cashSalesOnline)} + POS ${formatCurrency(shiftCashSummary.cashSalesPos)})`}
-                />
-              </div>
-
-              <div className="payments-field">
-                <label>Completed Cash Refunds (-)</label>
-                <input
-                  type="text"
-                  readOnly
-                  className="payments-input"
-                  value={formatCurrency(shiftCashSummary.cashRefundsIssued)}
-                />
-              </div>
-
-              <div className="payments-field">
-                <label>Approved Expenses (-) (₹)</label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  className="payments-input"
-                  value={expensesInput}
-                  onChange={(event) => setExpensesInput(event.target.value)}
-                />
-              </div>
-
-              <div className="payments-field">
-                <label>Expense Description</label>
-                <input
-                  type="text"
-                  className="payments-input"
-                  placeholder="e.g., Milk, cups, ice"
-                  value={expenseNotes}
-                  onChange={(event) => setExpenseNotes(event.target.value)}
-                />
-              </div>
-
-              <div className="payments-field">
-                <label>Cash Withdrawals / Owner Drop (-) (₹)</label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  className="payments-input"
-                  value={withdrawalsInput}
-                  onChange={(event) => setWithdrawalsInput(event.target.value)}
-                />
-              </div>
-
-              <div className="payments-field">
-                <label>Withdrawal Note</label>
-                <input
-                  type="text"
-                  className="payments-input"
-                  placeholder="e.g., Safe drop"
-                  value={withdrawalNotes}
-                  onChange={(event) => setWithdrawalNotes(event.target.value)}
-                />
-              </div>
-
-              <div className="payments-field">
-                <label>Expected Closing Cash</label>
-                <input
-                  type="text"
-                  readOnly
-                  className="payments-input"
-                  style={{ fontWeight: 700 }}
-                  value={formatCurrency(shiftCashSummary.expectedClosing)}
-                />
-              </div>
-
-              <div className="payments-field">
-                <label>Actual Physical Cash Counted (₹)</label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  className="payments-input"
-                  placeholder={shiftCashSummary.expectedClosing.toFixed(2)}
-                  value={actualCashInput}
-                  onChange={(event) => setActualCashInput(event.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="payments-field">
-                <label>Drawer Difference (Actual - Expected)</label>
-                <input
-                  type="text"
-                  readOnly
-                  className="payments-input"
-                  style={{
-                    fontWeight: 800,
-                    color:
-                      shiftCashSummary.difference === 0
-                        ? "#15803d"
-                        : shiftCashSummary.difference < 0
-                          ? "#b91c1c"
-                          : "#b45309",
-                  }}
-                  value={`${shiftCashSummary.difference >= 0 ? "+" : ""}${formatCurrency(shiftCashSummary.difference)}`}
-                />
-              </div>
-
-              <div className="payments-field">
-                <label>Closing Remarks</label>
-                <input
-                  type="text"
-                  className="payments-input"
-                  placeholder="Shift handover notes"
-                  value={drawerNotes}
-                  onChange={(event) => setDrawerNotes(event.target.value)}
-                />
-              </div>
+              <Link
+                to="/admin/staff"
+                className="payments-btn"
+                style={{ textDecoration: "none" }}
+              >
+                View in Staff Management →
+              </Link>
             </div>
 
-            <div>
-              <button
-                type="submit"
-                className="payments-btn primary"
-                disabled={savingDrawer}
-              >
-                {savingDrawer
-                  ? "Closing Cash Drawer..."
-                  : "Close Counter & Save Reconciliation"}
-              </button>
+            <div className="pay-recon-layout">
+              <div className="pay-recon-inputs">
+                {/* 1. SHIFT & OPENING */}
+                <div className="pay-recon-group">
+                  <div className="pay-recon-group-title">
+                    1. Shift Details &amp; Opening Cash
+                  </div>
+                  <div className="pay-recon-row">
+                    <div className="payments-field">
+                      <label>Shift Date</label>
+                      <input
+                        type="date"
+                        className="payments-input"
+                        value={shiftDate}
+                        onChange={(event) => setShiftDate(event.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <div className="payments-field">
+                      <label>Operator / Staff Name (Optional)</label>
+                      <input
+                        type="text"
+                        className="payments-input"
+                        placeholder={user?.email || "Admin / Cashier name"}
+                        value={reconStaffName}
+                        onChange={(event) => setReconStaffName(event.target.value)}
+                      />
+                    </div>
+
+                    <div className="payments-field">
+                      <label>Opening Cash Balance (₹)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="payments-input"
+                        value={openingCashInput}
+                        onChange={(event) => setOpeningCashInput(event.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 2. DEDUCTIONS */}
+                <div className="pay-recon-group">
+                  <div className="pay-recon-group-title">
+                    2. Approved Expenses &amp; Cash Drops (Optional)
+                  </div>
+                  <div className="pay-recon-row">
+                    <div className="payments-field">
+                      <label>Approved Expenses (-) (₹)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="payments-input"
+                        value={expensesInput}
+                        onChange={(event) => setExpensesInput(event.target.value)}
+                      />
+                    </div>
+
+                    <div className="payments-field">
+                      <label>Expense Description</label>
+                      <input
+                        type="text"
+                        className="payments-input"
+                        placeholder="e.g., Milk, cups, ice"
+                        value={expenseNotes}
+                        onChange={(event) => setExpenseNotes(event.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="pay-recon-row">
+                    <div className="payments-field">
+                      <label>Cash Withdrawals / Owner Drop (-) (₹)</label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="payments-input"
+                        value={withdrawalsInput}
+                        onChange={(event) => setWithdrawalsInput(event.target.value)}
+                      />
+                    </div>
+
+                    <div className="payments-field">
+                      <label>Withdrawal Note</label>
+                      <input
+                        type="text"
+                        className="payments-input"
+                        placeholder="e.g., Safe drop"
+                        value={withdrawalNotes}
+                        onChange={(event) => setWithdrawalNotes(event.target.value)}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. PHYSICAL + ONLINE COUNT */}
+                <div className="pay-recon-group is-highlight">
+                  <div
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: "8px",
+                    }}
+                  >
+                    <span className="pay-recon-group-title">
+                      3. Physical Counter &amp; Online Cash Count
+                    </span>
+                    <button
+                      type="button"
+                      className="pay-recon-fill-btn"
+                      onClick={() => {
+                        setPhysicalCashInput(
+                          shiftCashSummary.expectedPhysicalClosing.toFixed(2),
+                        );
+                        setOnlineCashInput(
+                          shiftCashSummary.expectedOnlineClosing.toFixed(2),
+                        );
+                      }}
+                    >
+                      Fill Exact Expected ({formatExactCash(shiftCashSummary.expectedClosing)})
+                    </button>
+                  </div>
+
+                  <div className="pay-recon-row">
+                    <div className="payments-field">
+                      <label>
+                        Physical Cash Counted (₹) *{" "}
+                        <small style={{ color: "#64748b", fontWeight: 600 }}>
+                          (Expected {formatExactCash(shiftCashSummary.expectedPhysicalClosing)})
+                        </small>
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="payments-input"
+                        style={{ fontWeight: 800 }}
+                        placeholder={shiftCashSummary.expectedPhysicalClosing.toFixed(2)}
+                        value={physicalCashInput}
+                        onChange={(event) => setPhysicalCashInput(event.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <div className="payments-field">
+                      <label>
+                        Online Cash Counted (₹) *{" "}
+                        <small style={{ color: "#64748b", fontWeight: 600 }}>
+                          (Expected {formatExactCash(shiftCashSummary.expectedOnlineClosing)})
+                        </small>
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        className="payments-input"
+                        style={{ fontWeight: 800 }}
+                        placeholder={shiftCashSummary.expectedOnlineClosing.toFixed(2)}
+                        value={onlineCashInput}
+                        onChange={(event) => setOnlineCashInput(event.target.value)}
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="payments-field">
+                    <label>Closing Remarks</label>
+                    <input
+                      type="text"
+                      className="payments-input"
+                      placeholder="Shift handover notes"
+                      value={drawerNotes}
+                      onChange={(event) => setDrawerNotes(event.target.value)}
+                    />
+                  </div>
+
+                  {shiftCashSummary.hasEnteredActual && shiftCashSummary.hasVariance && (
+                    <div
+                      className="payments-field"
+                      style={{
+                        padding: "12px",
+                        borderRadius: "12px",
+                        background: "#fef2f2",
+                        border: "1px solid #fca5a5",
+                      }}
+                    >
+                      <label style={{ color: "#991b1b" }}>
+                        Reason for Cash Difference ({shiftCashSummary.difference >= 0 ? "+" : ""}
+                        {formatExactCash(shiftCashSummary.difference)}) *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        className="payments-input"
+                        placeholder="Explain why Physical + Online cash differs from expected cash"
+                        value={reconMismatchReason}
+                        onChange={(event) => setReconMismatchReason(event.target.value)}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* EXECUTIVE RIGHT AUDIT CARD */}
+              <aside className="pay-recon-summary-card">
+                <div className="pay-recon-summary-banner">
+                  <div>
+                    <small>LIVE SYSTEM DRAWER AUDIT</small>
+                    <strong>{shiftDate}</strong>
+                  </div>
+                  <span className="pay-recon-summary-pill">
+                    Expected {formatExactCash(shiftCashSummary.expectedClosing)}
+                  </span>
+                </div>
+
+                <div className="pay-recon-ledger">
+                  <div className="pay-recon-line">
+                    <span>Opening Cash Balance</span>
+                    <strong>{formatExactCash(shiftCashSummary.openingCash)}</strong>
+                  </div>
+
+                  <div className="pay-recon-line">
+                    <div>
+                      <span>Verified Cash Sales</span>
+                      <div className="pay-recon-subchips">
+                        <span>Online {formatExactCash(shiftCashSummary.cashSalesOnline)}</span>
+                        <span>Counter {formatExactCash(shiftCashSummary.cashSalesPos)}</span>
+                      </div>
+                    </div>
+                    <strong style={{ color: "#0f766e" }}>
+                      +{formatExactCash(shiftCashSummary.totalCashSales)}
+                    </strong>
+                  </div>
+
+                  <div className="pay-recon-line">
+                    <span>Completed Cash Refunds (-)</span>
+                    <strong style={{ color: "#b91c1c" }}>
+                      -{formatExactCash(shiftCashSummary.cashRefundsIssued)}
+                    </strong>
+                  </div>
+
+                  <div className="pay-recon-line">
+                    <span>Approved Expenses &amp; Drops (-)</span>
+                    <strong style={{ color: "#b91c1c" }}>
+                      -{formatExactCash(shiftCashSummary.expenses + shiftCashSummary.withdrawals)}
+                    </strong>
+                  </div>
+                </div>
+
+                <div className="pay-recon-compare-grid">
+                  <div className="pay-recon-compare-box is-expected">
+                    <small>EXPECTED CLOSING CASH</small>
+                    <strong>{formatExactCash(shiftCashSummary.expectedClosing)}</strong>
+                  </div>
+                  <div className="pay-recon-compare-box is-submitted">
+                    <small>SUBMITTED (PHYS + ONLINE)</small>
+                    <strong>
+                      {shiftCashSummary.hasEnteredActual
+                        ? formatExactCash(shiftCashSummary.actualClosing)
+                        : "Enter counts"}
+                    </strong>
+                    {shiftCashSummary.hasEnteredActual && (
+                      <span style={{ fontSize: "0.7rem", color: "#475569", fontWeight: 700 }}>
+                        Phys {formatExactCash(shiftCashSummary.actualPhysicalCash)} · Onl{" "}
+                        {formatExactCash(shiftCashSummary.actualOnlineCash)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div
+                  className={`pay-recon-diff-pill ${
+                    !shiftCashSummary.hasEnteredActual
+                      ? "is-neutral"
+                      : shiftCashSummary.hasVariance
+                        ? "is-variance"
+                        : "is-exact"
+                  }`}
+                >
+                  <span>Drawer Difference (Actual - Expected)</span>
+                  <strong>
+                    {shiftCashSummary.difference >= 0 ? "+" : ""}
+                    {formatExactCash(shiftCashSummary.difference)}
+                  </strong>
+                </div>
+
+                <button
+                  type="submit"
+                  className="payments-btn success"
+                  disabled={savingDrawer}
+                  style={{
+                    margin: "0 18px",
+                    width: "calc(100% - 36px)",
+                    justifyContent: "center",
+                    padding: "13px 16px",
+                    fontSize: "0.94rem",
+                    borderRadius: "12px",
+                  }}
+                >
+                  {savingDrawer
+                    ? "Closing Cash Drawer..."
+                    : "Close Counter & Save Reconciliation"}
+                </button>
+              </aside>
             </div>
           </form>
 
@@ -1724,7 +2073,7 @@ export default function AdminPaymentsPage() {
                       <th>Expected</th>
                       <th>Actual Counted</th>
                       <th>Difference</th>
-                      <th>Closed By</th>
+                      <th>Closed By / Reason</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1736,24 +2085,31 @@ export default function AdminPaymentsPage() {
                             {new Date(rec.closedAt).toLocaleTimeString()}
                           </div>
                         </td>
-                        <td>{formatCurrency(rec.openingCash)}</td>
-                        <td>{formatCurrency(rec.totalCashSales)}</td>
+                        <td>{formatExactCash(rec.openingCash)}</td>
+                        <td>{formatExactCash(rec.totalCashSales)}</td>
                         <td>
-                          {formatCurrency(
+                          {formatExactCash(
                             rec.cashRefundsIssued +
                               rec.approvedExpenses +
                               rec.cashWithdrawals,
                           )}
                         </td>
-                        <td>{formatCurrency(rec.expectedClosingCash)}</td>
+                        <td>{formatExactCash(rec.expectedClosingCash)}</td>
                         <td>
-                          <strong>{formatCurrency(rec.actualClosingCash)}</strong>
+                          <strong>{formatExactCash(rec.actualClosingCash)}</strong>
+                          {(rec.actualPhysicalCash !== undefined ||
+                            rec.actualOnlineCash !== undefined) && (
+                            <div style={{ fontSize: "0.72rem", color: "#64748b" }}>
+                              Phys {formatExactCash(rec.actualPhysicalCash ?? 0)} + Onl{" "}
+                              {formatExactCash(rec.actualOnlineCash ?? 0)}
+                            </div>
+                          )}
                         </td>
                         <td>
                           <strong
                             style={{
                               color:
-                                rec.difference === 0
+                                Math.abs(rec.difference) <= 0.01
                                   ? "#15803d"
                                   : rec.difference < 0
                                     ? "#b91c1c"
@@ -1761,10 +2117,17 @@ export default function AdminPaymentsPage() {
                             }}
                           >
                             {rec.difference >= 0 ? "+" : ""}
-                            {formatCurrency(rec.difference)}
+                            {formatExactCash(rec.difference)}
                           </strong>
                         </td>
-                        <td>{rec.staffEmail || rec.staffUid}</td>
+                        <td>
+                          <strong>{rec.staffName || rec.staffEmail || rec.staffUid}</strong>
+                          {rec.mismatchReason && (
+                            <div style={{ fontSize: "0.74rem", color: "#b91c1c", fontWeight: 700 }}>
+                              Reason: {rec.mismatchReason}
+                            </div>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

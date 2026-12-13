@@ -809,3 +809,34 @@
   border-color: #6b1028;
   color: #6b1028;
 }
+
+/* POS Counter card geometry & emerald/burgundy hierarchy */
+.admin-dashboard .dashboard-heading {
+  padding: 20px 24px;
+  border-radius: 18px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+}
+
+.admin-dashboard .dashboard-action-btn.primary {
+  background: #0f766e;
+  border-color: #0f766e;
+  border-radius: 12px;
+  font-weight: 800;
+  box-shadow: 0 4px 12px rgba(15, 118, 110, 0.18);
+}
+
+.admin-dashboard .dashboard-action-btn.primary:hover {
+  background: #0d5e58;
+  border-color: #0d5e58;
+}
+
+.admin-dashboard .dashboard-filter-bar,
+.admin-dashboard .dashboard-stat-card,
+.admin-dashboard .dashboard-panel {
+  border-radius: 16px;
+  border-color: #e2e8f0;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+}
+

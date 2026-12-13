@@ -1,6 +1,7 @@
 import {
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -16,17 +17,22 @@ import {
   RotateCcw,
   Search,
   Utensils,
+  Volume2,
+  VolumeX,
 } from "lucide-react";
 
 import { useOrder } from "../../context/OrderContext";
 import { useMenu } from "../../context/MenuContext";
 import { useAuth } from "../../context/AuthContext";
-import type { KitchenPrepStatus, KitchenPriority } from "../../types/Order";
+import { useSettings } from "../../context/SettingsContext";
+import { useTable } from "../../context/TableContext";
+import type { KitchenPrepStatus, KitchenPriority, Order } from "../../types/Order";
 import {
   orderRequiresKitchen,
   partitionOrderItemsWithIndex,
 } from "../../utils/kitchenItems";
 import KitchenOrderCard from "../../components/kitchen/KitchenOrderCard";
+import OrderSlipModal from "../../components/orders/OrderSlipModal";
 
 type KitchenViewMode = "active" | "history";
 type KitchenFilter =
@@ -44,6 +50,37 @@ function priorityRank(priority?: KitchenPriority): number {
   return 1;
 }
 
+function playKitchenChime(): void {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const tones = [880, 1174.66];
+    tones.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.14 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.28);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.14);
+      osc.stop(now + idx * 0.14 + 0.3);
+    });
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 900);
+  } catch {
+    // Ignore browser autoplay restrictions
+  }
+}
+
 export default function KitchenPage() {
   const { role } = useAuth();
   const {
@@ -54,11 +91,17 @@ export default function KitchenPage() {
     updateOrderPriority,
   } = useOrder();
   const { getItemById } = useMenu();
+  const { settings } = useSettings();
+  const { getTableById } = useTable();
 
   const [viewMode, setViewMode] = useState<KitchenViewMode>("active");
   const [activeFilter, setActiveFilter] = useState<KitchenFilter>("all");
   const [searchTerm, setSearchTerm] = useState("");
   const [currentTimeMs, setCurrentTimeMs] = useState(() => Date.now());
+  const [kotModalOrder, setKotModalOrder] = useState<Order | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [chimeBanner, setChimeBanner] = useState("");
+  const seenKitchenOrderIdsRef = useRef<Set<string> | null>(null);
 
   // Refresh live ticket wait-time display every 30s cleanly outside render.
   useEffect(() => {
@@ -94,6 +137,33 @@ export default function KitchenPage() {
           : b.id.localeCompare(a.id);
       });
   }, [orders, getItemById]);
+
+  useEffect(() => {
+    const activeIds = new Set(kitchenOrders.map((o) => o.id));
+    if (seenKitchenOrderIdsRef.current === null) {
+      seenKitchenOrderIdsRef.current = activeIds;
+      return;
+    }
+
+    const newlyArrived = kitchenOrders.filter(
+      (order) => !seenKitchenOrderIdsRef.current!.has(order.id),
+    );
+    seenKitchenOrderIdsRef.current = activeIds;
+
+    if (newlyArrived.length > 0) {
+      const latest = newlyArrived[0];
+      setChimeBanner(
+        `New Kitchen Order #${latest.id}${
+          latest.type === "room-service" && latest.roomServiceName
+            ? ` (${latest.roomServiceName} — Call Verified)`
+            : ""
+        }`,
+      );
+      if (soundEnabled) {
+        playKitchenChime();
+      }
+    }
+  }, [kitchenOrders, soundEnabled]);
 
   // History KDS tickets (completed, served, or cancelled kitchen orders)
   const historyOrders = useMemo(() => {
@@ -395,8 +465,68 @@ export default function KitchenPage() {
             <History size={16} />
             Order History ({historyOrders.length})
           </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const next = !soundEnabled;
+              setSoundEnabled(next);
+              if (next) playKitchenChime();
+            }}
+            title="Toggle audible chime for new Kitchen & verified Room Service orders"
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "9px 14px",
+              borderRadius: "9px",
+              border: soundEnabled ? "1px solid #0f766e" : "1px solid #cbd5e1",
+              background: soundEnabled ? "#f0fdfa" : "#f8fafc",
+              color: soundEnabled ? "#0f766e" : "#475569",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+            {soundEnabled ? "Chime On" : "Muted"}
+          </button>
         </div>
       </div>
+
+      {chimeBanner && (
+        <div
+          role="status"
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "10px",
+            marginBottom: "14px",
+            padding: "10px 14px",
+            borderRadius: "10px",
+            background: "#fffbeb",
+            border: "1px solid #f59e0b",
+            color: "#92400e",
+            fontWeight: 700,
+            fontSize: "0.9rem",
+          }}
+        >
+          <span>{chimeBanner}</span>
+          <button
+            type="button"
+            onClick={() => setChimeBanner("")}
+            style={{
+              border: "none",
+              background: "transparent",
+              color: "#92400e",
+              cursor: "pointer",
+              fontWeight: 700,
+            }}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {/* LIVE SEARCH BAR */}
       <div
@@ -636,6 +766,7 @@ export default function KitchenPage() {
                     onMarkItemUnavailable={handleMarkItemUnavailable}
                     onUpdateItemPrepStatus={handleUpdateItemPrepStatus}
                     onChangePriority={handleChangePriority}
+                    onPrintKot={(targetOrder) => setKotModalOrder(targetOrder)}
                   />
                 );
               })}
@@ -672,12 +803,29 @@ export default function KitchenPage() {
                     onStartPreparing={handleStartPreparing}
                     onMarkReady={handleMarkReady}
                     onMarkServed={handleMarkServed}
+                    onPrintKot={(targetOrder) => setKotModalOrder(targetOrder)}
                   />
                 );
               })}
             </div>
           )}
         </div>
+      )}
+
+      {kotModalOrder && (
+        <OrderSlipModal
+          key={`kot-${kotModalOrder.id}`}
+          order={kotModalOrder}
+          settings={settings}
+          tableNumber={
+            kotModalOrder.tableId
+              ? getTableById(kotModalOrder.tableId)?.number ?? kotModalOrder.tableId
+              : undefined
+          }
+          defaultMode="kot"
+          hideBillTab={isRestrictedKitchenRole}
+          onClose={() => setKotModalOrder(null)}
+        />
       )}
     </section>
   );
@@ -705,17 +853,18 @@ function SummaryCard({
       aria-pressed={selected}
       style={{
         width: "100%",
-        padding: "16px",
+        padding: "16px 18px",
         border: selected
           ? `2px solid ${accentColor}`
-          : "1px solid rgba(128,128,128,0.25)",
-        borderRadius: "12px",
-        background: selected ? `${accentColor}12` : "transparent",
-        color: "inherit",
+          : "1px solid #e2e8f0",
+        borderRadius: "16px",
+        background: selected ? `${accentColor}12` : "#ffffff",
+        color: "#0f172a",
         textAlign: "left",
         cursor: "pointer",
         font: "inherit",
-        transition: "border-color 0.15s ease",
+        boxShadow: "0 3px 12px rgba(15, 23, 42, 0.04)",
+        transition: "border-color 0.15s ease, transform 0.14s ease",
       }}
     >
       <div
@@ -762,16 +911,16 @@ function FilterButton({
         display: "inline-flex",
         alignItems: "center",
         gap: "8px",
-        padding: "9px 12px",
+        padding: "9px 14px",
         border: selected
-          ? "1px solid #2563eb"
-          : "1px solid rgba(128,128,128,0.35)",
-        borderRadius: "8px",
-        background: selected ? "rgba(37,99,235,0.12)" : "transparent",
-        color: "inherit",
+          ? "1px solid #0f766e"
+          : "1px solid #cbd5e1",
+        borderRadius: "10px",
+        background: selected ? "#0f766e" : "#ffffff",
+        color: selected ? "#ffffff" : "#0f172a",
         cursor: "pointer",
         font: "inherit",
-        fontWeight: selected ? 700 : 500,
+        fontWeight: selected ? 800 : 600,
       }}
     >
       <span>{label}</span>
@@ -779,13 +928,13 @@ function FilterButton({
       <span
         style={{
           minWidth: "22px",
-          padding: "2px 6px",
+          padding: "2px 7px",
           borderRadius: "20px",
-          background: selected ? "#2563eb" : "rgba(128,128,128,0.18)",
-          color: selected ? "#ffffff" : "inherit",
+          background: selected ? "rgba(255,255,255,0.22)" : "#f1f5f9",
+          color: selected ? "#ffffff" : "#334155",
           textAlign: "center",
           fontSize: "12px",
-          fontWeight: 700,
+          fontWeight: 800,
         }}
       >
         {count}

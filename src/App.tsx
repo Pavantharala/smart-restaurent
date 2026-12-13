@@ -32,6 +32,11 @@ import {
   clearTakeawayQrSession,
   hasTakeawayQrQueryParam,
 } from "./utils/takeawayQrSession";
+import {
+  activateRoomQrSession,
+  clearRoomQrSession,
+} from "./utils/roomQrSession";
+import { getLodgeRoomById } from "./services/roomFirestore";
 
 // =========================================================
 // LAYOUTS
@@ -49,6 +54,7 @@ import AdminLayout from "./layouts/AdminLayout";
 
 const HomePage = lazy(() => import("./pages/customer/HomePage"));
 const MenuPage = lazy(() => import("./pages/customer/MenuPage"));
+const GalleryPage = lazy(() => import("./pages/customer/GalleryPage"));
 const CartPage = lazy(() => import("./pages/customer/CartPage"));
 const OrdersPage = lazy(() => import("./pages/customer/OrdersPage"));
 const ProductDetailsPage = lazy(() => import("./pages/customer/ProductDetailsPage"));
@@ -77,11 +83,14 @@ const KitchenLayout = lazy(() => import("./layouts/KitchenLayout"));
 // =========================================================
 
 const StaffDashboardPage = lazy(() => import("./pages/staff/StaffDashboardPage"));
+const StaffPosPage = lazy(() => import("./pages/staff/StaffPosPage"));
+const StaffItemsPage = lazy(() => import("./pages/staff/StaffItemsPage"));
 const KitchenPage = lazy(() => import("./pages/staff/KitchenPage"));
 const TablesPage = lazy(() => import("./pages/staff/TablesPage"));
 const QueueManagementPage = lazy(() => import("./pages/staff/QueueManagementPage"));
 const StaffReservationsPage = lazy(() => import("./pages/staff/StaffReservationsPage"));
 const StaffHistoryPage = lazy(() => import("./pages/staff/StaffHistoryPage"));
+const StaffOrderReversalPage = lazy(() => import("./pages/staff/StaffOrderReversalPage"));
 
 // =========================================================
 // ADMIN PAGES
@@ -102,13 +111,12 @@ const AdminCustomersPage = lazy(() => import("./pages/admin/AdminCustomersPage")
 const AdminSettingsPage = lazy(() => import("./pages/admin/AdminSettingsPage"));
 const AdminLuckyDrawPage = lazy(() => import("./pages/admin/AdminLuckyDrawPage"));
 const AdminKitchenPage = lazy(() => import("./pages/admin/AdminKitchenPage"));
-const AdminInventoryPage = lazy(() => import("./pages/admin/AdminInventoryPage"));
-const AdminPosPage = lazy(() => import("./pages/admin/AdminPosPage"));
 const AdminPaymentsPage = lazy(() => import("./pages/admin/AdminPaymentsPage"));
 const AdminReviewsPage = lazy(() => import("./pages/admin/AdminReviewsPage"));
 const AdminReservationsQueuePage = lazy(() => import("./pages/admin/AdminReservationsQueuePage"));
 const AdminReportsPage = lazy(() => import("./pages/admin/AdminReportsPage"));
 const AdminStaffPage = lazy(() => import("./pages/admin/AdminStaffPage"));
+const AdminGalleryPage = lazy(() => import("./pages/admin/AdminGalleryPage"));
 const AdminLogsPage = lazy(() => import("./pages/admin/AdminLogsPage"));
 
 // =========================================================
@@ -142,6 +150,16 @@ function PageLoader() {
       Loading Aroma Bakery...
     </main>
   );
+}
+
+function StaffBillingRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={`/staff/billing${search}`} replace />;
+}
+
+function AdminBillingRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={`/admin/billing${search}`} replace />;
 }
 
 // =========================================================
@@ -235,16 +253,79 @@ function QrTableSync() {
 
     lastLocationRef.current = locationKey;
 
-    const qrToken = new URLSearchParams(search).get("table")?.trim();
+    const params = new URLSearchParams(search);
+    const qrToken = params.get("table")?.trim();
+    const roomId = params.get("room")?.trim();
+    const roomName = params.get("roomName")?.trim();
+    const lodgeName = params.get("lodgeName")?.trim();
+    const roomNo = params.get("roomNo")?.trim();
+    const roomToken = params.get("token")?.trim();
+
+    if (roomId && (roomName || (lodgeName && roomNo))) {
+      clearTable();
+      clearTakeawayQrSession();
+      const resolvedServiceName = roomName || `${lodgeName} - Room ${roomNo}`;
+      activateRoomQrSession({
+        roomId,
+        roomServiceName: resolvedServiceName,
+        ...(lodgeName ? { lodgeName } : {}),
+        ...(roomNo ? { roomNumber: roomNo } : {}),
+        ...(roomToken ? { token: roomToken } : {}),
+      });
+
+      void getLodgeRoomById(roomId)
+        .then((liveRoom) => {
+          if (!liveRoom) {
+            activateRoomQrSession({
+              roomId,
+              roomServiceName: resolvedServiceName,
+              ...(lodgeName ? { lodgeName } : {}),
+              ...(roomNo ? { roomNumber: roomNo } : {}),
+              ...(roomToken ? { token: roomToken } : {}),
+              disabledReason:
+                "This Partner Lodge Room QR is no longer active. Please contact Lodge Reception.",
+            });
+            return;
+          }
+          if (liveRoom.isEnabled === false) {
+            activateRoomQrSession({
+              roomId,
+              roomServiceName: liveRoom.roomServiceName || resolvedServiceName,
+              lodgeName: liveRoom.lodgeName,
+              roomNumber: liveRoom.roomNumber,
+              ...(roomToken ? { token: roomToken } : {}),
+              disabledReason: `${liveRoom.roomServiceName} is currently disabled. Please contact Lodge Reception.`,
+            });
+            return;
+          }
+          if (roomToken && liveRoom.qrToken && roomToken !== liveRoom.qrToken) {
+            activateRoomQrSession({
+              roomId,
+              roomServiceName: liveRoom.roomServiceName || resolvedServiceName,
+              lodgeName: liveRoom.lodgeName,
+              roomNumber: liveRoom.roomNumber,
+              ...(roomToken ? { token: roomToken } : {}),
+              disabledReason:
+                "This Room QR code has been rotated or replaced. Please scan the latest QR in your room.",
+            });
+          }
+        })
+        .catch(() => {
+          // Allow session if offline / rules pending
+        });
+      return;
+    }
 
     if (qrToken) {
       clearTakeawayQrSession();
+      clearRoomQrSession();
       setTableFromQrToken(qrToken);
       return;
     }
 
     if (hasTakeawayQrQueryParam(search) || pathname === "/takeaway") {
       clearTable();
+      clearRoomQrSession();
       activateTakeawayQrSession();
     }
   }, [pathname, search, setTableFromQrToken, clearTable]);
@@ -276,6 +357,7 @@ function App() {
             />
 
             <Route path="/menu" element={<MenuPage />} />
+            <Route path="/gallery" element={<GalleryPage />} />
             <Route
               path="/menu/:itemId"
               element={<ProductDetailsPage />}
@@ -349,15 +431,17 @@ function App() {
             <Route path="orders" element={<AdminOrdersPage />} />
             <Route
               path="orders/create"
-              element={<AdminCreateOrderPage />}
+              element={<StaffBillingRedirect />}
             />
             <Route
               path="orders/:orderId"
               element={<AdminOrderDetailsPage />}
             />
-            <Route path="pos" element={<AdminPosPage />} />
+            <Route path="billing" element={<StaffPosPage />} />
+            <Route path="pos" element={<StaffBillingRedirect />} />
 
             <Route path="tables" element={<TablesPage />} />
+            <Route path="items" element={<StaffItemsPage />} />
             <Route path="queue" element={<QueueManagementPage />} />
 
             <Route
@@ -366,6 +450,7 @@ function App() {
             />
 
             <Route path="history" element={<StaffHistoryPage />} />
+            <Route path="reversals" element={<StaffOrderReversalPage />} />
           </Route>
 
           {/* =============================================
@@ -418,8 +503,9 @@ function App() {
 
             {/* Kitchen & operations */}
             <Route path="kitchen" element={<AdminKitchenPage />} />
-            <Route path="inventory" element={<AdminInventoryPage />} />
-            <Route path="pos" element={<AdminPosPage />} />
+            <Route path="inventory" element={<StaffItemsPage />} />
+            <Route path="billing" element={<StaffPosPage />} />
+            <Route path="pos" element={<AdminBillingRedirect />} />
             <Route path="payments" element={<AdminPaymentsPage />} />
             <Route path="reviews" element={<AdminReviewsPage />} />
 
@@ -452,7 +538,8 @@ function App() {
               element={<AdminCustomersPage />}
             />
 
-            {/* Business reports, staff & logs */}
+            {/* Business reports, gallery, staff & logs */}
+            <Route path="gallery" element={<AdminGalleryPage />} />
             <Route path="reports" element={<AdminReportsPage />} />
             <Route path="staff" element={<AdminStaffPage />} />
             <Route path="logs" element={<AdminLogsPage />} />

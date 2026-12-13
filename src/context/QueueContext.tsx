@@ -33,9 +33,18 @@ import {
   validateQueueReservationReference,
 } from "../utils/queueIntegrity";
 import { recordStaffHistoryEvent } from "../utils/staffHistory";
+import {
+  CUSTOMER_BROWSER_DATA_TTL_MS,
+  isWithinCustomerBrowserWindow,
+} from "../utils/browserSessionTtl";
 
 const QUEUE_STORAGE_KEY = "smart-cafe-queue";
 const ORDERS_STORAGE_KEY = "smart-cafe-orders";
+
+interface StoredQueueCache {
+  expiresAt: number;
+  entries: QueueEntry[];
+}
 const ORDER_LIFECYCLE_EVENT = "smart-cafe-order-lifecycle";
 
 const RESERVATION_CANCEL_REQUEST_EVENT =
@@ -245,7 +254,38 @@ export function QueueProvider({ children }: { children: ReactNode }) {
   const [queue, setQueue] = useState<QueueEntry[]>(() => {
     try {
       const saved = localStorage.getItem(QUEUE_STORAGE_KEY);
-      return saved ? normalizeQueue(JSON.parse(saved)) : [];
+      if (!saved) return [];
+
+      const nowMs = Date.now();
+      const parsed = JSON.parse(saved) as
+        | Partial<StoredQueueCache>
+        | unknown[];
+
+      let rawEntries: unknown[] = [];
+      if (
+        parsed &&
+        !Array.isArray(parsed) &&
+        typeof parsed === "object" &&
+        typeof parsed.expiresAt === "number" &&
+        Array.isArray(parsed.entries)
+      ) {
+        if (nowMs > parsed.expiresAt) {
+          localStorage.removeItem(QUEUE_STORAGE_KEY);
+          return [];
+        }
+        rawEntries = parsed.entries;
+      } else {
+        // Legacy untimestamped queue storage is purged when entries are older than 1 hour.
+        rawEntries = Array.isArray(parsed) ? parsed : [];
+      }
+
+      const recent = normalizeQueue(rawEntries).filter((entry) =>
+        isWithinCustomerBrowserWindow(entry.joinedAt, nowMs),
+      );
+      if (recent.length === 0) {
+        localStorage.removeItem(QUEUE_STORAGE_KEY);
+      }
+      return recent;
     } catch (error) {
       console.error("Failed to load Smart Cafe queue:", error);
       return [];
@@ -257,7 +297,11 @@ export function QueueProvider({ children }: { children: ReactNode }) {
 
   const saveQueue = useCallback((updatedQueue: QueueEntry[]): boolean => {
     try {
-      localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(updatedQueue));
+      const payload: StoredQueueCache = {
+        expiresAt: Date.now() + CUSTOMER_BROWSER_DATA_TTL_MS,
+        entries: updatedQueue,
+      };
+      localStorage.setItem(QUEUE_STORAGE_KEY, JSON.stringify(payload));
       return true;
     } catch (error) {
       console.error("Failed to save Smart Cafe queue:", error);
@@ -301,10 +345,13 @@ export function QueueProvider({ children }: { children: ReactNode }) {
         unsubscribeQueue = subscribeToCustomerQueue(
           customerUser.uid,
           (customerQueue) => {
-            if (customerQueue.length === 0) return;
-
-            const merged = [...queueRef.current];
-            customerQueue.forEach((remoteEntry) => {
+            const recentRemote = customerQueue.filter((entry) =>
+              isWithinCustomerBrowserWindow(entry.joinedAt),
+            );
+            const merged = queueRef.current.filter((item) =>
+              isWithinCustomerBrowserWindow(item.joinedAt),
+            );
+            recentRemote.forEach((remoteEntry) => {
               const idx = merged.findIndex((item) => item.id === remoteEntry.id);
               if (idx >= 0) {
                 merged[idx] = remoteEntry;

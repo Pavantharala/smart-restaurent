@@ -4,9 +4,17 @@
 // Phase 32.4 - Payment Configuration + UPI QR Upload
 // =========================================================
 
-import { useState, type ChangeEvent } from "react";
+import { useEffect, useState, type ChangeEvent } from "react";
 
+import { useAuth } from "../../context/AuthContext";
 import { useSettings } from "../../context/SettingsContext";
+import {
+  DEFAULT_ADMIN_SECURITY_CONFIG,
+  recordSecurityAuditLog,
+  saveAdminSecurityConfigInFirestore,
+  subscribeToAdminSecurityConfig,
+} from "../../services/securityFirestore";
+import type { AdminSecurityConfig } from "../../types/Security";
 import type { CafeSettings } from "../../types/Settings";
 
 import "./AdminSettingsPage.css";
@@ -33,6 +41,7 @@ type MealTimeKey =
   | "dinnerEndTime";
 
 export default function AdminSettingsPage() {
+  const { user, role } = useAuth();
   const { settings, updateSettings, resetSettings } = useSettings();
 
   const [draftSettings, setDraftSettings] =
@@ -44,6 +53,92 @@ export default function AdminSettingsPage() {
   const [saved, setSaved] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
   const [validationError, setValidationError] = useState("");
+  const [newSettlementInput, setNewSettlementInput] = useState("");
+  const [settlementSaveMsg, setSettlementSaveMsg] = useState("");
+
+  async function applyCustomSettlementModesUpdate(nextModes: string[]) {
+    const existingChannels = draftSettings.customOrderChannels ?? [];
+    const mergedChannels = Array.from(
+      new Set([...existingChannels, ...nextModes]),
+    );
+    setDraftSettings((current) => ({
+      ...current,
+      customSettlementModes: nextModes,
+      customOrderChannels: mergedChannels,
+    }));
+    const ok = await updateSettings({
+      customSettlementModes: nextModes,
+      customOrderChannels: mergedChannels,
+    });
+    setSettlementSaveMsg(
+      ok
+        ? "Saved! Updated buttons are live inside Counter Settlement & Sales Reports."
+        : "Could not save Counter Settlement options right now.",
+    );
+  }
+
+  // Staff Accounting Controls (Blind Cash Closing, NO Admin PIN)
+  const [securityConfig, setSecurityConfig] = useState<AdminSecurityConfig>(
+    DEFAULT_ADMIN_SECURITY_CONFIG,
+  );
+  const [securitySaving, setSecuritySaving] = useState(false);
+  const [securitySavedMsg, setSecuritySavedMsg] = useState("");
+  const [securityErrorMsg, setSecurityErrorMsg] = useState("");
+
+  useEffect(() => {
+    if (!user?.uid || user.uid.startsWith("local-") || role !== "admin") {
+      return undefined;
+    }
+    const unsub = subscribeToAdminSecurityConfig((cfg) => {
+      setSecurityConfig(cfg);
+    });
+    return unsub;
+  }, [user?.uid, role]);
+
+  async function handleSaveSecurityConfig() {
+    setSecurityErrorMsg("");
+    setSecuritySavedMsg("");
+    if (!user?.uid) {
+      setSecurityErrorMsg("Sign in as Admin to save staff accounting controls.");
+      return;
+    }
+
+    setSecuritySaving(true);
+    try {
+      const savedCfg = await saveAdminSecurityConfigInFirestore(
+        {
+          requireAdminPinForSubmittedBillEdit: false,
+          requireAdminPinForOrderReversal: false,
+          requireAdminPinForPriceOrDiscountOverride: false,
+          maxStaffDiscountPercentWithoutPin: 100,
+          blindCashClosingForStaff: securityConfig.blindCashClosingForStaff,
+          currentConfig: securityConfig,
+        },
+        { uid: user.uid, email: user.email },
+      );
+
+      await recordSecurityAuditLog({
+        actionType: "security-config-updated",
+        severity: "info",
+        summary: "Updated Staff Accounting Controls",
+        reason: `BlindCash=${savedCfg.blindCashClosingForStaff} (Admin PIN verification disabled)`,
+        actorUid: user.uid,
+        actorEmail: user.email,
+        actorRole: "admin",
+        verifiedByAdmin: true,
+        adminVerifierLabel: user.email || "Admin",
+      });
+
+      setSecurityConfig(savedCfg);
+      setSecuritySavedMsg("Staff accounting controls saved.");
+    } catch (err) {
+      setSecurityErrorMsg(
+        err instanceof Error ? err.message : "Could not save accounting controls.",
+      );
+    } finally {
+      setSecuritySaving(false);
+    }
+  }
 
   // ============================================================
   // UPDATE DRAFT SETTINGS
@@ -264,8 +359,8 @@ export default function AdminSettingsPage() {
       return "Enter valid restaurant opening and closing times.";
     }
 
-    if (opening >= closing) {
-      return "Restaurant closing time must be later than opening time.";
+    if (opening === closing) {
+      return "Restaurant opening and closing time cannot be the same.";
     }
 
     const lunchStart = timeToMinutes(values.lunchStartTime);
@@ -846,12 +941,281 @@ export default function AdminSettingsPage() {
           "Restaurant Open",
           draftSettings.restaurantOpen
             ? "The restaurant is marked open."
-            : "The restaurant is marked closed.",
+            : "The restaurant is marked closed (customers & room guests see Closed screen).",
           draftSettings.restaurantOpen,
           (checked) =>
             updateDraft({ restaurantOpen: checked }),
           "Restaurant open",
         )}
+
+        {toggleField(
+          "Enforce Closing Time Automatically",
+          draftSettings.enforceOperatingHours !== false
+            ? `Automatically blocks online & room orders outside ${draftSettings.restaurantOpeningTime} – ${draftSettings.restaurantClosingTime}.`
+            : "Only the manual Restaurant Open toggle controls ordering.",
+          draftSettings.enforceOperatingHours !== false,
+          (checked) =>
+            updateDraft({ enforceOperatingHours: checked }),
+          "Auto-close outside opening and closing time",
+        )}
+
+        {toggleField(
+          "Enable Dine-In Ordering",
+          draftSettings.dineInEnabled
+            ? "Customers & billing staff can place Dine-In table orders."
+            : "Dine-In ordering is disabled across customer checkout & billing.",
+          draftSettings.dineInEnabled,
+          (checked) =>
+            updateDraft({ dineInEnabled: checked }),
+          "Enable dine-in ordering",
+        )}
+
+        {toggleField(
+          "Enable Waiting Lounge",
+          draftSettings.waitingLoungeEnabled
+            ? "Customers & billing staff can place Waiting Lounge queue orders."
+            : "Waiting Lounge ordering is disabled.",
+          draftSettings.waitingLoungeEnabled,
+          (checked) =>
+            updateDraft({ waitingLoungeEnabled: checked }),
+          "Enable waiting lounge ordering",
+        )}
+
+        {toggleField(
+          "Enable Takeaway Ordering",
+          draftSettings.takeawayEnabled
+            ? "Customers & billing staff can place Takeaway / Pick Up orders."
+            : "Takeaway ordering is disabled.",
+          draftSettings.takeawayEnabled,
+          (checked) =>
+            updateDraft({ takeawayEnabled: checked }),
+          "Enable takeaway ordering",
+        )}
+      </section>
+
+      {/* COUNTER SETTLEMENT OPTIONS & FEATURES */}
+
+      <section className="admin-settings-card">
+        <div className="admin-settings-card-header">
+          <h2>Counter Settlement Modes &amp; Features</h2>
+          <p>
+            Configure the payment &amp; platform buttons shown inside the Counter Settlement popup on Admin Billing &amp; Staff Billing.
+          </p>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "12px",
+          }}
+        >
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+            <span
+              style={{
+                padding: "7px 12px",
+                borderRadius: "10px",
+                background: "#f1f5f9",
+                border: "1px solid #cbd5e1",
+                fontSize: "0.82rem",
+                fontWeight: 700,
+                color: "#0f172a",
+              }}
+            >
+              💵 Cash Payment (Built-in)
+            </span>
+            <span
+              style={{
+                padding: "7px 12px",
+                borderRadius: "10px",
+                background: "#f1f5f9",
+                border: "1px solid #cbd5e1",
+                fontSize: "0.82rem",
+                fontWeight: 700,
+                color: "#0f172a",
+              }}
+            >
+              📱 Store UPI QR (Built-in)
+            </span>
+            <span
+              style={{
+                padding: "7px 12px",
+                borderRadius: "10px",
+                background: "#f1f5f9",
+                border: "1px solid #cbd5e1",
+                fontSize: "0.82rem",
+                fontWeight: 700,
+                color: "#0f172a",
+              }}
+            >
+              🔀 Split (Cash + UPI) (Built-in)
+            </span>
+
+            {(draftSettings.customSettlementModes ?? ["Zomato", "Paytm"]).map(
+              (modeName) => {
+                const icon =
+                  modeName.toLowerCase().includes("zomato") ||
+                  modeName.toLowerCase().includes("swiggy")
+                    ? "🍽️"
+                    : "💳";
+                return (
+                  <span
+                    key={`settle-cfg-${modeName}`}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "7px",
+                      padding: "7px 12px",
+                      borderRadius: "10px",
+                      background: "#f0fdfa",
+                      border: "1px solid #99f6e4",
+                      color: "#0f766e",
+                      fontSize: "0.82rem",
+                      fontWeight: 800,
+                    }}
+                  >
+                    {icon} {modeName}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${modeName}`}
+                      style={{
+                        border: "none",
+                        background: "transparent",
+                        color: "#991b1b",
+                        cursor: "pointer",
+                        fontWeight: 800,
+                        padding: 0,
+                        lineHeight: 1,
+                      }}
+                      onClick={() => {
+                        const nextModes = (
+                          draftSettings.customSettlementModes ?? ["Zomato", "Paytm"]
+                        ).filter((m) => m !== modeName);
+                        void applyCustomSettlementModesUpdate(nextModes);
+                      }}
+                    >
+                      ×
+                    </button>
+                  </span>
+                );
+              },
+            )}
+          </div>
+
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <input
+              type="text"
+              className="admin-settings-input"
+              style={{ flex: "1 1 220px", maxWidth: "340px" }}
+              placeholder="Add button (e.g. Zomato, Paytm, Swiggy, Card)"
+              value={newSettlementInput}
+              onChange={(event) => {
+                setNewSettlementInput(event.target.value);
+                setSettlementSaveMsg("");
+              }}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter") return;
+                event.preventDefault();
+                const cleaned = newSettlementInput.trim().slice(0, 32);
+                if (!cleaned) return;
+                const existing =
+                  draftSettings.customSettlementModes ?? ["Zomato", "Paytm"];
+                if (existing.some((m) => m.toLowerCase() === cleaned.toLowerCase())) {
+                  setNewSettlementInput("");
+                  return;
+                }
+                void applyCustomSettlementModesUpdate([...existing, cleaned]);
+                setNewSettlementInput("");
+              }}
+            />
+            <button
+              type="button"
+              className="admin-settings-button admin-settings-button-primary"
+              onClick={() => {
+                const cleaned = newSettlementInput.trim().slice(0, 32);
+                if (!cleaned) return;
+                const existing =
+                  draftSettings.customSettlementModes ?? ["Zomato", "Paytm"];
+                if (existing.some((m) => m.toLowerCase() === cleaned.toLowerCase())) {
+                  setNewSettlementInput("");
+                  return;
+                }
+                void applyCustomSettlementModesUpdate([...existing, cleaned]);
+                setNewSettlementInput("");
+              }}
+            >
+              + Add Settlement Button
+            </button>
+          </div>
+
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+            <span style={{ fontSize: "0.78rem", color: "#6b7280", fontWeight: 600 }}>
+              Quick Add:
+            </span>
+            {["Zomato", "Paytm", "Swiggy", "PhonePe", "Card / POS"].map((preset) => {
+              const alreadyAdded = (
+                draftSettings.customSettlementModes ?? ["Zomato", "Paytm"]
+              ).some((m) => m.toLowerCase() === preset.toLowerCase());
+              return (
+                <button
+                  key={`preset-settle-${preset}`}
+                  type="button"
+                  disabled={alreadyAdded}
+                  className="admin-settings-button"
+                  style={{
+                    padding: "5px 11px",
+                    fontSize: "0.78rem",
+                    opacity: alreadyAdded ? 0.55 : 1,
+                  }}
+                  onClick={() => {
+                    const existing =
+                      draftSettings.customSettlementModes ?? ["Zomato", "Paytm"];
+                    if (alreadyAdded) return;
+                    void applyCustomSettlementModesUpdate([...existing, preset]);
+                  }}
+                >
+                  {alreadyAdded ? `✓ ${preset}` : `+ ${preset}`}
+                </button>
+              );
+            })}
+          </div>
+
+          {toggleField(
+            "Enable Extra Settlement Discount Box",
+            "Allow cashiers/admin to enter a quick discount adjustment (₹) inside the Counter Settlement popup.",
+            draftSettings.settlementFeatures?.enableExtraDiscount ?? true,
+            (checked) => {
+              const nextFeatures = {
+                ...draftSettings.settlementFeatures,
+                enableExtraDiscount: checked,
+              };
+              updateDraft({ settlementFeatures: nextFeatures });
+              void updateSettings({ settlementFeatures: nextFeatures });
+            },
+            "Enable extra settlement discount box",
+          )}
+
+          {toggleField(
+            "Enable Parcel / Packing Charge Box",
+            "Allow adding a Parcel / Packaging Charge (₹) inside the Counter Settlement popup for Quick Bills.",
+            draftSettings.settlementFeatures?.enableParcelCharge ?? false,
+            (checked) => {
+              const nextFeatures = {
+                ...draftSettings.settlementFeatures,
+                enableParcelCharge: checked,
+              };
+              updateDraft({ settlementFeatures: nextFeatures });
+              void updateSettings({ settlementFeatures: nextFeatures });
+            },
+            "Enable parcel charge box",
+          )}
+
+          {settlementSaveMsg && (
+            <p style={{ margin: 0, fontSize: "0.82rem", fontWeight: 700, color: "#0f766e" }}>
+              ✓ {settlementSaveMsg}
+            </p>
+          )}
+        </div>
       </section>
 
       {/* GST CONFIGURATION */}
@@ -1299,6 +1663,51 @@ export default function AdminSettingsPage() {
             updateDraft({ luckyDrawEnabled: checked }),
           "Enable Lucky Draw",
         )}
+      </section>
+
+      {/* STAFF ACCOUNTING CONTROLS */}
+
+      <section className="admin-settings-card">
+        <div className="admin-settings-card-header">
+          <h2>Staff Accounting Controls</h2>
+          <p>
+            Staff edits and reversals log mandatory Staff Name &amp; Reason directly for Admin accounting without requiring an Admin PIN. Use blind cash closing below to prevent till manipulation.
+          </p>
+        </div>
+
+        {toggleField(
+          "Blind Cash Drawer Closing for Staff",
+          "Hide expected system cash & variance from Staff while they enter physical drawer cash at shift close; only Admin sees variance.",
+          securityConfig.blindCashClosingForStaff,
+          (checked) =>
+            setSecurityConfig((prev) => ({
+              ...prev,
+              blindCashClosingForStaff: checked,
+            })),
+          "Enable blind cash drawer closing for staff",
+        )}
+
+        {securityErrorMsg && (
+          <div className="admin-settings-error" role="alert">
+            {securityErrorMsg}
+          </div>
+        )}
+        {securitySavedMsg && (
+          <div className="admin-settings-success" role="status">
+            {securitySavedMsg}
+          </div>
+        )}
+
+        <div style={{ display: "flex", justifyContent: "flex-end", marginTop: "10px" }}>
+          <button
+            className="admin-settings-button admin-settings-button-primary"
+            type="button"
+            disabled={securitySaving}
+            onClick={() => void handleSaveSecurityConfig()}
+          >
+            {securitySaving ? "Saving Controls..." : "Save Accounting Controls"}
+          </button>
+        </div>
       </section>
 
       {/* SAVE SETTINGS */}

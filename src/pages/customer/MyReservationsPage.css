@@ -215,4 +215,193 @@
   .my-reservations-page .details-grid {
     grid-template-columns: 1fr;
   }
+
+  .my-reservations-page .reservation-continue-form {
+    flex-direction: column;
+  }
+
+  .my-reservations-page .reservation-continue-form .button,
+  .my-reservations-page .reservation-card-actions .button {
+    width: 100%;
+  }
+}
+
+/* Continue with Reservation ID Card */
+.my-reservations-page .reservation-continue-card {
+  margin-bottom: 22px;
+  border-color: #d7c3ab;
+  background: linear-gradient(135deg, #fffdf9 0%, #faf3ea 100%);
+}
+
+.my-reservations-page .reservation-continue-eyebrow {
+  display: inline-block;
+  margin-bottom: 4px;
+  color: #8a5a38;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.my-reservations-page .reservation-continue-header h2 {
+  margin: 0 0 6px;
+  color: #30251e;
+  font-size: 20px;
+  font-weight: 800;
+}
+
+.my-reservations-page .reservation-continue-header p {
+  margin: 0 0 16px;
+  color: #6b5e51;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.my-reservations-page .reservation-continue-form {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.my-reservations-page .reservation-continue-input-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid #d9cbb8;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #82766d;
+}
+
+.my-reservations-page .reservation-continue-input-wrap:focus-within {
+  border-color: #8a5a38;
+  box-shadow: 0 0 0 3px rgba(138, 90, 56, 0.12);
+}
+
+.my-reservations-page .reservation-continue-input-wrap input {
+  width: 100%;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #1d1a17;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.my-reservations-page .reservation-lookup-result {
+  margin-top: 14px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid #dfd4c8;
+  background: #ffffff;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.my-reservations-page .reservation-lookup-result p {
+  margin: 6px 0 0;
+  color: #5b5046;
+}
+
+.my-reservations-page .reservation-lookup-result.status-checked-in {
+  border-color: #86efac;
+  background: #f0fdf4;
+  color: #14532d;
+}
+
+.my-reservations-page .reservation-lookup-result.status-pending,
+.my-reservations-page .reservation-lookup-result.status-confirmed,
+.my-reservations-page .reservation-lookup-result.status-waiting {
+  border-color: #fcd34d;
+  background: #fffbeb;
+  color: #78350f;
+}
+
+.my-reservations-page .reservation-lookup-result.status-not-found,
+.my-reservations-page .reservation-lookup-result.status-cancelled,
+.my-reservations-page .reservation-lookup-result.status-no-show {
+  border-color: #fca5a5;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.my-reservations-page .reservation-lookup-verified {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+}
+
+.my-reservations-page .reservation-lookup-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.my-reservations-page .reservation-lookup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.my-reservations-page .reservation-id-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.my-reservations-page .reservation-inline-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid #dfd4c8;
+  background: #faf5ef;
+  color: #493322;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.my-reservations-page .reservation-card-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 14px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  border: 1px solid #f59e0b;
+  background: #fffbeb;
+  color: #78350f;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.my-reservations-page .reservation-card-checkedin-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 14px;
+  padding: 10px 13px;
+  border-radius: 10px;
+  border: 1px solid #86efac;
+  background: #f0fdf4;
+  color: #166534;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.my-reservations-page .reservation-card-notice svg,
+.my-reservations-page .reservation-card-checkedin-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
 }

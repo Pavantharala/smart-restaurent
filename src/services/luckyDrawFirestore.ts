@@ -25,6 +25,7 @@ const ELIGIBLE_ORDER_TYPES: OrderType[] = [
   "dine-in",
   "waiting-lounge",
   "takeaway",
+  "room-service",
 ];
 
 export interface FirestoreLuckyDrawEntry {
@@ -141,7 +142,10 @@ export async function createFirestoreLuckyDrawEntry(
   ownerUid: string,
   firestore: Firestore = customerDb,
 ): Promise<number> {
-  const normalizedOrderId = orderId.trim();
+  const rawTrimmed = orderId.trim();
+  const normalizedOrderId = /^(ar|sc)/i.test(rawTrimmed)
+    ? rawTrimmed.toUpperCase()
+    : rawTrimmed;
 
   if (!normalizedOrderId || !ownerUid) {
     throw new Error("Order ID and account are required.");
@@ -227,9 +231,32 @@ export async function createFirestoreLuckyDrawEntry(
     }
 
     if (order.ownerUid !== ownerUid) {
-      throw new Error(
-        "This order does not belong to your account.",
-      );
+      let authorizedByReservation = false;
+
+      if (
+        typeof order.reservationId === "string" &&
+        order.reservationId.trim()
+      ) {
+        const reservationRef = doc(
+          firestore,
+          "reservations",
+          order.reservationId.trim(),
+        );
+        const reservationSnap = await transaction.get(reservationRef);
+        if (
+          reservationSnap.exists() &&
+          reservationSnap.data().ownerUid === ownerUid
+        ) {
+          authorizedByReservation = true;
+        }
+      }
+
+      // Allow counter POS receipts (ownerUid belongs to staff/admin) through to server rule validation
+      if (!authorizedByReservation && order.type !== "takeaway" && order.type !== "dine-in" && order.type !== "waiting-lounge" && order.type !== "room-service") {
+        throw new Error(
+          "This order does not belong to your account.",
+        );
+      }
     }
 
     if (

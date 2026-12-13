@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 
 import { useMenu } from "../../context/MenuContext";
+import { useInventory } from "../../context/InventoryContext";
 import { useSettings } from "../../context/SettingsContext";
 import {
   formatCategoryName,
@@ -57,6 +58,7 @@ type AvailabilityFilter =
 type CategoryFilter =
   | "all"
   | "__todays_special__"
+  | "__least_stock__"
   | MenuCategory;
 
 // ============================================================
@@ -76,14 +78,16 @@ export default function AdminMenuPage() {
 
   const {
     menuItems,
+    updateMenuItem,
     toggleMenuItemAvailability,
     toggleTodaysSpecial,
     deleteMenuItem,
-    migrateLocalMenuToFirestore,
+    makeAllMenuItemsAvailable,
   } = useMenu();
+  const { getInventoryForItem } = useInventory();
   const { settings, updateSettings } = useSettings();
 
-  const [isMigrating, setIsMigrating] = useState(false);
+  const [isMakingAllAvailable, setIsMakingAllAvailable] = useState(false);
 
   // Admin category manager state
   const [showCategoryManager, setShowCategoryManager] = useState(false);
@@ -181,13 +185,20 @@ export default function AdminMenuPage() {
           // CATEGORY
           // --------------------------------------------------
 
+          const inv = getInventoryForItem(item.id);
+          const isLeastStock = Boolean(
+            inv?.trackInventory && inv.stockQuantity <= inv.lowStockThreshold,
+          );
+
           const matchesCategory =
             categoryFilter === "all"
               ? true
               : categoryFilter === "__todays_special__"
                 ? item.isTodaysSpecial === true ||
                   item.category === "specials"
-                : item.category === categoryFilter;
+                : categoryFilter === "__least_stock__"
+                  ? isLeastStock
+                  : item.category === categoryFilter;
 
           if (!matchesCategory) {
             return false;
@@ -196,6 +207,7 @@ export default function AdminMenuPage() {
           if (
             categoryFilter !== "all" &&
             categoryFilter !== "__todays_special__" &&
+            categoryFilter !== "__least_stock__" &&
             subCategoryFilter !== "all" &&
             inferSubCategory(item) !== subCategoryFilter
           ) {
@@ -221,6 +233,7 @@ export default function AdminMenuPage() {
       );
     }, [
       menuItems,
+      getInventoryForItem,
       searchTerm,
       categoryFilter,
       subCategoryFilter,
@@ -279,41 +292,29 @@ const handleDelete = async (
 };
 
 // ==========================================================
-// INITIAL MENU MIGRATION
+// MAKE ALL MENU ITEMS AVAILABLE
 // ==========================================================
 
-const handleMenuMigration = async () => {
-  if (isMigrating) return;
+const handleMakeAllAvailable = async () => {
+  if (isMakingAllAvailable) return;
 
-  const confirmed = window.confirm(
-    "Sync all Aroma Bakery PDF menu items to Firestore?\n\n" +
-      "Only missing documents will be created.\n" +
-      "Existing Firestore documents will NOT be overwritten.\n\n" +
-      "Continue?",
-  );
-
-  if (!confirmed) return;
-
-  setIsMigrating(true);
-
+  setIsMakingAllAvailable(true);
   try {
-    const result = await migrateLocalMenuToFirestore();
-
+    const updatedCount = await makeAllMenuItemsAvailable();
     window.alert(
-      `Aroma Bakery menu sync completed.\n\n` +
-        `Created: ${result.created}\n` +
-        `Skipped (already in cloud): ${result.skipped}`,
+      updatedCount > 0
+        ? `${updatedCount} menu item(s) marked as Available.`
+        : "All menu items are already Available.",
     );
   } catch (error) {
-    console.error("Menu migration failed:", error);
-
+    console.error("Failed to mark all menu items available:", error);
     window.alert(
       error instanceof Error
         ? error.message
-        : "Menu migration failed. Please try again.",
+        : "Unable to update menu availability. Please try again.",
     );
   } finally {
-    setIsMigrating(false);
+    setIsMakingAllAvailable(false);
   }
 };
 
@@ -381,6 +382,46 @@ const handleRemoveCustomCategory = async (categoryId: string) => {
     (cat) => cat.id !== categoryId,
   );
   await updateSettings({ customCategories: nextCustom });
+};
+
+const disabledCategoriesSet = useMemo(
+  () =>
+    new Set(
+      (settings.disabledCategories ?? []).map((c) => c.trim().toLowerCase()),
+    ),
+  [settings.disabledCategories],
+);
+
+const handleToggleCategoryEnabled = async (
+  categoryId: string,
+  enable: boolean,
+) => {
+  setIsSavingCategory(true);
+  try {
+    const normalized = categoryId.trim().toLowerCase();
+    const currentDisabled = (settings.disabledCategories ?? []).map((c) =>
+      c.trim().toLowerCase(),
+    );
+    const nextDisabled = enable
+      ? currentDisabled.filter((c) => c !== normalized)
+      : Array.from(new Set([...currentDisabled, normalized]));
+
+    await updateSettings({ disabledCategories: nextDisabled });
+
+    for (const item of menuItems) {
+      if (item.category.toLowerCase() === normalized && item.isAvailable !== enable) {
+        await updateMenuItem(item.id, { isAvailable: enable });
+      }
+    }
+  } catch (error) {
+    window.alert(
+      error instanceof Error
+        ? error.message
+        : "Unable to update category availability.",
+    );
+  } finally {
+    setIsSavingCategory(false);
+  }
 };
 
   // ==========================================================
@@ -496,20 +537,53 @@ const handleRemoveCustomCategory = async (categoryId: string) => {
 
           <button
             type="button"
-            onClick={handleMenuMigration}
-            disabled={isMigrating || menuItems.length === 0}
+            onClick={() => setCategoryFilter("__least_stock__")}
             style={{
               padding: "12px 18px",
-              border: "1px solid #2563eb",
+              border: "1px solid #dc2626",
               borderRadius: "8px",
-              cursor: isMigrating ? "not-allowed" : "pointer",
+              cursor: "pointer",
               fontWeight: 700,
-              opacity: isMigrating ? 0.6 : 1,
+              background:
+                categoryFilter === "__least_stock__" ? "#fee2e2" : "#fff",
+              color: "#b91c1c",
             }}
           >
-            {isMigrating
-              ? "Syncing Menu..."
-              : "Sync Aroma Menu to Cloud"}
+            ⚠ Least Stock (
+            {
+              menuItems.filter((item) => {
+                const inv = getInventoryForItem(item.id);
+                return Boolean(
+                  inv?.trackInventory && inv.stockQuantity <= inv.lowStockThreshold,
+                );
+              }).length
+            }
+            )
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleMakeAllAvailable()}
+            disabled={isMakingAllAvailable || unavailableCount === 0}
+            style={{
+              padding: "12px 18px",
+              border: "1px solid #16a34a",
+              borderRadius: "8px",
+              cursor:
+                isMakingAllAvailable || unavailableCount === 0
+                  ? "not-allowed"
+                  : "pointer",
+              fontWeight: 700,
+              background: unavailableCount === 0 ? "#f0fdf4" : "#16a34a",
+              color: unavailableCount === 0 ? "#166534" : "#fff",
+              opacity: isMakingAllAvailable ? 0.65 : 1,
+            }}
+          >
+            {isMakingAllAvailable
+              ? "Updating..."
+              : unavailableCount === 0
+                ? "✓ All Items Available"
+                : `✓ Make All Available (${unavailableCount})`}
           </button>
         </div>
       </div>
@@ -601,6 +675,7 @@ const handleRemoveCustomCategory = async (categoryId: string) => {
               const isCustom = (settings.customCategories ?? []).some(
                 (c) => c.id === cat.id,
               );
+              const isDisabled = disabledCategoriesSet.has(cat.id.toLowerCase());
               return (
                 <span
                   key={cat.id}
@@ -610,13 +685,34 @@ const handleRemoveCustomCategory = async (categoryId: string) => {
                     gap: "6px",
                     padding: "5px 10px",
                     borderRadius: "999px",
-                    border: "1px solid rgba(146, 64, 14, 0.25)",
-                    background: "#fff",
+                    border: isDisabled
+                      ? "1px solid rgba(185, 28, 28, 0.35)"
+                      : "1px solid rgba(22, 163, 74, 0.35)",
+                    background: isDisabled ? "#fef2f2" : "#ffffff",
                     fontSize: "13px",
                     fontWeight: 600,
                   }}
                 >
                   {cat.icon} {cat.name}
+                  <button
+                    type="button"
+                    disabled={isSavingCategory}
+                    onClick={() =>
+                      void handleToggleCategoryEnabled(cat.id, isDisabled)
+                    }
+                    style={{
+                      border: "none",
+                      borderRadius: "999px",
+                      padding: "2px 8px",
+                      fontSize: "11px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                      background: isDisabled ? "#16a34a" : "#dc2626",
+                      color: "#fff",
+                    }}
+                  >
+                    {isDisabled ? "Enable" : "Disable"}
+                  </button>
                   {isCustom && (
                     <button
                       type="button"
@@ -864,6 +960,7 @@ const handleRemoveCustomCategory = async (categoryId: string) => {
         >
           <option value="all">All Categories</option>
           <option value="__todays_special__">★ Today&apos;s Special Only</option>
+          <option value="__least_stock__">⚠ Least Stock (At Limit)</option>
           {allCategories.map(
             (cat) => (
               <option
@@ -877,7 +974,8 @@ const handleRemoveCustomCategory = async (categoryId: string) => {
         </select>
 
         {categoryFilter !== "all" &&
-          categoryFilter !== "__todays_special__" && (
+          categoryFilter !== "__todays_special__" &&
+          categoryFilter !== "__least_stock__" && (
             <select
               value={subCategoryFilter}
               onChange={(event) => setSubCategoryFilter(event.target.value)}

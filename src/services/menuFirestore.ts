@@ -7,6 +7,7 @@ import {
   runTransaction,
   serverTimestamp,
   setDoc,
+  writeBatch,
   type Unsubscribe,
 } from "firebase/firestore";
 
@@ -279,4 +280,105 @@ export async function deleteMenuItemFromFirestore(
   );
 
   await deleteDoc(itemRef);
+}
+
+// ============================================================
+// REPLACE OLD CATALOG WITH CLEAN AROMA MENU & ENABLE ALL
+// ============================================================
+
+export async function replaceMenuCatalogInFirestore(
+  cleanItems: MenuItem[],
+  existingItems: MenuItem[],
+  adminUid: string,
+): Promise<void> {
+  if (
+    !auth.currentUser ||
+    auth.currentUser.uid !== adminUid
+  ) {
+    throw new Error(
+      "A verified Firebase Admin account is required to update the menu.",
+    );
+  }
+
+  const cleanIds = new Set(cleanItems.map((item) => item.id));
+  const idsToDelete = existingItems
+    .map((item) => item.id)
+    .filter((id) => !cleanIds.has(id));
+
+  const ops: Array<
+    | { type: "delete"; id: string }
+    | { type: "set"; item: MenuItem }
+  > = [
+    ...idsToDelete.map((id) => ({ type: "delete" as const, id })),
+    ...cleanItems.map((item) => ({
+      type: "set" as const,
+      item: { ...item, isAvailable: true },
+    })),
+  ];
+
+  // Commit in chunks safely under Firestore's 500-operation batch limit.
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < ops.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(db);
+    const slice = ops.slice(i, i + CHUNK_SIZE);
+
+    for (const op of slice) {
+      const ref = doc(
+        db,
+        MENU_COLLECTION,
+        op.type === "delete" ? op.id : op.item.id,
+      );
+      if (op.type === "delete") {
+        batch.delete(ref);
+      } else {
+        batch.set(
+          ref,
+          removeUndefinedFields({
+            ...op.item,
+            updatedBy: adminUid,
+            updatedAt: serverTimestamp(),
+          }),
+        );
+      }
+    }
+
+    await batch.commit();
+  }
+}
+
+export async function makeAllMenuItemsAvailableInFirestore(
+  items: MenuItem[],
+  adminUid: string,
+): Promise<void> {
+  if (
+    !auth.currentUser ||
+    auth.currentUser.uid !== adminUid
+  ) {
+    throw new Error(
+      "A verified Firebase Admin account is required to update availability.",
+    );
+  }
+
+  const targets = items.filter((item) => item.isAvailable !== true);
+  if (targets.length === 0) {
+    return;
+  }
+
+  const CHUNK_SIZE = 400;
+  for (let i = 0; i < targets.length; i += CHUNK_SIZE) {
+    const batch = writeBatch(db);
+    for (const item of targets.slice(i, i + CHUNK_SIZE)) {
+      const ref = doc(db, MENU_COLLECTION, item.id);
+      batch.set(
+        ref,
+        removeUndefinedFields({
+          ...item,
+          isAvailable: true,
+          updatedBy: adminUid,
+          updatedAt: serverTimestamp(),
+        }),
+      );
+    }
+    await batch.commit();
+  }
 }

@@ -16,7 +16,7 @@
 
 import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { Printer } from "lucide-react";
 
 import { useAuth } from "../../context/AuthContext";
@@ -92,15 +92,36 @@ export default function AdminCreateOrderPage() {
   // FORM STATE
   // ----------------------------------------------------------
 
+  const [searchParams] = useSearchParams();
+  const queryReservationId = searchParams.get("reservationId")?.trim() || "";
+  const prefilledReservation = queryReservationId
+    ? reservations.find(
+        (item) =>
+          item.id === queryReservationId &&
+          !item.orderId &&
+          ["pending", "confirmed", "waiting", "checked-in"].includes(
+            item.status,
+          ),
+      )
+    : undefined;
+
   const [orderType, setOrderType] =
     useState<OrderType>("dine-in");
 
-  const [customerName, setCustomerName] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
+  const [customerName, setCustomerName] = useState(
+    () => prefilledReservation?.customerName ?? "",
+  );
+  const [customerPhone, setCustomerPhone] = useState(
+    () => prefilledReservation?.customerPhone ?? "",
+  );
   const [customerEmail, setCustomerEmail] = useState("");
 
-  const [selectedTableId, setSelectedTableId] = useState("");
-  const [selectedReservationId, setSelectedReservationId] = useState("");
+  const [selectedTableId, setSelectedTableId] = useState(
+    () => prefilledReservation?.tableId ?? "",
+  );
+  const [selectedReservationId, setSelectedReservationId] = useState(
+    () => prefilledReservation?.id ?? "",
+  );
 
   const [partySize, setPartySize] = useState(2);
 

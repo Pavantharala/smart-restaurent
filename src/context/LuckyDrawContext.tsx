@@ -30,6 +30,7 @@ import {
 } from "../services/luckyDrawCampaignFirestore";
 
 import {
+  clearFirestoreLuckyDrawWinner,
   saveFirestoreLuckyDrawWinner,
   subscribeToLuckyDrawWinner,
 } from "../services/luckyDrawWinnerFirestore";
@@ -222,7 +223,11 @@ interface LuckyDrawContextType {
 
   winner: LuckyDrawWinner | null;
 
-drawWinner: () => Promise<LuckyDrawEntryResult>;
+  drawWinner: () => Promise<LuckyDrawEntryResult>;
+
+  announceWinner: (orderId?: string) => Promise<LuckyDrawEntryResult>;
+
+  clearWinner: () => Promise<LuckyDrawEntryResult>;
 }
 
 // =========================================================
@@ -713,7 +718,10 @@ useEffect(() => {
         };
       }
 
-      const normalizedId = orderId.trim();
+      const rawTrimmed = orderId.trim();
+      const normalizedId = /^(ar|sc)/i.test(rawTrimmed)
+        ? rawTrimmed.toUpperCase()
+        : rawTrimmed;
 
       if (!normalizedId) {
         return {
@@ -759,12 +767,17 @@ return {
           error,
         );
 
+        const rawMsg =
+          error instanceof Error
+            ? error.message
+            : "Could not record your entry. Please try again.";
+        const friendlyMsg = rawMsg.toLowerCase().includes("missing or insufficient permissions")
+          ? "Permission denied: Verify this order is Completed & Paid under your account (or POS counter receipt), and ensure latest Firestore rules are deployed."
+          : rawMsg;
+
         return {
           success: false,
-          message:
-            error instanceof Error
-              ? error.message
-              : "Could not record your entry. Please try again.",
+          message: friendlyMsg,
         };
       }
     },
@@ -782,19 +795,12 @@ return {
 // ADMIN-ONLY WEIGHTED WINNER DRAW
 // =======================================================
 
-const drawWinner = useCallback(
-  async (): Promise<LuckyDrawEntryResult> => {
+const announceWinner = useCallback(
+  async (explicitOrderId?: string): Promise<LuckyDrawEntryResult> => {
     if (role !== "admin" || !user?.uid) {
       return {
         success: false,
-        message: "Only an Admin can draw the winner.",
-      };
-    }
-
-    if (winner) {
-      return {
-        success: false,
-        message: "An official winner has already been announced.",
+        message: "Only an Admin can announce the winner.",
       };
     }
 
@@ -805,69 +811,83 @@ const drawWinner = useCallback(
       };
     }
 
-    // Validate ticket counts before calculating chances.
-    const validEntries = entries.filter(
-      (entry) =>
-        Number.isSafeInteger(entry.tickets) &&
-        entry.tickets > 0,
-    );
+    let chosenOrderId = explicitOrderId?.trim() || "";
 
-    if (validEntries.length !== entries.length) {
-      return {
-        success: false,
-        message: "Invalid ticket data. Please review the entries.",
-      };
-    }
+    if (chosenOrderId) {
+      const matchingEntry = entries.find(
+        (entry) => entry.orderId === chosenOrderId,
+      );
+      if (!matchingEntry) {
+        return {
+          success: false,
+          message: "Selected order is not in the Lucky Draw entries list.",
+        };
+      }
+    } else {
+      const validEntries = entries.filter(
+        (entry) =>
+          Number.isSafeInteger(entry.tickets) &&
+          entry.tickets > 0,
+      );
 
-    const totalTickets = validEntries.reduce(
-      (total, entry) => total + entry.tickets,
-      0,
-    );
-
-    if (
-      !Number.isSafeInteger(totalTickets) ||
-      totalTickets <= 0
-    ) {
-      return {
-        success: false,
-        message: "The total ticket count is invalid.",
-      };
-    }
-
-    // Every ticket gets one chance in the draw.
-    let randomTicket = Math.floor(
-      Math.random() * totalTickets,
-    );
-
-    const selectedEntry = validEntries.find((entry) => {
-      if (randomTicket < entry.tickets) {
-        return true;
+      if (validEntries.length !== entries.length) {
+        return {
+          success: false,
+          message: "Invalid ticket data. Please review the entries.",
+        };
       }
 
-      randomTicket -= entry.tickets;
-      return false;
-    });
+      const totalTickets = validEntries.reduce(
+        (total, entry) => total + entry.tickets,
+        0,
+      );
 
-    if (!selectedEntry) {
-      return {
-        success: false,
-        message: "Could not select a winner. Please try again.",
-      };
+      if (
+        !Number.isSafeInteger(totalTickets) ||
+        totalTickets <= 0
+      ) {
+        return {
+          success: false,
+          message: "The total ticket count is invalid.",
+        };
+      }
+
+      let randomTicket = Math.floor(
+        Math.random() * totalTickets,
+      );
+
+      const selectedEntry = validEntries.find((entry) => {
+        if (randomTicket < entry.tickets) {
+          return true;
+        }
+
+        randomTicket -= entry.tickets;
+        return false;
+      });
+
+      if (!selectedEntry) {
+        return {
+          success: false,
+          message: "Could not select a winner. Please try again.",
+        };
+      }
+
+      chosenOrderId = selectedEntry.orderId;
     }
 
     try {
       await saveFirestoreLuckyDrawWinner(
-        selectedEntry.orderId,
+        chosenOrderId,
         user.uid,
       );
 
       return {
         success: true,
-        message: `Winner selected successfully: ${selectedEntry.orderId}`,
+        message: `Winner announced successfully: ${chosenOrderId}`,
       };
     } catch (error) {
       console.error(
-        "[Smart Cafe] Winner draw failed:",
+        "[Smart Cafe] Winner announcement failed:",
         error,
       );
 
@@ -876,11 +896,58 @@ const drawWinner = useCallback(
         message:
           error instanceof Error
             ? error.message
-            : "Could not save the winner.",
+            : "Could not announce the winner.",
       };
     }
   },
-  [role, user, winner, entries],
+  [role, user, entries],
+);
+
+const drawWinner = useCallback(
+  async (): Promise<LuckyDrawEntryResult> => {
+    if (winner) {
+      return {
+        success: false,
+        message: "An official winner has already been announced.",
+      };
+    }
+
+    return announceWinner();
+  },
+  [winner, announceWinner],
+);
+
+const clearWinner = useCallback(
+  async (): Promise<LuckyDrawEntryResult> => {
+    if (role !== "admin" || !user?.uid) {
+      return {
+        success: false,
+        message: "Only an Admin can clear the winner banner.",
+      };
+    }
+
+    try {
+      await clearFirestoreLuckyDrawWinner(user.uid);
+      return {
+        success: true,
+        message: "Winner announcement cleared from customer pages.",
+      };
+    } catch (error) {
+      console.error(
+        "[Smart Cafe] Clear winner failed:",
+        error,
+      );
+
+      return {
+        success: false,
+        message:
+          error instanceof Error
+            ? error.message
+            : "Could not clear the winner.",
+      };
+    }
+  },
+  [role, user],
 );
 
   // =======================================================
@@ -896,6 +963,8 @@ const drawWinner = useCallback(
     enterLuckyDraw,
     hasEntered,
     drawWinner,
+    announceWinner,
+    clearWinner,
     updateConfig,
     addPrize,
     updatePrize,
@@ -909,6 +978,8 @@ const drawWinner = useCallback(
     enterLuckyDraw,
     hasEntered,
     drawWinner,
+    announceWinner,
+    clearWinner,
     updateConfig,
     addPrize,
     updatePrize,

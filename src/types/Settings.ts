@@ -13,7 +13,11 @@ export interface CafeSettings {
   restaurantOpen: boolean;
   restaurantOpeningTime: string;
   restaurantClosingTime: string;
+  enforceOperatingHours?: boolean;
   reservationsEnabled: boolean;
+  dineInEnabled: boolean;
+  takeawayEnabled: boolean;
+  waitingLoungeEnabled: boolean;
 
   // GST configuration (percentage)
   gstRate: number;
@@ -56,6 +60,11 @@ export interface CafeSettings {
 
   // Lucky Draw
   luckyDrawEnabled: boolean;
+  luckyDrawWinnerBannerEnabled: boolean;
+  luckyDrawWinnerVisibleValue: number;
+  luckyDrawWinnerVisibleUnit: "minutes" | "hours" | "days";
+  luckyDrawAnnouncementTitle: string;
+  luckyDrawAnnouncementMessage: string;
 
   // =======================================================
   // PAYMENT CONFIGURATION
@@ -73,11 +82,25 @@ export interface CafeSettings {
   cardPaymentsEnabled: boolean;
   counterPaymentsEnabled: boolean;
 
-  // Admin-managed custom menu categories
+  // Admin-managed custom & disabled menu categories
   customCategories?: {
     id: string;
     name: string;
     icon: string;
     description: string;
   }[];
+  disabledCategories?: string[];
+
+  // Admin-managed external / future sales & delivery channels (e.g. Zomato, Swiggy)
+  customOrderChannels?: string[];
+
+  // Admin-managed Counter Settlement payment/platform buttons & extra settlement fields
+  customSettlementModes?: string[];
+  settlementFeatures?: {
+    enableExtraDiscount?: boolean;
+    enableParcelCharge?: boolean;
+  };
+
+  // Admin-managed Gallery showcase items, categories & display toggles
+  galleryConfig?: import("./Gallery").GalleryConfig;
 }

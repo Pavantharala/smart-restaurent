@@ -1,0 +1,152 @@
+import {
+  doc,
+  runTransaction,
+  type Firestore,
+} from "firebase/firestore";
+
+/**
+ * Unambiguous month codes for all 12 calendar months.
+ * Unique single letters are kept (F, S, O, N, D -> e.g. Dec = "D" so Aroma + Dec = "ARD").
+ * Colliding initials (Jan/Jun/Jul, Mar/May, Apr/Aug) use distinct 2-letter codes
+ * so no two months in the same year ever produce the same order prefix.
+ */
+const MONTH_CODES = [
+  "JA", // Jan
+  "F",  // Feb
+  "MR", // Mar
+  "AP", // Apr
+  "MY", // May
+  "JN", // Jun
+  "JL", // Jul
+  "AU", // Aug
+  "S",  // Sep
+  "O",  // Oct
+  "N",  // Nov
+  "D",  // Dec
+] as const;
+
+export type OrderIdChannel =
+  | "dine-in"
+  | "takeaway"
+  | "waiting-lounge"
+  | "reservation"
+  | "room-service"
+  | "counter-bill";
+
+const ORDER_COUNTERS_COLLECTION = "orderCounters";
+const LOCAL_SERIAL_COUNTERS_KEY = "smart-cafe-monthly-serial-counters";
+
+export function getMonthCode(date = new Date()): string {
+  return MONTH_CODES[date.getMonth()] ?? "X";
+}
+
+export function getOrderTypeCode(channel: OrderIdChannel): string {
+  switch (channel) {
+    case "dine-in":
+      return "D";
+    case "takeaway":
+      return "T";
+    case "waiting-lounge":
+      return "W";
+    case "reservation":
+      return "R";
+    case "room-service":
+      return "RM";
+    case "counter-bill":
+      return "C";
+  }
+}
+
+/**
+ * Builds the monthly prefix: AR + <MonthCode> + <TypeCode> + <2-digit Year>
+ * Examples in Dec 2026:
+ * - Dine-In:      ARDD26
+ * - Takeaway:     ARDT26
+ * - Reservation:  ARDR26
+ * - Room Service: ARDRM26
+ * - Wait Lounge:  ARDW26
+ * - Counter Bill: ARDC26
+ * Automatically resets serial numbers to 1 when the month or year changes.
+ */
+export function buildOrderIdPrefix(
+  channel: OrderIdChannel,
+  date = new Date(),
+): string {
+  const monthCode = getMonthCode(date);
+  const typeCode = getOrderTypeCode(channel);
+  const yearTwoDigit = String(date.getFullYear()).slice(-2);
+  return `AR${monthCode}${typeCode}${yearTwoDigit}`;
+}
+
+function nextLocalSerial(prefix: string): number {
+  try {
+    const raw = localStorage.getItem(LOCAL_SERIAL_COUNTERS_KEY);
+    const parsed: Record<string, number> = raw
+      ? (JSON.parse(raw) as Record<string, number>)
+      : {};
+    const current = Number.isFinite(Number(parsed[prefix]))
+      ? Math.max(0, Math.floor(Number(parsed[prefix])))
+      : 0;
+    const next = current + 1;
+    parsed[prefix] = next;
+    localStorage.setItem(LOCAL_SERIAL_COUNTERS_KEY, JSON.stringify(parsed));
+    return next;
+  } catch {
+    return Date.now() % 100000;
+  }
+}
+
+/**
+ * Synchronous fallback generator using the local monthly serial counter.
+ * Prefer `allocateSerialOrderId` whenever a Firestore instance is available.
+ */
+export function generateFormattedOrderId(
+  channel: OrderIdChannel,
+  date = new Date(),
+): string {
+  const prefix = buildOrderIdPrefix(channel, date);
+  const seq = nextLocalSerial(prefix);
+  return `${prefix}-${seq}`;
+}
+
+/**
+ * Atomically allocates the next monthly serial order/receipt ID in Firestore:
+ * e.g. ARDT26-1, ARDT26-2, ARDD26-1, ARDRM26-1, ARDR26-1.
+ * Resets to -1 automatically on each new month/year prefix.
+ */
+export async function allocateSerialOrderId(
+  channel: OrderIdChannel,
+  firestore?: Firestore,
+  date = new Date(),
+): Promise<string> {
+  const prefix = buildOrderIdPrefix(channel, date);
+
+  if (!firestore) {
+    return `${prefix}-${nextLocalSerial(prefix)}`;
+  }
+
+  try {
+    const counterRef = doc(firestore, ORDER_COUNTERS_COLLECTION, prefix);
+    const nextSeq = await runTransaction(firestore, async (transaction) => {
+      const snap = await transaction.get(counterRef);
+      const currentSeq = snap.exists()
+        ? Math.max(0, Math.floor(Number(snap.data().seq) || 0))
+        : 0;
+      const allocated = currentSeq + 1;
+      transaction.set(counterRef, {
+        prefix,
+        seq: allocated,
+        updatedAt: new Date().toISOString(),
+      });
+      return allocated;
+    });
+
+    return `${prefix}-${nextSeq}`;
+  } catch (error) {
+    console.warn(
+      `Smart Cafe: Serial counter transaction fallback for ${prefix}:`,
+      error,
+    );
+    return `${prefix}-${nextLocalSerial(prefix)}`;
+  }
+}

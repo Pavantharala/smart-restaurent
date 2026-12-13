@@ -44,6 +44,8 @@ import {
   saveMenuItemToFirestore,
   deleteMenuItemFromFirestore,
   migrateMenuItemsToFirestore,
+  replaceMenuCatalogInFirestore,
+  makeAllMenuItemsAvailableInFirestore,
 } from "../services/menuFirestore";
 
 import type {
@@ -64,8 +66,9 @@ const MENU_STORAGE_KEY = "smart-cafe-menu";
 const MENU_VERSION_STORAGE_KEY =
   "smart-cafe-menu-version";
 
-// Version 8 adds subcategories under Food, Drinks, Desserts, and Snacks.
-const MENU_DATA_VERSION = 8;
+// Version 9 replaces legacy menu data with the clean Aroma Bakery menu (all items available).
+const MENU_DATA_VERSION = 9;
+const AROMA_CLOUD_CLEANUP_KEY = "smart-cafe-aroma-menu-v9-cleaned";
 
 // ============================================================
 // ADMIN MENU INPUT
@@ -111,6 +114,8 @@ interface MenuContextValue {
   toggleTodaysSpecial: (
     id: string,
   ) => Promise<void>;
+
+  makeAllMenuItemsAvailable: () => Promise<number>;
 
   migrateLocalMenuToFirestore: () => Promise<{
     created: number;
@@ -561,6 +566,27 @@ function normalizeMenuItem(
         }
       : {}),
 
+    ...(typeof item.barcode === "string" && item.barcode.trim()
+      ? { barcode: item.barcode.trim() }
+      : {}),
+
+    ...(typeof item.shortCode === "string" && item.shortCode.trim()
+      ? { shortCode: item.shortCode.trim() }
+      : {}),
+
+    ...(typeof item.validityTenure === "string" && item.validityTenure.trim()
+      ? { validityTenure: item.validityTenure.trim() }
+      : {}),
+
+    ...(typeof item.validityFrom === "string" && item.validityFrom.trim()
+      ? { validityFrom: item.validityFrom.trim() }
+      : {}),
+
+    ...(typeof item.validityExpiresOn === "string" &&
+    item.validityExpiresOn.trim()
+      ? { validityExpiresOn: item.validityExpiresOn.trim() }
+      : {}),
+
     ...(Array.isArray(item.tags)
       ? {
           tags: Array.from(
@@ -878,18 +904,12 @@ export function MenuProvider({
 
         if (storedVersion < MENU_DATA_VERSION) {
           console.info(
-            `Migrating Aroma Bakery menu from version ${storedVersion} to version ${MENU_DATA_VERSION}.`,
+            `Replacing legacy menu cache from version ${storedVersion} with Aroma Bakery v${MENU_DATA_VERSION}.`,
           );
-          const migratedExisting = migrateMenu(parsedMenu);
-          const existingIds = new Set(migratedExisting.map((item) => item.id));
-          const mergedMenu = [
-            ...migratedExisting,
-            ...defaultMenu.filter((item) => !existingIds.has(item.id)),
-          ];
 
           localStorage.setItem(
             MENU_STORAGE_KEY,
-            JSON.stringify(getMenuForLocalCache(mergedMenu)),
+            JSON.stringify(getMenuForLocalCache(defaultMenu)),
           );
 
           localStorage.setItem(
@@ -897,7 +917,7 @@ export function MenuProvider({
             String(MENU_DATA_VERSION),
           );
 
-          return mergedMenu;
+          return defaultMenu;
         }
 
         const migratedMenu = migrateMenu(parsedMenu);
@@ -982,17 +1002,46 @@ export function MenuProvider({
           item.id.startsWith("aroma-"),
         );
 
-        if (!hasAromaCatalog) {
-          const firestoreIds = new Set(migratedMenu.map((item) => item.id));
-          const defaultMenu = getDefaultMenu();
-          cacheMenu([
-            ...migratedMenu,
-            ...defaultMenu.filter((item) => !firestoreIds.has(item.id)),
-          ]);
+        const defaultMenu = getDefaultMenu();
+        const isAlreadyCleanAdminSynced =
+          localStorage.getItem(AROMA_CLOUD_CLEANUP_KEY) === "done";
+
+        if (
+          !isAlreadyCleanAdminSynced &&
+          role === "admin" &&
+          active &&
+          user?.uid
+        ) {
+          localStorage.setItem(AROMA_CLOUD_CLEANUP_KEY, "done");
+          void replaceMenuCatalogInFirestore(
+            defaultMenu,
+            migratedMenu,
+            user.uid,
+          )
+            .then(() => {
+              cacheMenu(defaultMenu);
+            })
+            .catch((error) => {
+              localStorage.removeItem(AROMA_CLOUD_CLEANUP_KEY);
+              console.error(
+                "One-time Aroma Bakery cloud menu cleanup failed:",
+                error,
+              );
+            });
           return;
         }
 
-        cacheMenu(migratedMenu);
+        if (!hasAromaCatalog) {
+          cacheMenu(defaultMenu);
+          return;
+        }
+
+        const aromaOnlyMenu = migratedMenu.filter(
+          (item) =>
+            item.id.startsWith("aroma-") || item.id.startsWith("menu-"),
+        );
+
+        cacheMenu(aromaOnlyMenu.length > 0 ? aromaOnlyMenu : defaultMenu);
       },
       (error) => {
         console.error(
@@ -1003,16 +1052,26 @@ export function MenuProvider({
     );
 
     return unsubscribe;
-  }, [authLoading]);
+  }, [authLoading, role, active, user?.uid]);
 
   // ==========================================================
-  // VERIFIED ADMIN CHECK
+  // VERIFIED STAFF OR ADMIN CHECK
   // ==========================================================
 
   const getVerifiedAdminUid = (): string => {
     if (!user || role !== "admin" || !active) {
       throw new Error(
-        "Only an active, verified Admin can manage menu items.",
+        "Only an active, verified Admin can perform this action.",
+      );
+    }
+
+    return user.uid;
+  };
+
+  const getVerifiedStaffOrAdminUid = (): string => {
+    if (!user || (role !== "admin" && role !== "staff") || !active) {
+      throw new Error(
+        "Only an active, verified Staff or Admin account can manage menu items.",
       );
     }
 
@@ -1066,7 +1125,7 @@ export function MenuProvider({
   const addMenuItem = async (
     item: CreateMenuItemInput,
   ): Promise<MenuItem> => {
-    const adminUid = getVerifiedAdminUid();
+    const actorUid = getVerifiedStaffOrAdminUid();
 
     const newItem = normalizeMenuItem({
       ...item,
@@ -1093,7 +1152,7 @@ export function MenuProvider({
 
     await saveMenuItemToFirestore(
       newItem,
-      adminUid,
+      actorUid,
     );
 
     cacheMenu([
@@ -1112,7 +1171,7 @@ export function MenuProvider({
     id: string,
     updates: Partial<MenuItem>,
   ): Promise<void> => {
-    const adminUid = getVerifiedAdminUid();
+    const actorUid = getVerifiedStaffOrAdminUid();
 
     const existingItem =
       menuItems.find(
@@ -1140,7 +1199,7 @@ export function MenuProvider({
 
     await saveMenuItemToFirestore(
       updatedItem,
-      adminUid,
+      actorUid,
     );
 
     const updatedMenu = menuItems.map(
@@ -1190,7 +1249,7 @@ export function MenuProvider({
   const toggleMenuItemAvailability = async (
     id: string,
   ): Promise<void> => {
-    const adminUid = getVerifiedAdminUid();
+    const actorUid = getVerifiedStaffOrAdminUid();
 
     const existingItem =
       menuItems.find(
@@ -1208,7 +1267,7 @@ export function MenuProvider({
 
     await saveMenuItemToFirestore(
       updatedItem,
-      adminUid,
+      actorUid,
     );
 
     cacheMenu(
@@ -1228,7 +1287,7 @@ export function MenuProvider({
   const toggleTodaysSpecial = async (
     id: string,
   ): Promise<void> => {
-    const adminUid = getVerifiedAdminUid();
+    const actorUid = getVerifiedStaffOrAdminUid();
 
     const existingItem =
       menuItems.find(
@@ -1251,7 +1310,7 @@ export function MenuProvider({
 
     await saveMenuItemToFirestore(
       updatedItem,
-      adminUid,
+      actorUid,
     );
 
     cacheMenu(
@@ -1262,6 +1321,31 @@ export function MenuProvider({
             : item,
       ),
     );
+  };
+
+  // ==========================================================
+  // MAKE ALL MENU ITEMS AVAILABLE
+  // ==========================================================
+
+  const makeAllMenuItemsAvailable = async (): Promise<number> => {
+    const actorUid = getVerifiedStaffOrAdminUid();
+    const unavailableItems = menuItems.filter(
+      (item) => item.isAvailable !== true,
+    );
+
+    if (unavailableItems.length === 0) {
+      return 0;
+    }
+
+    await makeAllMenuItemsAvailableInFirestore(menuItems, actorUid);
+
+    const updatedMenu = menuItems.map((item) => ({
+      ...item,
+      isAvailable: true,
+    }));
+
+    cacheMenu(updatedMenu);
+    return unavailableItems.length;
   };
 
   // ==========================================================
@@ -1277,6 +1361,7 @@ export function MenuProvider({
     deleteMenuItem,
     toggleMenuItemAvailability,
     toggleTodaysSpecial,
+    makeAllMenuItemsAvailable,
     migrateLocalMenuToFirestore,
   };
 

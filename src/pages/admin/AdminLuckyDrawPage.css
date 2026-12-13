@@ -386,3 +386,44 @@
     align-items: flex-start;
   }
 }
+
+.lucky-winner-record p {
+  margin: 4px 0;
+}
+
+.lucky-winner-announce-controls {
+  margin-top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.lucky-winner-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 420px;
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.lucky-winner-picker select {
+  padding: 10px 12px;
+  border: 1px solid var(--border-color, #d1d5db);
+  border-radius: 9px;
+  background: var(--input-bg, #fff);
+  color: inherit;
+  font: inherit;
+  font-weight: 400;
+}
+
+.lucky-winner-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+
+.lucky-winner-action-row .lucky-admin-primary-button {
+  margin-top: 0;
+}

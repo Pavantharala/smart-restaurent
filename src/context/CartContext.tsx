@@ -26,6 +26,7 @@ import {
 } from "react";
 
 import type { MenuCustomization, MenuItem } from "../types/Menu";
+import { CUSTOMER_BROWSER_DATA_TTL_MS } from "../utils/browserSessionTtl";
 
 // =========================================================
 // CART ITEM
@@ -192,7 +193,7 @@ export function CartProvider({
 }: {
   children: ReactNode;
 }) {
-  // Load and validate saved cart data.
+  // Load and validate saved cart data (expires after 1 hour).
   const [items, setItems] = useState<CartItem[]>(() => {
     try {
       const savedCart = localStorage.getItem(CART_STORAGE_KEY);
@@ -203,12 +204,32 @@ export function CartProvider({
 
       const parsed: unknown = JSON.parse(savedCart);
 
-      if (!Array.isArray(parsed)) {
-        console.warn("Smart Cafe: Invalid saved cart format.");
+      if (
+        !parsed ||
+        Array.isArray(parsed) ||
+        typeof parsed !== "object" ||
+        !("expiresAt" in parsed) ||
+        !("items" in parsed)
+      ) {
+        localStorage.removeItem(CART_STORAGE_KEY);
         return [];
       }
 
-      return parsed.filter(isValidCartItem);
+      const { expiresAt, items: storedItems } = parsed as {
+        expiresAt?: unknown;
+        items?: unknown;
+      };
+
+      if (
+        typeof expiresAt !== "number" ||
+        Date.now() > expiresAt ||
+        !Array.isArray(storedItems)
+      ) {
+        localStorage.removeItem(CART_STORAGE_KEY);
+        return [];
+      }
+
+      return storedItems.filter(isValidCartItem);
     } catch (error) {
       console.error(
         "Smart Cafe: Could not load saved cart.",
@@ -225,9 +246,17 @@ export function CartProvider({
 
   useEffect(() => {
     try {
+      if (items.length === 0) {
+        localStorage.removeItem(CART_STORAGE_KEY);
+        return;
+      }
+
       localStorage.setItem(
         CART_STORAGE_KEY,
-        JSON.stringify(items),
+        JSON.stringify({
+          expiresAt: Date.now() + CUSTOMER_BROWSER_DATA_TTL_MS,
+          items,
+        }),
       );
     } catch (error) {
       console.error(

@@ -671,9 +671,9 @@ export default function AdminDashboardPage() {
             <QrCode size={15} />
             <span>Tables &amp; QR Codes</span>
           </Link>
-          <Link to="/admin/pos" className="dashboard-action-btn primary">
+          <Link to="/admin/billing" className="dashboard-action-btn primary">
             <ReceiptText size={15} />
-            <span>Open POS Billing</span>
+            <span>Open Counter Billing</span>
           </Link>
           <Link to="/admin/orders" className="dashboard-action-btn">
             <ShoppingBag size={15} />
@@ -786,10 +786,10 @@ export default function AdminDashboardPage() {
             to="/admin/payments"
           />
           <KpiCard
-            label="Online vs POS Sales"
+            label="Online vs Counter Billing"
             value={`${formatCurrency(metrics.onlineSales)} / ${formatCurrency(metrics.posSales)}`}
-            detail={`Online active · ${metrics.posCount} POS receipts in window`}
-            to="/admin/pos"
+            detail={`Online active · ${metrics.posCount} counter receipts in window`}
+            to="/admin/billing"
           />
           <KpiCard
             label="Unavailable / Low Stock"

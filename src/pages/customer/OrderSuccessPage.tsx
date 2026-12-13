@@ -25,6 +25,7 @@ import { useOrder } from "../../context/OrderContext";
 import { useTable } from "../../context/TableContext";
 import { useSettings } from "../../context/SettingsContext";
 import { formatCurrency } from "../../utils/formatCurrency";
+import { buildOrderMoreUrl } from "../../utils/addToOrderUrl";
 import OrderStatusTracker from "../../components/orders/OrderStatusTracker";
 
 import "./OrderSuccessPage.css";
@@ -122,9 +123,11 @@ export default function OrderSuccessPage() {
   const orderTypeText =
     order.type === "dine-in"
       ? "Dine In"
-      : order.type === "waiting-lounge"
-        ? "Waiting Lounge"
-        : "Takeaway";
+      : order.type === "room-service"
+        ? `Room Service${order.roomServiceName ? ` (${order.roomServiceName})` : ""}`
+        : order.type === "waiting-lounge"
+          ? "Waiting Lounge"
+          : "Takeaway";
 
   const formattedStatus = order.status
     .replace(/-/g, " ")
@@ -237,7 +240,13 @@ export default function OrderSuccessPage() {
 
                 <div className="order-success-meta-tile">
                   <span>Current Status</span>
-                  <strong>{formattedStatus}</strong>
+                  <strong>
+                    {order.type === "room-service" && order.roomDeliveryStatus === "delivered"
+                      ? `Delivered (${order.roomRunnerName || "Runner"})`
+                      : order.type === "room-service" && order.roomDeliveryStatus === "dispatched"
+                        ? `Out for Delivery (${order.roomRunnerName || "Runner"})`
+                        : formattedStatus}
+                  </strong>
                 </div>
               </div>
 
@@ -391,23 +400,25 @@ export default function OrderSuccessPage() {
               </div>
 
               <div className="order-success-actions-panel">
+                {canOrderMore && (
+                  <Link
+                    to={buildOrderMoreUrl("/menu", { addToOrderId: order.id })}
+                    className="success-btn-primary"
+                  >
+                    <Plus size={16} />
+                    + Order More Items
+                  </Link>
+                )}
+
                 <Link
                   to={`/orders/${encodeURIComponent(order.id)}`}
-                  className="success-btn-primary"
+                  className={
+                    canOrderMore ? "success-btn-secondary" : "success-btn-primary"
+                  }
                 >
                   <FileText size={16} />
                   View Full Order Details
                 </Link>
-
-                {canOrderMore && (
-                  <Link
-                    to={`/menu?addToOrder=${encodeURIComponent(order.id)}`}
-                    className="success-btn-secondary"
-                  >
-                    <Plus size={16} />
-                    Add More Items to This Order
-                  </Link>
-                )}
 
                 <Link to="/orders" className="success-btn-secondary">
                   <ListOrdered size={16} />

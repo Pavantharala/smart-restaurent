@@ -19,7 +19,10 @@ import {
 } from "react-router-dom";
 
 import MenuCard from "../../components/customer/MenuCard";
+import StoreClosedBanner from "../../components/customer/StoreClosedBanner";
 import { useSettings } from "../../context/SettingsContext";
+import { getStoreAvailabilityStatus } from "../../utils/storeHours";
+import { useRoomQrSession } from "../../utils/roomQrSession";
 import {
   buildOrderMoreUrl,
   readReplacementParams,
@@ -32,6 +35,7 @@ import {
 import {
   useMenu,
 } from "../../context/MenuContext";
+import { useInventory } from "../../context/InventoryContext";
 import {
   formatCategoryName,
   getAllMenuCategories,
@@ -51,9 +55,12 @@ type FoodTypeFilter =
 
 export default function MenuPage() {
   const { menuItems } = useMenu();
+  const { isItemOrderable } = useInventory();
   const { itemCount, subtotal } = useCart();
   const navigate = useNavigate();
   const { settings } = useSettings();
+  const roomSession = useRoomQrSession();
+  const storeAvailability = getStoreAvailabilityStatus(settings);
 
   // Preserve the existing order ID and replacement metadata when adding items.
   const [searchParams] = useSearchParams();
@@ -83,9 +90,22 @@ export default function MenuPage() {
     "default" | "price-asc" | "price-desc"
   >("default");
 
+  const disabledCategoriesSet = useMemo(
+    () =>
+      new Set(
+        (settings.disabledCategories ?? []).map((c) => c.trim().toLowerCase()),
+      ),
+    [settings.disabledCategories],
+  );
+
   const availableMenuItems = useMemo(
-    () => menuItems.filter((item) => item.isAvailable),
-    [menuItems],
+    () =>
+      menuItems.filter(
+        (item) =>
+          isItemOrderable(item) &&
+          !disabledCategoriesSet.has(item.category.trim().toLowerCase()),
+      ),
+    [menuItems, isItemOrderable, disabledCategoriesSet],
   );
 
   const showFoodTypeFilter =
@@ -184,6 +204,7 @@ export default function MenuPage() {
     ];
 
     for (const cat of allCats) {
+      if (disabledCategoriesSet.has(cat.id.trim().toLowerCase())) continue;
       if (activeCatIds.has(cat.id) || ["food", "drinks", "desserts", "snacks"].includes(cat.id)) {
         pills.push({
           label: `${cat.icon} ${cat.name}`,
@@ -193,7 +214,7 @@ export default function MenuPage() {
     }
 
     return pills;
-  }, [settings.customCategories, availableMenuItems]);
+  }, [settings.customCategories, availableMenuItems, disabledCategoriesSet]);
 
   const foodTypes: {
     label: string;
@@ -327,8 +348,32 @@ export default function MenuPage() {
               )}
             </p>
           )}
+          {roomSession && !addToOrderId && (
+            <p
+              style={{
+                display: "inline-block",
+                marginTop: "8px",
+                padding: "6px 12px",
+                borderRadius: "999px",
+                background: "#eef2ff",
+                color: "#3730a3",
+                fontWeight: 700,
+                fontSize: "0.86rem",
+              }}
+            >
+              Room Service Active: {roomSession.roomServiceName}
+            </p>
+          )}
         </div>
       </div>
+
+      {!storeAvailability.isOpen && (
+        <StoreClosedBanner
+          restaurantName={settings.restaurantName}
+          status={storeAvailability}
+          roomServiceName={roomSession?.roomServiceName}
+        />
+      )}
 
       {/* SEARCH WITH LIVE SUGGESTIONS */}
       <div className="menu-search-area">

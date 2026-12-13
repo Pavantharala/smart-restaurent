@@ -1,9 +1,19 @@
 
+import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import {
+  Check,
+  Copy,
+  FileText,
+  Printer,
+  ShieldCheck,
+} from "lucide-react";
 
 import { useReservation } from "../../context/ReservationContext";
 import { useTable } from "../../context/TableContext";
 import { useSettings } from "../../context/SettingsContext";
+import ReservationSlipModal from "../../components/reservations/ReservationSlipModal";
+import { buildOrderMoreUrl } from "../../utils/addToOrderUrl";
 
 import "./ReservationSuccessPage.css";
 
@@ -21,6 +31,9 @@ export default function ReservationSuccessPage() {
     useReservation();
 
   const { getTableById } = useTable();
+
+  const [showSlipModal, setShowSlipModal] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
 
   const reservation = reservationId
     ? getReservationById(reservationId)
@@ -74,7 +87,18 @@ export default function ReservationSuccessPage() {
 
   const isPending = reservation.status === "pending";
   const isConfirmed = reservation.status === "confirmed";
+  const isCheckedIn = reservation.status === "checked-in";
   const isCancelled = reservation.status === "cancelled";
+
+  const handleCopyReservationId = async () => {
+    try {
+      await navigator.clipboard.writeText(reservation.id);
+      setCopiedId(true);
+      window.setTimeout(() => setCopiedId(false), 2000);
+    } catch {
+      setCopiedId(false);
+    }
+  };
 
   // -------------------------------------------------------
   // CANCEL RESERVATION
@@ -205,26 +229,60 @@ export default function ReservationSuccessPage() {
           <h1>
             {isCancelled
               ? "Reservation Cancelled"
-              : isPending
-                ? "Reservation Request Received"
-                : isConfirmed
-                  ? "Your Table Is Confirmed!"
-                  : "Reservation Details"}
+              : isCheckedIn
+                ? "Arrived & Checked In!"
+                : isPending
+                  ? "Reservation Request Received"
+                  : isConfirmed
+                    ? "Your Table Is Confirmed!"
+                    : "Reservation Details"}
           </h1>
 
           <p>
             {isCancelled
               ? "This reservation has been cancelled."
-              : isPending
-                ? "Your reservation request has been recorded. Please wait for the restaurant staff to confirm your booking."
-                : isConfirmed
-                  ? "Your table reservation is confirmed. We look forward to welcoming you!"
-                  : "Your reservation details are available below."}
+              : isCheckedIn
+                ? "Our staff has verified your arrival. You can now continue placing or adding to your food order below."
+                : isPending
+                  ? "Your reservation request has been recorded. Please wait for our restaurant staff to confirm your booking."
+                  : isConfirmed
+                    ? "Your table reservation is confirmed. We look forward to welcoming you!"
+                    : "Your reservation details are available below."}
           </p>
 
           <div className="reservation-id-card">
             <span>YOUR RESERVATION ID</span>
             <strong>{reservation.id}</strong>
+          </div>
+
+          <div className="reservation-slip-quick-actions">
+            <button
+              type="button"
+              className="reservation-slip-btn"
+              onClick={() => void handleCopyReservationId()}
+            >
+              {copiedId ? <Check size={15} /> : <Copy size={15} />}
+              {copiedId ? "Copied ID" : "Copy ID"}
+            </button>
+
+            <button
+              type="button"
+              className="reservation-slip-btn primary"
+              onClick={() => setShowSlipModal(true)}
+            >
+              <FileText size={15} />
+              Copy / Print Reservation Slip
+            </button>
+          </div>
+
+          <div className="reservation-verification-notice" role="note">
+            <ShieldCheck size={17} />
+            <span>
+              Please copy or print your Reservation Slip and keep your
+              Reservation ID ready. Present it at the reception desk upon arrival
+              so our staff can verify your booking and prevent unauthorized
+              claims.
+            </span>
           </div>
 
           <div
@@ -234,6 +292,15 @@ export default function ReservationSuccessPage() {
             {getStatusLabel()}
           </div>
         </section>
+
+        {showSlipModal && (
+          <ReservationSlipModal
+            reservation={reservation}
+            settings={settings}
+            table={table}
+            onClose={() => setShowSlipModal(false)}
+          />
+        )}
 
         {/* BOOKING DETAILS */}
 
@@ -373,16 +440,20 @@ export default function ReservationSuccessPage() {
               </li>
 
               <li>
-                Keep your reservation ID available when you arrive.
+                Please copy or print your Reservation Slip and present your
+                Reservation ID at reception upon arrival so staff can mark you
+                Checked In and prevent unauthorized claims.
               </li>
 
               <li>
-                Restaurant staff manage the physical table status.
+                Once our staff marks you Checked In (Arrived), you can continue
+                ordering food directly from My Reservations with your table and
+                advance payment automatically linked.
               </li>
 
               <li>
-                If your table is not ready, staff may assist you
-                through the Waiting Lounge.
+                If your table is not ready yet, staff will assist you through the
+                Waiting Lounge.
               </li>
             </ul>
           </div>
@@ -391,22 +462,56 @@ export default function ReservationSuccessPage() {
         {/* ACTION BUTTONS */}
 
         <div className="reservation-success-actions">
-          {amountPaid > 0 &&
-            !reservation.orderId &&
-            !isCancelled && (
+          {isCheckedIn && reservation.orderId && (
+            <>
               <Link
-                to="/menu"
+                to={`/orders/${encodeURIComponent(reservation.orderId)}`}
                 className="reservation-primary-button"
               >
-                Order Food &amp; Claim {formatAmount(amountPaid)}
+                View Order #{reservation.orderId}
               </Link>
-            )}
+
+              <Link
+                to={buildOrderMoreUrl("/menu", {
+                  addToOrderId: reservation.orderId,
+                })}
+                className="reservation-secondary-button"
+              >
+                + Order More Items
+              </Link>
+            </>
+          )}
+
+          {isCheckedIn && !reservation.orderId && (
+            <Link
+              to={buildOrderMoreUrl("/menu", {
+                reservationId: reservation.id,
+              })}
+              className="reservation-primary-button"
+            >
+              Order Food &amp; Continue
+              {amountPaid > 0 ? ` (Claim ${formatAmount(amountPaid)})` : ""}
+            </Link>
+          )}
+
+          <button
+            type="button"
+            className="reservation-secondary-button"
+            onClick={() => setShowSlipModal(true)}
+          >
+            <Printer size={16} />
+            Copy / Print Slip
+          </button>
 
           <Link
             to="/reservations"
-            className="reservation-primary-button"
+            className={
+              isCheckedIn
+                ? "reservation-secondary-button"
+                : "reservation-primary-button"
+            }
           >
-            My Reservations
+            Continue in My Reservations
           </Link>
 
           <Link

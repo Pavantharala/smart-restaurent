@@ -9,6 +9,7 @@ import {
 import {
   ArrowLeft,
   ArrowRight,
+  BedDouble,
   CheckCircle2,
   Clock3,
   CreditCard,
@@ -32,6 +33,7 @@ import { useQueue } from "../../context/QueueContext";
 import { useCustomer } from "../../context/CustomerContext";
 import { useSettings } from "../../context/SettingsContext";
 import { useAuth } from "../../context/AuthContext";
+import { getLodgeRoomById } from "../../services/roomFirestore";
 import { useReservation } from "../../context/ReservationContext";
 
 import { QRCodeSVG } from "qrcode.react";
@@ -48,9 +50,19 @@ import {
   useTakeawayQrSession,
 } from "../../utils/takeawayQrSession";
 import {
+  clearRoomQrSession,
+  useRoomQrSession,
+} from "../../utils/roomQrSession";
+import { getStoreAvailabilityStatus } from "../../utils/storeHours";
+import StoreClosedBanner from "../../components/customer/StoreClosedBanner";
+import {
   buildOrderMoreUrl,
   readReplacementParams,
 } from "../../utils/addToOrderUrl";
+import {
+  CUSTOMER_BROWSER_DATA_TTL_MS,
+  writeExpiringBrowserValue,
+} from "../../utils/browserSessionTtl";
 
 import "./CheckoutPage.css";
 
@@ -71,6 +83,7 @@ const MAX_PARTY_SIZE = 20;
 interface PendingQueueRetry {
   orderId: string;
   partySize: number;
+  expiresAt?: number;
 }
 
 // ============================================================
@@ -98,6 +111,12 @@ function loadPendingQueueRetry(): PendingQueueRetry | null {
       return null;
     }
 
+    const expiresAt = (parsed as PendingQueueRetry).expiresAt;
+    if (typeof expiresAt !== "number" || Date.now() > expiresAt) {
+      localStorage.removeItem(PENDING_QUEUE_RETRY_KEY);
+      return null;
+    }
+
     const orderId = parsed.orderId;
     const partySize = Number(parsed.partySize);
 
@@ -114,6 +133,7 @@ function loadPendingQueueRetry(): PendingQueueRetry | null {
     return {
       orderId,
       partySize,
+      expiresAt,
     };
   } catch (error) {
     console.error(
@@ -134,6 +154,7 @@ function savePendingQueueRetry(
     JSON.stringify({
       orderId,
       partySize,
+      expiresAt: Date.now() + CUSTOMER_BROWSER_DATA_TTL_MS,
     }),
   );
 }
@@ -154,17 +175,7 @@ function clearPendingQueueRetry(): void {
 function saveCurrentQueueEntry(
   queueEntryId: string,
 ): void {
-  try {
-    localStorage.setItem(
-      CURRENT_QUEUE_ENTRY_KEY,
-      queueEntryId,
-    );
-  } catch (error) {
-    console.error(
-      "Smart Cafe: Unable to save current queue entry.",
-      error,
-    );
-  }
+  writeExpiringBrowserValue(CURRENT_QUEUE_ENTRY_KEY, queueEntryId);
 }
 
 // ============================================================
@@ -266,6 +277,13 @@ export default function CheckoutPage() {
     !isAddToOrderMode &&
     (isTakeawayQrLocked || hasTakeawayQrParam);
 
+  const roomQrSession = useRoomQrSession();
+  const isRoomQrFlow =
+    !isQrTableFlow &&
+    !isTakeawayQrFlow &&
+    !isAddToOrderMode &&
+    Boolean(roomQrSession?.roomId && roomQrSession?.roomServiceName);
+
   // In Order More mode, use the original order's table.
   // Do not select or assign another table.
 
@@ -280,6 +298,7 @@ export default function CheckoutPage() {
   // ==========================================================
 
   const { settings } = useSettings();
+  const storeAvailability = getStoreAvailabilityStatus(settings);
 
   // ==========================================================
   // ENABLED PAYMENT METHODS
@@ -394,14 +413,53 @@ const selectablePaymentMethods = useMemo<PaymentMethod[]>(() => {
         : "dine-in",
     );
 
-  // When a customer scans a table QR code, lock checkout strictly to Dine-In.
+  const requestedReservationId = replacementParams.reservationId?.trim() || "";
+  const isReservationLockedFlow = Boolean(
+    requestedReservationId && !isAddToOrderMode && !isQrTableFlow && !isRoomQrFlow,
+  );
+  const requestedReservationObj = useMemo(
+    () =>
+      requestedReservationId
+        ? reservations.find((r) => r.id === requestedReservationId)
+        : undefined,
+    [reservations, requestedReservationId],
+  );
+
+  // When a customer scans a table QR code or continues a reservation, lock checkout strictly to Dine-In.
+  // When a customer scans a Partner Lodge Room QR code, lock checkout strictly to Room Service.
   // When a customer scans the takeaway QR code, lock checkout strictly to Takeaway.
-  const orderType: OrderType =
-    isQrTableFlow && !isAddToOrderMode
-      ? "dine-in"
-      : isTakeawayQrFlow && !isAddToOrderMode
-        ? "takeaway"
-        : orderTypeState;
+  const orderType: OrderType = useMemo(() => {
+    if ((isQrTableFlow || isReservationLockedFlow) && !isAddToOrderMode) {
+      return "dine-in";
+    }
+    if (isRoomQrFlow && !isAddToOrderMode) {
+      return "room-service";
+    }
+    if (isTakeawayQrFlow && !isAddToOrderMode) {
+      return "takeaway";
+    }
+    const isEnabled = (type: OrderType) =>
+      type === "dine-in"
+        ? settings.dineInEnabled
+        : type === "waiting-lounge"
+          ? settings.waitingLoungeEnabled
+          : settings.takeawayEnabled;
+    if (isEnabled(orderTypeState)) return orderTypeState;
+    if (settings.dineInEnabled) return "dine-in";
+    if (settings.waitingLoungeEnabled) return "waiting-lounge";
+    if (settings.takeawayEnabled) return "takeaway";
+    return orderTypeState;
+  }, [
+    isQrTableFlow,
+    isReservationLockedFlow,
+    isRoomQrFlow,
+    isAddToOrderMode,
+    isTakeawayQrFlow,
+    orderTypeState,
+    settings.dineInEnabled,
+    settings.waitingLoungeEnabled,
+    settings.takeawayEnabled,
+  ]);
 
   // Service choice when a Dine-In guest adds extra items ("Serve at Table" vs "Takeaway Parcel")
   const [batchServiceType, setBatchServiceType] = useState<
@@ -491,7 +549,9 @@ const selectablePaymentMethods = useMemo<PaymentMethod[]>(() => {
   // RESERVATION ADVANCE CREDIT CLAIMING
   // ==========================================================
 
-  const [claimSelection, setClaimSelection] = useState<string>("auto");
+  const [claimSelection, setClaimSelection] = useState<string>(() =>
+    requestedReservationId || "auto",
+  );
 
   const eligibleReservations = useMemo(() => {
     if (isAddToOrderMode) return [];
@@ -499,20 +559,32 @@ const selectablePaymentMethods = useMemo<PaymentMethod[]>(() => {
     return reservations.filter(
       (reservation) =>
         !reservation.orderId &&
-        (reservation.payment?.amountPaid ?? 0) > 0 &&
         ["pending", "confirmed", "waiting", "checked-in"].includes(
           reservation.status,
-        ),
+        ) &&
+        ((reservation.payment?.amountPaid ?? 0) > 0 ||
+          reservation.status === "checked-in" ||
+          (Boolean(requestedReservationId) &&
+            reservation.id === requestedReservationId)),
     );
-  }, [reservations, isAddToOrderMode]);
+  }, [reservations, isAddToOrderMode, requestedReservationId]);
 
   const claimedReservation = useMemo(() => {
     if (
       isAddToOrderMode ||
       orderType !== "dine-in" ||
-      claimSelection === "none" ||
       eligibleReservations.length === 0
     ) {
+      return undefined;
+    }
+
+    if (isReservationLockedFlow) {
+      return eligibleReservations.find(
+        (reservation) => reservation.id === requestedReservationId,
+      );
+    }
+
+    if (claimSelection === "none") {
       return undefined;
     }
 
@@ -540,12 +612,35 @@ const selectablePaymentMethods = useMemo<PaymentMethod[]>(() => {
   }, [
     isAddToOrderMode,
     orderType,
-    claimSelection,
     eligibleReservations,
+    isReservationLockedFlow,
+    requestedReservationId,
+    claimSelection,
     isQrTableFlow,
     selectedTable,
     qrMatchedTable,
   ]);
+
+  const reservedTableForClaim = useMemo(() => {
+    if (!claimedReservation) {
+      return null;
+    }
+
+    const match = tables.find(
+      (table) => table.id === claimedReservation.tableId,
+    );
+
+    if (
+      !match ||
+      match.isEnabled === false ||
+      match.orderId ||
+      (match.status !== "available" && match.status !== "reserved")
+    ) {
+      return null;
+    }
+
+    return match;
+  }, [claimedReservation, tables]);
 
   const effectiveQrTable = useMemo(() => {
     if (isQrTableLocked && selectedTable) {
@@ -588,25 +683,27 @@ const selectablePaymentMethods = useMemo<PaymentMethod[]>(() => {
   // DERIVED SELECTED TABLE
   // ==========================================================
 
-// QR selection always takes priority over manual selection.
+// QR selection and locked reservation links always take priority over manual selection.
 // Claimed reservation locks to its reserved table when present.
 const selectedTableId = isQrTableFlow
   ? effectiveQrTable?.id
-  : claimedReservation &&
-      suitableTables.some(
-        (table) => table.id === claimedReservation.tableId,
-      )
-    ? claimedReservation.tableId
-    : suitableTables.some(
-          (table) => table.id === selectedTableIdState,
+  : isReservationLockedFlow
+    ? reservedTableForClaim?.id
+    : claimedReservation &&
+        suitableTables.some(
+          (table) => table.id === claimedReservation.tableId,
         )
-      ? selectedTableIdState
-      : selectedTable &&
-          suitableTables.some(
-            (table) => table.id === selectedTable.id,
+      ? claimedReservation.tableId
+      : suitableTables.some(
+            (table) => table.id === selectedTableIdState,
           )
-        ? selectedTable.id
-        : suitableTables[0]?.id;
+        ? selectedTableIdState
+        : selectedTable &&
+            suitableTables.some(
+              (table) => table.id === selectedTable.id,
+            )
+          ? selectedTable.id
+          : suitableTables[0]?.id;
 
   // ==========================================================
   // GST & RESERVATION CREDIT CALCULATIONS
@@ -692,12 +789,19 @@ const selectedTableId = isQrTableFlow
   // ==========================================================
 
   const selectedDineInTable = useMemo(() => {
-    const pool = isQrTableFlow ? tables : suitableTables;
+    const pool =
+      isQrTableFlow || isReservationLockedFlow ? tables : suitableTables;
 
     return pool.find(
       (table) => table.id === selectedTableId,
     );
-  }, [isQrTableFlow, tables, suitableTables, selectedTableId]);
+  }, [
+    isQrTableFlow,
+    isReservationLockedFlow,
+    tables,
+    suitableTables,
+    selectedTableId,
+  ]);
 
   // ==========================================================
   // PARTY SIZE INPUT
@@ -768,7 +872,7 @@ const selectedTableId = isQrTableFlow
 
           <Link
             to={
-              isAddToOrderMode
+              isAddToOrderMode || isReservationLockedFlow
                 ? buildOrderMoreUrl("/menu", replacementParams)
                 : "/menu"
             }
@@ -828,6 +932,11 @@ async function handleSubmit(
   }
 
   setSubmitError("");
+
+  if (!storeAvailability.isOpen) {
+    setSubmitError(storeAvailability.message);
+    return;
+  }
 
   // ========================================================
   // PAYMENT METHOD VALIDATION
@@ -1027,18 +1136,65 @@ async function handleSubmit(
   }
 
   // ========================================================
-  // TAKEAWAY VALIDATION
+  // TAKEAWAY & ROOM SERVICE VALIDATION
   // ========================================================
 
   if (
-    orderType === "takeaway" &&
+    (orderType === "takeaway" || orderType === "room-service") &&
     name.trim().length < 2
   ) {
     setSubmitError(
-      "Please enter your name for takeaway.",
+      orderType === "room-service"
+        ? "Please enter your guest name for room service."
+        : "Please enter your name for takeaway.",
     );
     setIsSubmitting(false);
     return;
+  }
+
+  if (
+    orderType === "room-service" &&
+    phone.trim().replace(/\D/g, "").length < 7
+  ) {
+    setSubmitError(
+      "Please enter a valid mobile number. Restaurant staff will call to verify your Partner Lodge room order.",
+    );
+    setIsSubmitting(false);
+    return;
+  }
+
+  if (orderType === "room-service" && roomQrSession) {
+    if (roomQrSession.disabledReason) {
+      setSubmitError(roomQrSession.disabledReason);
+      setIsSubmitting(false);
+      return;
+    }
+
+    try {
+      const liveRoom = await getLodgeRoomById(roomQrSession.roomId);
+      if (!liveRoom || liveRoom.isEnabled === false) {
+        setSubmitError(
+          liveRoom?.isEnabled === false
+            ? `${liveRoom.roomServiceName} is currently disabled. Please contact Lodge Reception.`
+            : "This Partner Lodge Room QR is no longer active. Please contact Lodge Reception.",
+        );
+        setIsSubmitting(false);
+        return;
+      }
+      if (
+        roomQrSession.token &&
+        liveRoom.qrToken &&
+        roomQrSession.token !== liveRoom.qrToken
+      ) {
+        setSubmitError(
+          "This Room QR code has been rotated or replaced. Please scan the latest QR in your room.",
+        );
+        setIsSubmitting(false);
+        return;
+      }
+    } catch {
+      // Allow checkout to continue if Firestore room check is temporarily offline
+    }
   }
 
   // ========================================================
@@ -1058,6 +1214,12 @@ async function handleSubmit(
       if (isQrTableFlow && qrMatchedTable && qrTableIssue) {
         setSubmitError(
           `Table ${qrMatchedTable.number} is currently ${qrTableIssue}. Please contact cafe staff for assistance.`,
+        );
+      } else if (isReservationLockedFlow) {
+        setSubmitError(
+          requestedReservationObj?.orderId
+            ? `Reservation ${requestedReservationId} is already linked to order ${requestedReservationObj.orderId}. Open My Orders to add more items.`
+            : `We could not assign the reserved table for reservation ${requestedReservationId}. Please check My Reservations or ask cafe staff for assistance.`,
         );
       } else {
         setSubmitError(
@@ -1105,6 +1267,7 @@ async function handleSubmit(
     if (
       !isClaimedReservedTable &&
       !isLockedToQrTable &&
+      !isReservationLockedFlow &&
       liveSelectedTable.capacity < partySize
     ) {
       setSubmitError(
@@ -1120,10 +1283,10 @@ async function handleSubmit(
   // ========================================================
 
   const customerName =
-    orderType === "takeaway"
+    orderType === "takeaway" || orderType === "room-service"
       ? name.trim()
       : orderType === "dine-in"
-        ? "Dine-In Guest"
+        ? claimedReservation?.customerName?.trim() || "Dine-In Guest"
         : "Waiting Lounge Guest";
 
   // ========================================================
@@ -1147,12 +1310,14 @@ async function handleSubmit(
         name: customerName,
 
         phone:
-          orderType === "takeaway"
+          orderType === "takeaway" || orderType === "room-service"
             ? phone.trim() || undefined
-            : undefined,
+            : orderType === "dine-in"
+              ? claimedReservation?.customerPhone?.trim() || undefined
+              : undefined,
 
         email:
-          orderType === "takeaway"
+          orderType === "takeaway" || orderType === "room-service"
             ? email.trim() || undefined
             : undefined,
       },
@@ -1171,6 +1336,16 @@ async function handleSubmit(
       tableId:
         orderType === "dine-in"
           ? selectedTableId
+          : undefined,
+
+      roomId:
+        orderType === "room-service" && roomQrSession
+          ? roomQrSession.roomId
+          : undefined,
+
+      roomServiceName:
+        orderType === "room-service" && roomQrSession
+          ? roomQrSession.roomServiceName
           : undefined,
 
       reservationId:
@@ -1260,6 +1435,10 @@ async function handleSubmit(
     clearTakeawayQr();
   }
 
+  if (isRoomQrFlow || orderType === "room-service") {
+    clearRoomQrSession();
+  }
+
   if (orderType === "waiting-lounge") {
     navigate("/waiting-lounge");
     return;
@@ -1340,6 +1519,16 @@ async function handleSubmit(
         </div>
       </header>
 
+      {!storeAvailability.isOpen && (
+        <div style={{ maxWidth: "1200px", margin: "0 auto 20px" }}>
+          <StoreClosedBanner
+            restaurantName={settings.restaurantName}
+            status={storeAvailability}
+            roomServiceName={roomQrSession?.roomServiceName}
+          />
+        </div>
+      )}
+
       {/* EXISTING ORDER INFORMATION */}
 
       {isAddToOrderMode && existingOrder && (
@@ -1416,6 +1605,7 @@ async function handleSubmit(
 
           {!isAddToOrderMode &&
             !isQrTableFlow &&
+            !isReservationLockedFlow &&
             !pendingQueueOrder &&
             orderType === "dine-in" && (
               <button
@@ -1534,9 +1724,13 @@ async function handleSubmit(
                   <h2>
                     {isQrTableFlow
                       ? "QR Table Dine-In Order"
-                      : isTakeawayQrFlow
-                        ? "QR Takeaway Order"
-                        : "How would you like your order?"}
+                      : isReservationLockedFlow
+                        ? "Reservation Dine-In Order"
+                        : isRoomQrFlow
+                          ? "Partner Lodge Room Service Order"
+                          : isTakeawayQrFlow
+                            ? "QR Takeaway Order"
+                            : "How would you like your order?"}
                   </h2>
 
                   <p>
@@ -1544,15 +1738,46 @@ async function handleSubmit(
                       ? `Scanned QR code locked your session to Table ${
                           effectiveQrTable?.number ?? "selected"
                         } for Dine-In service.`
-                      : isTakeawayQrFlow
-                        ? "Scanned Takeaway QR code locked your session for fast counter pickup."
-                        : "Select your preferred dining experience."}
+                      : isReservationLockedFlow
+                        ? `Reservation ${requestedReservationId} locked your session to ${
+                            reservedTableForClaim
+                              ? `Table ${reservedTableForClaim.number}`
+                              : "your reserved table"
+                          } for Dine-In service.`
+                        : isRoomQrFlow
+                          ? `Scanned Room QR locked your session to ${roomQrSession?.roomServiceName}. Staff will call your phone number to verify this order before preparing.`
+                          : isTakeawayQrFlow
+                            ? "Scanned Takeaway QR code locked your session for fast counter pickup."
+                            : "Select your preferred dining experience."}
                   </p>
                 </div>
               </div>
 
               <div className="checkout-order-types">
-                {isTakeawayQrFlow ? (
+                {isRoomQrFlow ? (
+                  <label className="checkout-choice-card selected">
+                    <input
+                      type="radio"
+                      name="orderType"
+                      value="room-service"
+                      checked
+                      readOnly
+                    />
+
+                    <span className="checkout-choice-icon">
+                      <BedDouble size={23} />
+                    </span>
+
+                    <span className="checkout-choice-copy">
+                      <strong>Room Service · {roomQrSession?.roomServiceName}</strong>
+                      <small>Staff call verification before kitchen prep</small>
+                    </span>
+
+                    <span className="checkout-choice-check">
+                      <CheckCircle2 size={18} />
+                    </span>
+                  </label>
+                ) : isTakeawayQrFlow ? (
                   <label className="checkout-choice-card selected">
                     <input
                       type="radio"
@@ -1577,113 +1802,129 @@ async function handleSubmit(
                   </label>
                 ) : (
                   <>
-                <label
-                  className={
-                    "checkout-choice-card " +
-                    (orderType === "dine-in" ? "selected" : "")
-                  }
-                >
-                  <input
-                    type="radio"
-                    name="orderType"
-                    value="dine-in"
-                    checked={orderType === "dine-in"}
-                    disabled={Boolean(pendingQueueOrder)}
-                    onChange={() => {
-                      setSubmitError("");
-                      setOrderType("dine-in");
-                    }}
-                  />
+                {settings.dineInEnabled && (
+                  <label
+                    className={
+                      "checkout-choice-card " +
+                      (orderType === "dine-in" ? "selected" : "")
+                    }
+                  >
+                    <input
+                      type="radio"
+                      name="orderType"
+                      value="dine-in"
+                      checked={orderType === "dine-in"}
+                      disabled={Boolean(pendingQueueOrder)}
+                      onChange={() => {
+                        setSubmitError("");
+                        setOrderType("dine-in");
+                      }}
+                    />
 
-                  <span className="checkout-choice-icon">
-                    <Utensils size={23} />
-                  </span>
+                    <span className="checkout-choice-icon">
+                      <Utensils size={23} />
+                    </span>
 
-                  <span className="checkout-choice-copy">
-                    <strong>Dine In</strong>
-                    <small>
-                      {isQrTableFlow && effectiveQrTable
-                        ? `Ordered directly from Table ${effectiveQrTable.number} QR`
-                        : "Enjoy your meal at the cafe"}
-                    </small>
-                  </span>
+                    <span className="checkout-choice-copy">
+                      <strong>Dine In</strong>
+                      <small>
+                        {isQrTableFlow && effectiveQrTable
+                          ? `Ordered directly from Table ${effectiveQrTable.number} QR`
+                          : isReservationLockedFlow
+                            ? `Ordered directly with Reservation ${requestedReservationId}`
+                            : "Enjoy your meal at the cafe"}
+                      </small>
+                    </span>
 
-                  <span className="checkout-choice-check">
-                    <CheckCircle2 size={18} />
-                  </span>
-                </label>
+                    <span className="checkout-choice-check">
+                      <CheckCircle2 size={18} />
+                    </span>
+                  </label>
+                )}
 
-                {!isQrTableFlow && (
+                {!isQrTableFlow && !isReservationLockedFlow && (
                   <>
-                    <label
-                      className={
-                        "checkout-choice-card " +
-                        (orderType === "waiting-lounge" ? "selected" : "")
-                      }
-                    >
-                      <input
-                        type="radio"
-                        name="orderType"
-                        value="waiting-lounge"
-                        checked={orderType === "waiting-lounge"}
-                        disabled={Boolean(pendingQueueOrder)}
-                        onChange={() => {
-                          setSubmitError("");
-                          setOrderType("waiting-lounge");
-                        }}
-                      />
+                    {settings.waitingLoungeEnabled && (
+                      <label
+                        className={
+                          "checkout-choice-card " +
+                          (orderType === "waiting-lounge" ? "selected" : "")
+                        }
+                      >
+                        <input
+                          type="radio"
+                          name="orderType"
+                          value="waiting-lounge"
+                          checked={orderType === "waiting-lounge"}
+                          disabled={Boolean(pendingQueueOrder)}
+                          onChange={() => {
+                            setSubmitError("");
+                            setOrderType("waiting-lounge");
+                          }}
+                        />
 
-                      <span className="checkout-choice-icon">
-                        <Clock3 size={23} />
-                      </span>
+                        <span className="checkout-choice-icon">
+                          <Clock3 size={23} />
+                        </span>
 
-                      <span className="checkout-choice-copy">
-                        <strong>Waiting Lounge</strong>
-                        <small>
-                          Join the table queue &amp; play games while you wait
-                        </small>
-                      </span>
+                        <span className="checkout-choice-copy">
+                          <strong>Waiting Lounge</strong>
+                          <small>
+                            Join the table queue &amp; play games while you wait
+                          </small>
+                        </span>
 
-                      <span className="checkout-choice-check">
-                        <CheckCircle2 size={18} />
-                      </span>
-                    </label>
+                        <span className="checkout-choice-check">
+                          <CheckCircle2 size={18} />
+                        </span>
+                      </label>
+                    )}
 
-                    <label
-                      className={
-                        "checkout-choice-card " +
-                        (orderType === "takeaway" ? "selected" : "")
-                      }
-                    >
-                      <input
-                        type="radio"
-                        name="orderType"
-                        value="takeaway"
-                        checked={orderType === "takeaway"}
-                        disabled={Boolean(pendingQueueOrder)}
-                        onChange={() => {
-                          setSubmitError("");
-                          setOrderType("takeaway");
-                        }}
-                      />
+                    {settings.takeawayEnabled && (
+                      <label
+                        className={
+                          "checkout-choice-card " +
+                          (orderType === "takeaway" ? "selected" : "")
+                        }
+                      >
+                        <input
+                          type="radio"
+                          name="orderType"
+                          value="takeaway"
+                          checked={orderType === "takeaway"}
+                          disabled={Boolean(pendingQueueOrder)}
+                          onChange={() => {
+                            setSubmitError("");
+                            setOrderType("takeaway");
+                          }}
+                        />
 
-                      <span className="checkout-choice-icon">
-                        <ShoppingBag size={23} />
-                      </span>
+                        <span className="checkout-choice-icon">
+                          <ShoppingBag size={23} />
+                        </span>
 
-                      <span className="checkout-choice-copy">
-                        <strong>Takeaway</strong>
-                        <small>
-                          Collect your order from us
-                        </small>
-                      </span>
+                        <span className="checkout-choice-copy">
+                          <strong>Takeaway</strong>
+                          <small>
+                            Collect your order from us
+                          </small>
+                        </span>
 
-                      <span className="checkout-choice-check">
-                        <CheckCircle2 size={18} />
-                      </span>
-                    </label>
+                        <span className="checkout-choice-check">
+                          <CheckCircle2 size={18} />
+                        </span>
+                      </label>
+                    )}
                   </>
                 )}
+
+                {!settings.dineInEnabled &&
+                  !settings.waitingLoungeEnabled &&
+                  !settings.takeawayEnabled && (
+                    <p style={{ color: "#991b1b", fontWeight: 700, margin: 0 }}>
+                      All customer ordering modes are currently paused by the cafe.
+                    </p>
+                  )}
                   </>
                 )}
 
@@ -1693,7 +1934,11 @@ async function handleSubmit(
 
           {/* CLAIM RESERVATION ADVANCE CREDIT */}
 
-          {!isAddToOrderMode && !isTakeawayQrFlow && eligibleReservations.length > 0 && (
+          {!isAddToOrderMode &&
+            !isTakeawayQrFlow &&
+            !isRoomQrFlow &&
+            !isReservationLockedFlow &&
+            eligibleReservations.length > 0 && (
             <section className="checkout-card">
               <div className="checkout-card-heading">
                 <span className="checkout-step-number">★</span>
@@ -1741,7 +1986,10 @@ async function handleSubmit(
 
                         <span className="checkout-payment-copy">
                           <strong>
-                            Claim ₹{reservation.payment.amountPaid} Advance (
+                            {(reservation.payment?.amountPaid ?? 0) > 0
+                              ? `Claim ₹${reservation.payment.amountPaid} Advance`
+                              : "Link Table Reservation"}{" "}
+                            (
                             {resTable
                               ? `Table ${resTable.number}`
                               : reservation.tableId}
@@ -1750,6 +1998,9 @@ async function handleSubmit(
                           <small>
                             {reservation.id} • {reservation.slot.date}{" "}
                             {reservation.slot.startTime}
+                            {reservation.status === "checked-in"
+                              ? " • Arrived (Checked In)"
+                              : ""}
                           </small>
                         </span>
 
@@ -1801,15 +2052,17 @@ async function handleSubmit(
 
         <div>
           <h2>
-            {isQrTableFlow
-  ? "Your assigned table"
-  : "Choose your table"}
+            {isQrTableFlow || isReservationLockedFlow
+              ? "Your assigned table"
+              : "Choose your table"}
           </h2>
 
           <p>
             {isQrTableFlow
-  ? "Your table was identified automatically from its QR code."
-  : "Select an available table for your group."}
+              ? "Your table was identified automatically from its QR code."
+              : isReservationLockedFlow
+                ? "Your table was allotted automatically from your reservation."
+                : "Select an available table for your group."}
           </p>
         </div>
       </div>
@@ -1876,6 +2129,71 @@ async function handleSubmit(
                         : `Table ${qrMatchedTable.number} is currently disabled. Please contact cafe staff for assistance.`
                   : "We could not verify the table from this QR code. Please contact cafe staff for assistance."}
               </p>
+            </div>
+          </div>
+        )
+      ) : isReservationLockedFlow ? (
+        reservedTableForClaim && claimedReservation ? (
+          <div className="checkout-qr-assigned-card">
+            <div className="checkout-qr-assigned-icon">
+              <MapPin size={22} />
+            </div>
+
+            <div className="checkout-qr-assigned-body">
+              <span className="checkout-qr-eyebrow">
+                RESERVATION TABLE ALLOTTED
+              </span>
+              <strong>Table {reservedTableForClaim.number}</strong>
+              <small>
+                Seats {reservedTableForClaim.capacity} guests &bull; Reservation{" "}
+                {claimedReservation.id}
+                {(claimedReservation.payment?.amountPaid ?? 0) > 0
+                  ? ` • ₹${claimedReservation.payment.amountPaid} advance applied`
+                  : ""}
+              </small>
+            </div>
+
+            <div className="checkout-qr-assigned-badge">
+              <CheckCircle2 size={16} />
+              <span>Confirmed</span>
+            </div>
+          </div>
+        ) : (
+          <div className="checkout-no-tables">
+            <div className="checkout-notice-icon">
+              <Clock3 size={22} />
+            </div>
+
+            <div>
+              <strong>
+                {requestedReservationObj?.orderId
+                  ? `Reservation ${requestedReservationId} already has an order`
+                  : "Reserved table unavailable"}
+              </strong>
+
+              <p>
+                {requestedReservationObj?.orderId
+                  ? `Order ${requestedReservationObj.orderId} is already linked to this reservation. Open your order to add more items.`
+                  : `We could not verify an active available/reserved table for reservation ${requestedReservationId}. Please check My Reservations or contact cafe staff for assistance.`}
+              </p>
+
+              {requestedReservationObj?.orderId && (
+                <Link
+                  to={`/orders/${encodeURIComponent(
+                    requestedReservationObj.orderId,
+                  )}`}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    marginTop: "10px",
+                    fontWeight: 700,
+                  }}
+                >
+                  Open Order #{requestedReservationObj.orderId}
+                  <ArrowRight size={16} />
+                </Link>
+              )}
             </div>
           </div>
         )
@@ -1953,10 +2271,10 @@ async function handleSubmit(
     </section>
   )}
 
-          {/* TAKEAWAY CUSTOMER DETAILS */}
+          {/* TAKEAWAY & ROOM SERVICE CUSTOMER DETAILS */}
 
           {!isAddToOrderMode &&
-            orderType === "takeaway" && (
+            (orderType === "takeaway" || orderType === "room-service") && (
               <section className="checkout-card">
                 <div className="checkout-card-heading">
                   <span className="checkout-step-number">
@@ -1964,13 +2282,49 @@ async function handleSubmit(
                   </span>
 
                   <div>
-                    <h2>Customer details</h2>
+                    <h2>
+                      {orderType === "room-service"
+                        ? "Partner Lodge & Room Details"
+                        : "Customer details"}
+                    </h2>
 
                     <p>
-                      Tell us who will collect this order.
+                      {orderType === "room-service"
+                        ? "Your Lodge and Room No. were identified automatically from the Room QR code."
+                        : "Tell us who will collect this order."}
                     </p>
                   </div>
                 </div>
+
+                {orderType === "room-service" && roomQrSession && (
+                  <div
+                    className="checkout-qr-assigned-card"
+                    style={{ marginBottom: "18px" }}
+                  >
+                    <div className="checkout-qr-assigned-icon">
+                      <BedDouble size={22} />
+                    </div>
+
+                    <div className="checkout-qr-assigned-body">
+                      <span className="checkout-qr-eyebrow">
+                        PARTNER LODGE ROOM LOCKED
+                      </span>
+                      <strong>
+                        {roomQrSession.lodgeName
+                          ? `${roomQrSession.lodgeName} · Room ${roomQrSession.roomNumber || ""}`
+                          : roomQrSession.roomServiceName}
+                      </strong>
+                      <small>
+                        Delivering to {roomQrSession.roomServiceName} &bull; Staff will call your phone to verify before preparing
+                      </small>
+                    </div>
+
+                    <div className="checkout-qr-assigned-badge">
+                      <CheckCircle2 size={16} />
+                      <span>Room QR</span>
+                    </div>
+                  </div>
+                )}
 
                 <div className="checkout-fields-grid">
 
@@ -1998,17 +2352,22 @@ async function handleSubmit(
 
                   <div className="checkout-field">
                     <label htmlFor="customer-phone">
-                      Phone number <span>Optional</span>
+                      Phone number{" "}
+                      <span>
+                        {orderType === "room-service" ? "Required for Call Verification" : "Optional"}
+                      </span>
                     </label>
 
                     <input
                       id="customer-phone"
                       type="tel"
                       value={phone}
-                      onChange={(event) =>
-                        setPhone(event.target.value)
-                      }
+                      onChange={(event) => {
+                        setPhone(event.target.value);
+                        setSubmitError("");
+                      }}
                       placeholder="Enter phone number"
+                      required={orderType === "room-service"}
                     />
                   </div>
 
@@ -2507,6 +2866,15 @@ async function handleSubmit(
                 </div>
               )}
 
+            {!isAddToOrderMode &&
+              orderType === "room-service" &&
+              roomQrSession && (
+                <div className="checkout-summary-detail">
+                  <span>Room Service</span>
+                  <strong>{roomQrSession.roomServiceName}</strong>
+                </div>
+              )}
+
             <div className="checkout-summary-detail">
               <span>Order type</span>
 
@@ -2514,14 +2882,18 @@ async function handleSubmit(
                 {isAddToOrderMode
                   ? existingOrder?.type === "dine-in"
                     ? "Dine In"
-                    : existingOrder?.type === "takeaway"
-                      ? "Takeaway"
-                      : "Waiting Lounge"
+                    : existingOrder?.type === "room-service"
+                      ? `Room Service${existingOrder.roomServiceName ? ` (${existingOrder.roomServiceName})` : ""}`
+                      : existingOrder?.type === "takeaway"
+                        ? "Takeaway"
+                        : "Waiting Lounge"
                   : orderType === "dine-in"
                     ? "Dine In"
-                    : orderType === "waiting-lounge"
-                      ? "Waiting Lounge"
-                      : "Takeaway"}
+                    : orderType === "room-service"
+                      ? "Room Service"
+                      : orderType === "waiting-lounge"
+                        ? "Waiting Lounge"
+                        : "Takeaway"}
               </strong>
             </div>
 
@@ -2598,6 +2970,7 @@ async function handleSubmit(
             type="submit"
             className="checkout-submit-button"
             disabled={
+              !storeAvailability.isOpen ||
               isSubmitting ||
               selectablePaymentMethods.length === 0 ||
               (

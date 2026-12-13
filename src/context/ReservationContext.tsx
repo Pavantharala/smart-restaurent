@@ -20,6 +20,7 @@ import {
 import { useTable } from "./TableContext";
 import { useSettings } from "./SettingsContext";
 import { recordStaffHistoryEvent } from "../utils/staffHistory";
+import { allocateSerialOrderId } from "../utils/orderId";
 
 import { onAuthStateChanged } from "firebase/auth";
 
@@ -44,8 +45,77 @@ import {
   subscribeToStaffReservations,
   updateFirestoreReservation,
 } from "../services/reservationFirestore";
+import {
+  CUSTOMER_BROWSER_DATA_TTL_MS,
+  isWithinCustomerBrowserWindow,
+} from "../utils/browserSessionTtl";
 
 const RESERVATION_STORAGE_KEY = "smart-cafe-table-reservations";
+
+interface StoredCustomerReservations {
+  expiresAt: number;
+  reservations: TableReservation[];
+}
+
+function loadRecentCustomerReservations(): TableReservation[] {
+  try {
+    const raw = localStorage.getItem(RESERVATION_STORAGE_KEY);
+    if (!raw) return [];
+
+    const nowMs = Date.now();
+    const parsed = JSON.parse(raw) as Partial<StoredCustomerReservations>;
+    if (
+      !parsed ||
+      typeof parsed !== "object" ||
+      typeof parsed.expiresAt !== "number" ||
+      nowMs > parsed.expiresAt ||
+      !Array.isArray(parsed.reservations)
+    ) {
+      localStorage.removeItem(RESERVATION_STORAGE_KEY);
+      return [];
+    }
+
+    const recent = normalizeReservations(parsed.reservations).filter((item) =>
+      isWithinCustomerBrowserWindow(item.createdAt, nowMs),
+    );
+    if (recent.length === 0) {
+      localStorage.removeItem(RESERVATION_STORAGE_KEY);
+      return [];
+    }
+
+    return recent;
+  } catch (error) {
+    console.error("Failed to load reservations:", error);
+    return [];
+  }
+}
+
+function saveCustomerReservationCache(
+  nextReservations: TableReservation[],
+  operation: string,
+): boolean {
+  try {
+    if (nextReservations.length === 0) {
+      localStorage.removeItem(RESERVATION_STORAGE_KEY);
+      return true;
+    }
+    const payload: StoredCustomerReservations = {
+      expiresAt: Date.now() + CUSTOMER_BROWSER_DATA_TTL_MS,
+      reservations: nextReservations,
+    };
+    localStorage.setItem(
+      RESERVATION_STORAGE_KEY,
+      JSON.stringify(payload),
+    );
+    return true;
+  } catch (error) {
+    console.error(
+      `Failed to persist reservations during ${operation}:`,
+      error,
+    );
+    return false;
+  }
+}
 
 const RESERVATION_CANCEL_REQUEST_EVENT =
   "smart-cafe-reservation-cancel-request";
@@ -514,25 +584,13 @@ export function ReservationProvider({
 }: {
   children: ReactNode;
 }) {
-  const { tables } = useTable();
+  const { tables, updateTableStatus } = useTable();
   const { settings } = useSettings();
   const { user, role } = useAuth();
 
-  const [reservations, setReservations] =
-    useState<TableReservation[]>(() => {
-      try {
-        const stored = localStorage.getItem(
-          RESERVATION_STORAGE_KEY,
-        );
-
-        return stored
-          ? normalizeReservations(JSON.parse(stored))
-          : [];
-      } catch (error) {
-        console.error("Failed to load reservations:", error);
-        return [];
-      }
-    });
+  const [reservations, setReservations] = useState<TableReservation[]>(
+    loadRecentCustomerReservations,
+  );
 
   // =======================================================
   // SYNCHRONOUS RESERVATION PROTECTION
@@ -586,8 +644,12 @@ export function ReservationProvider({
       unsubscribeReservations = subscribeToCustomerReservations(
         customerUser.uid,
         (nextReservations) => {
-          reservationsRef.current = nextReservations;
-          setReservations(nextReservations);
+          const recentReservations = nextReservations.filter((item) =>
+            isWithinCustomerBrowserWindow(item.createdAt),
+          );
+          reservationsRef.current = recentReservations;
+          setReservations(recentReservations);
+          saveCustomerReservationCache(recentReservations, "customer sync");
         },
         (error) => {
           console.error(
@@ -613,23 +675,57 @@ export function ReservationProvider({
   const persistReservations = (
     nextReservations: TableReservation[],
     operation: string,
-  ): boolean => {
-    try {
-      localStorage.setItem(
-        RESERVATION_STORAGE_KEY,
-        JSON.stringify(nextReservations),
-      );
+  ): boolean => saveCustomerReservationCache(nextReservations, operation);
 
-      return true;
-    } catch (error) {
-      console.error(
-        `Failed to persist reservations during ${operation}:`,
-        error,
-      );
-
-      return false;
+  // Automatically purge guest reservations once they pass the 1-hour browser window.
+  useEffect(() => {
+    if (role === "admin" || role === "staff" || reservations.length === 0) {
+      return;
     }
-  };
+
+    const nowMs = Date.now();
+    const valid = reservations.filter((item) =>
+      isWithinCustomerBrowserWindow(item.createdAt, nowMs),
+    );
+    if (valid.length !== reservations.length) {
+      const timer = window.setTimeout(() => {
+        reservationsRef.current = valid;
+        setReservations(valid);
+        saveCustomerReservationCache(valid, "expiry cleanup");
+      }, 0);
+      return () => window.clearTimeout(timer);
+    }
+
+    const earliestExpiryMs = Math.min(
+      ...reservations.map(
+        (item) =>
+          new Date(item.createdAt).getTime() + CUSTOMER_BROWSER_DATA_TTL_MS,
+      ),
+    );
+    if (!Number.isFinite(earliestExpiryMs)) {
+      return;
+    }
+
+    const delayMs = Math.max(0, earliestExpiryMs - nowMs);
+    const timer = window.setTimeout(() => {
+      const remaining = reservationsRef.current.filter((item) =>
+        isWithinCustomerBrowserWindow(item.createdAt),
+      );
+      reservationsRef.current = remaining;
+      setReservations(remaining);
+      if (remaining.length === 0) {
+        try {
+          localStorage.removeItem(RESERVATION_STORAGE_KEY);
+        } catch {
+          // Ignore storage cleanup errors.
+        }
+      } else {
+        persistReservations(remaining, "expiry cleanup");
+      }
+    }, delayMs + 250);
+
+    return () => window.clearTimeout(timer);
+  }, [reservations, role]);
   const recordReservationEvent = (
     reservation: TableReservation,
     nextStatus: TableReservationStatus,
@@ -903,8 +999,10 @@ export function ReservationProvider({
       return null;
     }
 
+    const reservationId = await allocateSerialOrderId("reservation", customerDb);
+
     const reservation: TableReservation = {
-      id: `RES-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      id: reservationId,
       tableId: input.tableId,
 
       ownerUid:
@@ -1788,6 +1886,10 @@ persistReservations(
       )
     ) {
       return false;
+    }
+
+    if (table.status === "available" && !table.orderId) {
+      updateTableStatus(table.id, "reserved");
     }
 
     recordReservationEvent(

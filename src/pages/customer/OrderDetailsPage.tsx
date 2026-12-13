@@ -181,9 +181,11 @@ export default function OrderDetailsPage() {
   const orderTypeText =
     order.type === "dine-in"
       ? "Dine In"
-      : order.type === "waiting-lounge"
-        ? "Waiting Lounge"
-        : "Takeaway";
+      : order.type === "room-service"
+        ? `Room Service${order.roomServiceName ? ` · ${order.roomServiceName}` : ""}`
+        : order.type === "waiting-lounge"
+          ? "Waiting Lounge"
+          : "Takeaway";
 
   // Format the payment status.
   const paymentText =
@@ -375,6 +377,21 @@ export default function OrderDetailsPage() {
                 <span>Order Type</span>
                 <strong>{orderTypeText}</strong>
               </div>
+
+              {order.type === "room-service" && (
+                <div className="order-info-cell">
+                  <span>Room Delivery</span>
+                  <strong>
+                    {order.roomDeliveryStatus === "delivered"
+                      ? `Delivered (${order.roomRunnerName || "Runner"})`
+                      : order.roomDeliveryStatus === "dispatched"
+                        ? `Out for Delivery (${order.roomRunnerName || "Runner"})`
+                        : order.roomCallVerified
+                          ? "Call Verified · Preparing"
+                          : "Awaiting Staff Call Verification"}
+                  </strong>
+                </div>
+              )}
 
               {order.type === "dine-in" && (
                 <div className="order-info-cell">

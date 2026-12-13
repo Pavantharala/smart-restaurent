@@ -1,0 +1,475 @@
+/* ============================================================
+   AROMA SWEETS & BAKERY - ORDER RETURN & REVERSAL TERMINAL
+   Cool Slate & Emerald/Rose POS-Aligned Layout
+   ============================================================ */
+
+.srev-shell {
+  padding: 18px 20px 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: #f3f6fa;
+  min-height: 100vh;
+  color: #0f172a;
+  box-sizing: border-box;
+}
+
+.srev-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 14px 18px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.srev-title h1 {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+}
+
+.srev-title p {
+  margin: 4px 0 0;
+  font-size: 0.83rem;
+  color: #64748b;
+}
+
+.srev-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  background: #f1f5f9;
+  padding: 4px;
+  border-radius: 11px;
+  border: 1px solid #e2e8f0;
+}
+
+.srev-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: #475569;
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.srev-tab-btn:hover {
+  background: #e2e8f0;
+  color: #0f172a;
+}
+
+.srev-tab-btn.active {
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.srev-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.srev-lookup-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+
+.srev-search-input {
+  flex: 1;
+  min-width: 240px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 13px;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: #f8fafc;
+}
+
+.srev-search-input:focus-within {
+  border-color: #0f766e;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
+}
+
+.srev-search-input input {
+  border: none;
+  outline: none;
+  background: transparent;
+  width: 100%;
+  font-size: 0.9rem;
+  color: #0f172a;
+}
+
+.srev-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: none;
+  background: #0f766e;
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.srev-btn-primary:hover:not(:disabled) {
+  background: #115e59;
+}
+
+.srev-btn-danger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 11px 18px;
+  border-radius: 10px;
+  border: none;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 0.88rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.srev-btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+.srev-btn-danger:disabled,
+.srev-btn-primary:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.srev-btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.83rem;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.srev-btn-secondary:hover {
+  border-color: #0f766e;
+  background: #f0fdfa;
+  color: #0f766e;
+}
+
+.srev-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+}
+
+.srev-chip {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.76rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.srev-chip:hover {
+  border-color: #0f766e;
+  background: #f0fdfa;
+  color: #0f766e;
+}
+
+.srev-chip.is-active {
+  border-color: #0f172a;
+  background: #0f172a;
+  color: #ffffff;
+}
+
+.srev-grid-two {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(300px, 0.9fr);
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 960px) {
+  .srev-grid-two {
+    grid-template-columns: 1fr;
+  }
+}
+
+.srev-scope-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.srev-scope-card {
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.84rem;
+  font-weight: 800;
+  cursor: pointer;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.srev-scope-card small {
+  font-weight: 600;
+  font-size: 0.74rem;
+  color: #64748b;
+}
+
+.srev-scope-card.active {
+  border-color: #dc2626;
+  background: #fef2f2;
+  color: #991b1b;
+}
+
+.srev-scope-card.active small {
+  color: #b91c1c;
+}
+
+.srev-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.srev-item-row {
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: #f8fafc;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.srev-item-row.is-selected {
+  border-color: #fca5a5;
+  background: #fef2f2;
+}
+
+.srev-item-row.is-returned {
+  opacity: 0.6;
+  background: #f1f5f9;
+}
+
+.srev-qty-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.srev-input,
+.srev-select {
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  font-size: 0.85rem;
+  background: #ffffff;
+  color: #0f172a;
+  box-sizing: border-box;
+}
+
+.srev-input:focus,
+.srev-select:focus {
+  outline: none;
+  border-color: #0f766e;
+  box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.12);
+}
+
+.srev-summary-box {
+  background: #0f172a;
+  color: #ffffff;
+  border-radius: 11px;
+  padding: 13px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.srev-summary-line {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  color: #cbd5e1;
+}
+
+.srev-summary-total {
+  display: flex;
+  justify-content: space-between;
+  padding-top: 8px;
+  border-top: 1px solid #334155;
+  font-size: 1rem;
+  font-weight: 800;
+  color: #fca5a5;
+}
+
+.srev-banner-success {
+  padding: 13px 16px;
+  border-radius: 12px;
+  background: #ecfdf5;
+  border: 1px solid #6ee7b7;
+  color: #065f46;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.srev-banner-error {
+  padding: 12px 15px;
+  border-radius: 11px;
+  background: #fef2f2;
+  border: 1px solid #fca5a5;
+  color: #991b1b;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.srev-table-scroll {
+  overflow-x: auto;
+  border: 1px solid #e2e8f0;
+  border-radius: 11px;
+}
+
+.srev-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.srev-table th,
+.srev-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid #f1f5f9;
+  white-space: nowrap;
+}
+
+.srev-table th {
+  background: #f8fafc;
+  font-weight: 800;
+  color: #334155;
+}
+
+.srev-table tr.is-highlighted {
+  background: #fef2f2;
+}
+
+.srev-pill {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.srev-pill.is-cancelled {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.srev-pill.is-refunded {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.srev-pill.is-partial {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+/* Synced burgundy/slate/emerald POS styling */
+.srev-page .srev-header,
+.srev-page .srev-card {
+  border-radius: 18px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+}
+
+.srev-page .srev-header h1 {
+  color: #0f172a;
+}
+
+.srev-page .srev-btn-primary {
+  background: #0f766e;
+  border-radius: 12px;
+  font-weight: 800;
+}
+
+.srev-page .srev-btn-danger {
+  background: #6b1028;
+  border-radius: 12px;
+}
+
+.srev-page .srev-btn-danger:hover:not(:disabled) {
+  background: #530c1f;
+}
+
+.srev-page .srev-scope-card.active {
+  border-color: #6b1028;
+  background: #fdf2f4;
+  color: #6b1028;
+}
+
+.srev-page .srev-scope-card.active small {
+  color: #881337;
+}
+
+.srev-page .srev-table th {
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+

@@ -28,6 +28,8 @@ import type {
   MenuItem,
 } from "../../types/Menu";
 
+import "./EditMenuItemPage.css";
+
 // ============================================================
 // SMART CAFE - ADMIN EDIT MENU ITEM
 //
@@ -942,59 +944,32 @@ function EditMenuItemForm({
   // ==========================================================
 
   return (
-    <section
-      style={{
-        padding: "24px",
-        maxWidth: "900px",
-        margin: "0 auto",
-      }}
-    >
-      <header style={{ marginBottom: "24px" }}>
-        <p
-          style={{
-            margin: 0,
-            fontSize: "13px",
-            fontWeight: 700,
-            letterSpacing: "0.08em",
-            opacity: 0.65,
-          }}
+    <section className="em-page">
+      <header className="em-header">
+        <div>
+          <p className="em-eyebrow">ADMIN MENU EDITOR</p>
+          <h1>Edit Menu Item</h1>
+          <p>
+            Update item details, pricing, images, and customization options cleanly.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          className="em-btn-secondary"
+          onClick={() => navigate("/admin/menu")}
         >
-          ADMIN MENU
-        </p>
-
-        <h1 style={{ margin: "6px 0 0" }}>
-          Edit Menu Item
-        </h1>
-
-        <p style={{ margin: "8px 0 0", opacity: 0.7 }}>
-          Update this menu item without editing code.
-        </p>
+          ← Back to Menu
+        </button>
       </header>
 
       {error && (
-        <div
-          role="alert"
-          style={{
-            marginBottom: "20px",
-            padding: "14px 16px",
-            border: "1px solid #fca5a5",
-            borderRadius: "10px",
-            background: "#fef2f2",
-            color: "#b91c1c",
-            fontWeight: 600,
-          }}
-        >
+        <div className="em-alert" role="alert">
           {error}
         </div>
       )}
 
-      <form
-        onSubmit={handleSubmit}
-        style={{
-          display: "grid",
-          gap: "20px",
-        }}
-      >
+      <form onSubmit={handleSubmit} className="em-form">
         {/* BASIC INFORMATION */}
         <div style={sectionStyle}>
           <h2>Basic Information</h2>
@@ -1972,13 +1947,7 @@ function EditMenuItemForm({
         </div>
 
         {/* AVAILABILITY */}
-        <label
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "8px",
-          }}
-        >
+        <label className="em-checkbox-card">
           <input
             type="checkbox"
             checked={form.isAvailable}
@@ -1989,13 +1958,7 @@ function EditMenuItemForm({
           Available for customers
         </label>
 
-        <label
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "8px",
-          }}
-        >
+        <label className="em-checkbox-card">
           <input
             type="checkbox"
             checked={Boolean(form.isTodaysSpecial)}
@@ -2007,33 +1970,17 @@ function EditMenuItemForm({
         </label>
 
         {/* ACTIONS */}
-        <div
-          style={{
-            display: "flex",
-            gap: "10px",
-            flexWrap: "wrap",
-          }}
-        >
-          <button
-            type="submit"
-            style={{
-              padding: "12px 18px",
-              fontWeight: 700,
-              cursor: "pointer",
-            }}
-          >
-            Save Changes
-          </button>
-
+        <div className="em-actions-footer">
           <button
             type="button"
+            className="em-btn-secondary"
             onClick={() => navigate("/admin/menu")}
-            style={{
-              padding: "12px 18px",
-              cursor: "pointer",
-            }}
           >
             Cancel
+          </button>
+
+          <button type="submit" className="em-btn-primary">
+            Save Changes
           </button>
         </div>
       </form>

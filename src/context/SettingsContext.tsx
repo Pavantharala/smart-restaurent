@@ -19,6 +19,10 @@ import {
 } from "../services/settingsFirestore";
 
 import type { CafeSettings } from "../types/Settings";
+import {
+  DEFAULT_GALLERY_CONFIG,
+  type GalleryConfig,
+} from "../types/Gallery";
 
 const SETTINGS_STORAGE_KEY = "smart-cafe-settings";
 
@@ -37,7 +41,11 @@ const DEFAULT_SETTINGS: CafeSettings = {
   restaurantOpen: true,
   restaurantOpeningTime: "09:00",
   restaurantClosingTime: "22:00",
+  enforceOperatingHours: true,
   reservationsEnabled: true,
+  dineInEnabled: true,
+  takeawayEnabled: true,
+  waitingLoungeEnabled: true,
 
   // GST configuration
   gstRate: 5,
@@ -80,6 +88,11 @@ const DEFAULT_SETTINGS: CafeSettings = {
 
   // Lucky Draw
   luckyDrawEnabled: false,
+  luckyDrawWinnerBannerEnabled: true,
+  luckyDrawWinnerVisibleValue: 24,
+  luckyDrawWinnerVisibleUnit: "hours",
+  luckyDrawAnnouncementTitle: "Official Lucky Draw Winner",
+  luckyDrawAnnouncementMessage: "",
 
   // Payment configuration
   upiPaymentsEnabled: false,
@@ -93,8 +106,16 @@ const DEFAULT_SETTINGS: CafeSettings = {
   cardPaymentsEnabled: false,
   counterPaymentsEnabled: true,
 
-  // Admin-managed custom categories
+  // Admin-managed custom & disabled categories
   customCategories: [],
+  disabledCategories: [],
+  customOrderChannels: ["Zomato", "Paytm"],
+  customSettlementModes: ["Zomato", "Paytm"],
+  settlementFeatures: {
+    enableExtraDiscount: true,
+    enableParcelCharge: false,
+  },
+  galleryConfig: DEFAULT_GALLERY_CONFIG,
 };
 
 // =========================================================
@@ -245,6 +266,69 @@ function normalizeCustomCategories(
   return valid;
 }
 
+function normalizeCustomOrderChannels(rawChannels: unknown): string[] {
+  if (!Array.isArray(rawChannels)) {
+    return [];
+  }
+
+  const seen = new Set<string>();
+  const normalized: string[] = [];
+
+  for (const entry of rawChannels) {
+    if (typeof entry !== "string") continue;
+    const cleaned = entry.trim().slice(0, 36);
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (key === "direct counter" || key === "direct" || seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    normalized.push(cleaned);
+    if (normalized.length >= 20) break;
+  }
+
+  return normalized;
+}
+
+function normalizeGalleryConfig(raw: unknown): GalleryConfig {
+  if (!raw || typeof raw !== "object") {
+    return DEFAULT_GALLERY_CONFIG;
+  }
+  const rec = raw as Partial<GalleryConfig>;
+  const categories = Array.isArray(rec.categories)
+    ? rec.categories.filter(
+        (c): c is NonNullable<GalleryConfig["categories"]>[number] =>
+          Boolean(
+            c &&
+              typeof c === "object" &&
+              typeof c.id === "string" &&
+              c.id.trim() &&
+              typeof c.name === "string" &&
+              c.name.trim(),
+          ),
+      )
+    : DEFAULT_GALLERY_CONFIG.categories;
+
+  const items = Array.isArray(rec.items)
+    ? rec.items.filter(
+        (it): it is NonNullable<GalleryConfig["items"]>[number] =>
+          Boolean(
+            it &&
+              typeof it === "object" &&
+              typeof it.id === "string" &&
+              typeof it.image === "string" &&
+              it.image.trim(),
+          ),
+      )
+    : DEFAULT_GALLERY_CONFIG.items;
+
+  return {
+    categories:
+      categories.length > 0 ? categories : DEFAULT_GALLERY_CONFIG.categories,
+    items,
+  };
+}
+
 // =========================================================
 // NORMALIZE SAVED SETTINGS
 // =========================================================
@@ -315,9 +399,29 @@ function normalizeSettings(
       DEFAULT_SETTINGS.restaurantClosingTime,
     ),
 
+    enforceOperatingHours: safeBoolean(
+      merged.enforceOperatingHours,
+      true,
+    ),
+
     reservationsEnabled: safeBoolean(
       merged.reservationsEnabled,
       DEFAULT_SETTINGS.reservationsEnabled,
+    ),
+
+    dineInEnabled: safeBoolean(
+      merged.dineInEnabled,
+      DEFAULT_SETTINGS.dineInEnabled,
+    ),
+
+    takeawayEnabled: safeBoolean(
+      merged.takeawayEnabled,
+      DEFAULT_SETTINGS.takeawayEnabled,
+    ),
+
+    waitingLoungeEnabled: safeBoolean(
+      merged.waitingLoungeEnabled,
+      DEFAULT_SETTINGS.waitingLoungeEnabled,
     ),
 
     // GST
@@ -459,6 +563,38 @@ function normalizeSettings(
       DEFAULT_SETTINGS.luckyDrawEnabled,
     ),
 
+    luckyDrawWinnerBannerEnabled: safeBoolean(
+      merged.luckyDrawWinnerBannerEnabled,
+      DEFAULT_SETTINGS.luckyDrawWinnerBannerEnabled,
+    ),
+
+    luckyDrawWinnerVisibleValue: safeInteger(
+      merged.luckyDrawWinnerVisibleValue,
+      DEFAULT_SETTINGS.luckyDrawWinnerVisibleValue,
+      0,
+      3650,
+    ),
+
+    luckyDrawWinnerVisibleUnit:
+      merged.luckyDrawWinnerVisibleUnit === "minutes" ||
+      merged.luckyDrawWinnerVisibleUnit === "hours" ||
+      merged.luckyDrawWinnerVisibleUnit === "days"
+        ? merged.luckyDrawWinnerVisibleUnit
+        : DEFAULT_SETTINGS.luckyDrawWinnerVisibleUnit,
+
+    luckyDrawAnnouncementTitle:
+      safeText(
+        merged.luckyDrawAnnouncementTitle,
+        DEFAULT_SETTINGS.luckyDrawAnnouncementTitle,
+        120,
+      ) || DEFAULT_SETTINGS.luckyDrawAnnouncementTitle,
+
+    luckyDrawAnnouncementMessage: safeText(
+      merged.luckyDrawAnnouncementMessage,
+      DEFAULT_SETTINGS.luckyDrawAnnouncementMessage,
+      300,
+    ),
+
     // Payment configuration
     upiPaymentsEnabled: safeBoolean(
       merged.upiPaymentsEnabled,
@@ -510,6 +646,41 @@ function normalizeSettings(
     ),
 
     customCategories: normalizeCustomCategories(merged.customCategories),
+
+    disabledCategories: Array.isArray(merged.disabledCategories)
+      ? Array.from(
+          new Set(
+            merged.disabledCategories
+              .filter((c): c is string => typeof c === "string")
+              .map((c) => c.trim().toLowerCase())
+              .filter(Boolean),
+          ),
+        )
+      : [],
+
+    customOrderChannels: normalizeCustomOrderChannels(
+      merged.customOrderChannels,
+    ),
+
+    customSettlementModes: Array.isArray(merged.customSettlementModes)
+      ? normalizeCustomOrderChannels(merged.customSettlementModes)
+      : DEFAULT_SETTINGS.customSettlementModes,
+
+    settlementFeatures:
+      merged.settlementFeatures && typeof merged.settlementFeatures === "object"
+        ? {
+            enableExtraDiscount: safeBoolean(
+              merged.settlementFeatures.enableExtraDiscount,
+              true,
+            ),
+            enableParcelCharge: safeBoolean(
+              merged.settlementFeatures.enableParcelCharge,
+              false,
+            ),
+          }
+        : DEFAULT_SETTINGS.settlementFeatures,
+
+    galleryConfig: normalizeGalleryConfig(merged.galleryConfig),
   };
 }
 

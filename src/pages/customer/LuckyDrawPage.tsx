@@ -12,6 +12,7 @@ import { Link } from "react-router-dom";
 
 import { useSettings } from "../../context/SettingsContext";
 import { useLuckyDraw } from "../../context/LuckyDrawContext";
+import { useLuckyDrawWinnerVisibility } from "../../utils/luckyDrawVisibility";
 
 import "./LuckyDrawPage.css";
 
@@ -43,13 +44,18 @@ const {
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    const result = await enterLuckyDraw(orderId);
+    const trimmedId = orderId.trim();
+    const canonicalId = /^(ar|sc)/i.test(trimmedId)
+      ? trimmedId.toUpperCase()
+      : trimmedId;
+
+    const result = await enterLuckyDraw(canonicalId);
 
     setMessage(result.message);
     setMessageType(result.success ? "success" : "error");
 
     if (result.success) {
-      setOrderId(orderId.trim());
+      setOrderId(canonicalId);
     }
   }
 
@@ -82,22 +88,35 @@ const {
   const alreadyEntered =
     orderId.trim().length > 0 && hasEntered(orderId);
 
-    const winnerAnnouncement = winner ? (
-  <div className="lucky-draw-rules">
-    <h2>Official Lucky Draw Winner</h2>
+  const { isVisible: showWinnerBanner } = useLuckyDrawWinnerVisibility(
+    winner,
+    settings,
+  );
 
-    <p>
-      Winning Order ID: <strong>{winner.orderId}</strong>
-    </p>
+  const winnerAnnouncement =
+    showWinnerBanner && winner ? (
+      <div className="lucky-draw-rules">
+        <h2>
+          {settings.luckyDrawAnnouncementTitle ||
+            "Official Lucky Draw Winner"}
+        </h2>
 
-    <p>
-      Announced:{" "}
-      {winner.drawnAt
-        ? new Date(winner.drawnAt).toLocaleString("en-IN")
-        : "Date unavailable"}
-    </p>
-  </div>
-) : null;
+        {settings.luckyDrawAnnouncementMessage && (
+          <p>{settings.luckyDrawAnnouncementMessage}</p>
+        )}
+
+        <p>
+          Winning Order ID: <strong>{winner.orderId}</strong>
+        </p>
+
+        <p>
+          Announced:{" "}
+          {winner.drawnAt
+            ? new Date(winner.drawnAt).toLocaleString("en-IN")
+            : "Date unavailable"}
+        </p>
+      </div>
+    ) : null;
   // ----------------------------------------------------------
   // DISABLED PAGE
   // ----------------------------------------------------------
@@ -181,8 +200,8 @@ const {
 
           <ul>
             <li>
-              Eligible orders: Dine-in, Waiting Lounge and
-              Takeaway.
+              Eligible orders: Dine-in, Waiting Lounge, Takeaway, and
+              Room Service.
             </li>
 
             <li>
@@ -273,7 +292,7 @@ const {
               setMessage("");
               setMessageType("");
             }}
-            placeholder="Example: SC1001"
+            placeholder="Example: ARDT26-1 or ARDD26-1"
             autoComplete="off"
             required
             disabled={alreadyEntered}

@@ -13,7 +13,7 @@
 
 import { Link, useLocation } from "react-router-dom";
 import { useMemo, useState } from "react";
-import { Printer } from "lucide-react";
+import { ChefHat, CreditCard, ExternalLink, MessageCircle, Printer, ReceiptText, RotateCcw } from "lucide-react";
 
 import { useOrder } from "../../context/OrderContext";
 import { useMenu } from "../../context/MenuContext";
@@ -32,6 +32,7 @@ import {
 import { partitionAllOrderItems } from "../../utils/kitchenItems";
 import OrderItemThumbnail from "../../components/orders/OrderItemThumbnail";
 import OrderSlipModal from "../../components/orders/OrderSlipModal";
+import RoomCallVerifyBanner from "../../components/orders/RoomCallVerifyBanner";
 
 import "./AdminOrdersPage.css";
 
@@ -109,6 +110,8 @@ function formatOrderType(type: OrderType) {
       return "Waiting Lounge";
     case "takeaway":
       return "Takeaway";
+    case "room-service":
+      return "Room Service";
     default:
       return type;
   }
@@ -174,15 +177,43 @@ function formatDateTime(value: string) {
   return date.toLocaleString();
 }
 
+function buildWhatsAppOrderUrl(
+  order: Order,
+  restaurantName: string,
+  tableLabel?: number | string,
+): string | null {
+  const digits = (order.customer?.phone || "").replace(/\D/g, "");
+  if (digits.length < 7) return null;
+  const intlDigits = digits.length === 10 ? `91${digits}` : digits;
+  const serviceLine =
+    order.type === "dine-in"
+      ? `Dine-In${tableLabel ? ` (Table ${tableLabel})` : ""}`
+      : order.type === "room-service"
+        ? `Room Service${order.roomServiceName ? ` (${order.roomServiceName})` : ""}`
+        : order.type === "waiting-lounge"
+          ? "Waiting Lounge"
+          : "Takeaway";
+  const text = [
+    `*${restaurantName || "Aroma Bakery"}*`,
+    `Order: *#${order.id}*`,
+    `Service: ${serviceLine}`,
+    `Status: ${order.status.toUpperCase()}`,
+    `Total: ₹${Number(order.totalAmount || 0).toFixed(2)} (${order.paymentStatus.toUpperCase()})`,
+    `Thank you for ordering with us!`,
+  ].join("\n");
+  return `https://wa.me/${intlDigits}?text=${encodeURIComponent(text)}`;
+}
+
 // =========================================================
 // ADMIN ORDERS PAGE
 // =========================================================
 
 export default function AdminOrdersPage() {
 
-    const { pathname } = useLocation();
+  const { pathname } = useLocation();
+  const isStaffView = pathname.startsWith("/staff");
 
-  const ordersBasePath = pathname.startsWith("/staff")
+  const ordersBasePath = isStaffView
     ? "/staff/orders"
     : "/admin/orders";
   // =======================================================
@@ -200,6 +231,7 @@ export default function AdminOrdersPage() {
   const { getTableById } = useTable();
 
   const [slipOrder, setSlipOrder] = useState<Order | null>(null);
+  const [slipMode, setSlipMode] = useState<"bill" | "kot">("bill");
 
   // =======================================================
   // SEARCH
@@ -503,15 +535,52 @@ export default function AdminOrdersPage() {
       <header className="admin-orders-header">
         <div>
           <p className="admin-orders-eyebrow">
-            AROMA BAKERY ADMIN
+            {(settings.restaurantName || "AROMA BAKERY").toUpperCase()} •{" "}
+            {isStaffView ? "STAFF LIVE DESK" : "ADMIN CONTROL"}
           </p>
 
           <h1>Order Management</h1>
 
           <p className="admin-orders-description">
-            Monitor customer orders and manage
-            their order status.
+            Monitor live Dine-In, Takeaway, Waiting Lounge &amp; Partner Lodge Room Service orders, verify calls &amp; payments, and print KOTs or Bills.
           </p>
+        </div>
+
+        <div className="admin-orders-header-quick">
+          <Link
+            to={isStaffView ? "/staff/billing" : "/admin/billing"}
+            className="admin-orders-quick-btn is-primary"
+          >
+            <ReceiptText size={15} />
+            POS Billing
+          </Link>
+          <Link
+            to="/staff/reversals"
+            className="admin-orders-quick-btn"
+          >
+            <RotateCcw size={15} />
+            Reversals &amp; Returns
+          </Link>
+          {isStaffView ? (
+            <Link to="/staff/items" className="admin-orders-quick-btn">
+              <ExternalLink size={15} />
+              Items &amp; Stock
+            </Link>
+          ) : (
+            <>
+              <Link to="/admin/payments" className="admin-orders-quick-btn">
+                <CreditCard size={15} />
+                Payments &amp; UPI
+              </Link>
+              <Link to="/admin/kitchen" className="admin-orders-quick-btn">
+                <ChefHat size={15} />
+                Kitchen View
+              </Link>
+              <Link to="/admin/orders/create" className="admin-orders-quick-btn">
+                + Manual Order
+              </Link>
+            </>
+          )}
         </div>
       </header>
 
@@ -633,6 +702,7 @@ export default function AdminOrdersPage() {
             <option value="dine-in">Dine-in</option>
             <option value="waiting-lounge">Waiting Lounge</option>
             <option value="takeaway">Takeaway</option>
+            <option value="room-service">Room Service</option>
           </select>
         </div>
 
@@ -800,10 +870,17 @@ export default function AdminOrdersPage() {
             getItemById,
           );
 
+          const tableObj = order.tableId ? getTableById(order.tableId) : undefined;
+          const whatsappUrl = buildWhatsAppOrderUrl(
+            order,
+            settings.restaurantName,
+            tableObj?.number ?? order.tableId,
+          );
+
           return (
             <article
               key={order.id}
-              className="admin-order-card"
+              className={`admin-order-card card-type-${order.type} card-status-${order.status}`}
             >
 
               {/* ORDER HEADER */}
@@ -814,12 +891,18 @@ export default function AdminOrdersPage() {
 
                   <p className="admin-order-type">
                     {formatOrderType(order.type)}
+                    {order.type === "room-service" && order.roomServiceName
+                      ? ` • ${order.roomServiceName}`
+                      : ""}
                     {staffCounterItems.length > 0 && kitchenItems.length === 0
                       ? " • Non-Kitchen Only (Staff: Drinks & Desserts)"
                       : staffCounterItems.length > 0
                         ? " • Includes Non-Kitchen (Drinks & Desserts)"
                         : ""}
                   </p>
+                  {order.type === "room-service" && (
+                    <RoomCallVerifyBanner order={order} compact />
+                  )}
 
                   {(order.additionalBatches ?? []).some(
                     (b) => b.status !== "cancelled",
@@ -884,19 +967,48 @@ export default function AdminOrdersPage() {
                     type="button"
                     className="admin-order-details-button"
                     style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: "5px",
-                      cursor: "pointer",
-                      background: "#ffffff",
-                      color: "#7c2d12",
-                      border: "1px solid #7c2d12",
+                      background: "#f0fdfa",
+                      color: "#0f766e",
+                      borderColor: "#99f6e4",
                     }}
-                    onClick={() => setSlipOrder(order)}
+                    onClick={() => {
+                      setSlipMode("kot");
+                      setSlipOrder(order);
+                    }}
+                  >
+                    <ChefHat size={14} />
+                    Kitchen KOT
+                  </button>
+
+                  <button
+                    type="button"
+                    className="admin-order-details-button"
+                    style={{
+                      background: "#fff7ed",
+                      color: "#9a3412",
+                      borderColor: "#fed7aa",
+                    }}
+                    onClick={() => {
+                      setSlipMode("bill");
+                      setSlipOrder(order);
+                    }}
                   >
                     <Printer size={14} />
-                    Print Slip
+                    Print Bill
                   </button>
+
+                  {whatsappUrl && (
+                    <a
+                      href={whatsappUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="admin-order-whatsapp-btn"
+                      title="Send order status / bill update on WhatsApp"
+                    >
+                      <MessageCircle size={14} />
+                      WhatsApp
+                    </a>
+                  )}
 
                   <Link
                     to={`${ordersBasePath}/${order.id}`}
@@ -907,93 +1019,85 @@ export default function AdminOrdersPage() {
                 </div>
               </div>
 
-              {/* CUSTOMER */}
+              {/* CUSTOMER, TABLE/ROOM & PAYMENT META GRID */}
 
-              <div className="admin-order-section">
-                <h3>Customer</h3>
-
-                <p>
-                  <strong>Name:</strong>{" "}
-                  {order.customer.name}
-                </p>
-
-                {order.customer.phone && (
+              <div className="admin-order-meta-grid">
+                <div className="admin-order-meta-box">
+                  <h3>Customer</h3>
                   <p>
-                    <strong>Phone:</strong>{" "}
-                    {order.customer.phone}
+                    <strong>Name:</strong> {order.customer.name}
                   </p>
-                )}
-
-                {order.customer.email && (
-                  <p>
-                    <strong>Email:</strong>{" "}
-                    {order.customer.email}
-                  </p>
-                )}
-              </div>
-
-              {/* TABLE */}
-
-              {order.tableId && (
-                <div className="admin-order-section">
-                  <h3>Table</h3>
-
-                  <p>
-                    <strong>Table ID:</strong>{" "}
-                    {order.tableId}
-                  </p>
-                </div>
-              )}
-
-              {/* PAYMENT */}
-
-              <div className="admin-order-section">
-                <h3>Payment</h3>
-
-                <p>
-                  <strong>Method:</strong>{" "}
-                  {formatPaymentMethod(order.paymentMethod)}
-                </p>
-
-                <p>
-                  <strong>Status:</strong>{" "}
-                  {formatPaymentStatus(order.paymentStatus)}
-                </p>
-
-                {/* UPI / COUNTER VERIFICATION */}
-
-                {order.paymentStatus === "pending" &&
-                  (order.paymentMethod === "upi" ||
-                    order.paymentMethod === "counter") && (
-                    <div className="admin-payment-verification">
-                      <p>
-                        Verify the actual transaction in the
-                        merchant payment record before
-                        confirming this payment.
-                      </p>
-
-                      <button
-                        type="button"
-                        className="admin-payment-verify-button"
-                        onClick={() =>
-                          handlePaymentConfirmation(order.id)
-                        }
-                      >
-                        Verify & Confirm Payment
-                      </button>
-                    </div>
-                  )}
-
-                {/* CARD NOTICE */}
-
-                {order.paymentStatus === "pending" &&
-                  order.paymentMethod === "card" && (
-                    <p className="admin-payment-gateway-notice">
-                      Card payment requires gateway verification.
-                      Manual confirmation is unavailable.
+                  {order.customer.phone && (
+                    <p>
+                      <strong>Phone:</strong> {order.customer.phone}
                     </p>
                   )}
+                  {order.customer.email && (
+                    <p>
+                      <strong>Email:</strong> {order.customer.email}
+                    </p>
+                  )}
+                </div>
 
+                {(order.tableId || order.type === "room-service") && (
+                  <div className="admin-order-meta-box">
+                    <h3>
+                      {order.type === "room-service"
+                        ? "Partner Lodge Room"
+                        : "Dining Table"}
+                    </h3>
+                    {order.tableId && (
+                      <p>
+                        <strong>Table:</strong>{" "}
+                        {tableObj ? `Table ${tableObj.number}` : order.tableId}
+                      </p>
+                    )}
+                    {order.type === "room-service" && (
+                      <p>
+                        <strong>Room Service:</strong>{" "}
+                        {order.roomServiceName || order.roomId || "Partner Room"}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="admin-order-meta-box">
+                  <h3>Payment</h3>
+                  <p>
+                    <strong>Method:</strong>{" "}
+                    {formatPaymentMethod(order.paymentMethod)}
+                  </p>
+                  <p>
+                    <strong>Status:</strong>{" "}
+                    {formatPaymentStatus(order.paymentStatus)}
+                  </p>
+
+                  {order.paymentStatus === "pending" &&
+                    (order.paymentMethod === "upi" ||
+                      order.paymentMethod === "counter") && (
+                      <div className="admin-payment-verification">
+                        <p>
+                          Verify payment receipt before confirming.
+                        </p>
+                        <button
+                          type="button"
+                          className="admin-payment-verify-button"
+                          onClick={() =>
+                            handlePaymentConfirmation(order.id)
+                          }
+                        >
+                          Verify & Confirm Payment
+                        </button>
+                      </div>
+                    )}
+
+                  {order.paymentStatus === "pending" &&
+                    order.paymentMethod === "card" && (
+                      <p className="admin-payment-gateway-notice">
+                        Card payment requires gateway verification.
+                      </p>
+                    )}
+                </div>
               </div>
 
               {/* ITEMS */}
@@ -1196,6 +1300,7 @@ export default function AdminOrdersPage() {
         <OrderSlipModal
           order={slipOrder}
           settings={settings}
+          defaultMode={slipMode}
           tableNumber={
             slipOrder.tableId
               ? getTableById(slipOrder.tableId)?.number ?? slipOrder.tableId

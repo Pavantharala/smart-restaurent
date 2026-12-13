@@ -29,6 +29,8 @@ import {
 
 import { useCart } from "../../context/CartContext";
 import { useInventory } from "../../context/InventoryContext";
+import { useSettings } from "../../context/SettingsContext";
+import { getStoreAvailabilityStatus } from "../../utils/storeHours";
 import { supportsFoodTypeCategory } from "../../data/categories";
 import { formatCurrency } from "../../utils/formatCurrency";
 import { resolveMenuItemImage } from "../../utils/menuImages";
@@ -38,8 +40,10 @@ interface MenuCardProps {
 }
 
 export default function MenuCard({ item }: MenuCardProps) {
-  const { addItem, items: cartItems } = useCart();
+  const { addItem, updateQuantity, items: cartItems } = useCart();
   const { getInventoryForItem } = useInventory();
+  const { settings } = useSettings();
+  const storeAvailability = getStoreAvailabilityStatus(settings);
 
   const inventoryEntry = getInventoryForItem(item.id);
   const isTracked = Boolean(inventoryEntry?.trackInventory);
@@ -61,7 +65,7 @@ export default function MenuCard({ item }: MenuCardProps) {
     totalStockLeft !== null &&
     totalStockLeft > 0 &&
     totalStockLeft <= (inventoryEntry?.lowStockThreshold ?? 5);
-  const canOrderItem = item.isAvailable && !isOutOfStock;
+  const canOrderItem = item.isAvailable && !isOutOfStock && storeAvailability.isOpen;
 
   // Read the existing order ID and replacement parameters from the menu URL.
   const [searchParams] = useSearchParams();
@@ -107,18 +111,27 @@ export default function MenuCard({ item }: MenuCardProps) {
 
   const customizationGroups = item.customizationGroups ?? [];
 
-  // Increase or decrease the selected quantity.
-  function decreaseQuantity() {
-    setQuantity((current) => Math.max(1, current - 1));
+  // Swiggy-style live cart stepper: increment adds 1 more unit, decrement removes/reduces from cart.
+  function handleDecreaseFromCart() {
+    const matchingEntries = cartItems.filter(
+      (entry) => entry.menuItemId === item.id,
+    );
+    const targetEntry = matchingEntries[matchingEntries.length - 1];
+    if (!targetEntry) {
+      return;
+    }
+    updateQuantity(targetEntry.cartItemId, targetEntry.quantity - 1);
+    if (targetEntry.quantity <= 1) {
+      setQuantity(1);
+    }
   }
 
-  function increaseQuantity() {
-    setQuantity((current) => {
-      if (remainingAddableStock !== null && current >= remainingAddableStock) {
-        return current;
-      }
-      return current + 1;
-    });
+  function handleIncreaseInCart() {
+    if (!canOrderItem || remainingAddableStock === 0) {
+      return;
+    }
+    setQuantity(1);
+    handleAddToCart();
   }
 
   // Handle customization option selection.
@@ -509,62 +522,63 @@ export default function MenuCard({ item }: MenuCardProps) {
             )}
           </div>
 
-          <div className="menu-card-actions">
-            {/* Quantity selector */}
-            <div
-              className="menu-quantity-control"
-              aria-label={`Quantity for ${item.name}`}
-            >
+          <div className="menu-card-actions menu-card-actions--swiggy">
+            {qtyAlreadyInCart > 0 && canOrderItem ? (
+              <div
+                className="menu-swiggy-stepper"
+                aria-label={`Quantity in cart for ${item.name}`}
+              >
+                <button
+                  type="button"
+                  className="menu-swiggy-stepper-btn"
+                  aria-label={`Decrease quantity for ${item.name}`}
+                  onClick={handleDecreaseFromCart}
+                >
+                  <Minus size={16} />
+                </button>
+
+                <span className="menu-swiggy-stepper-count" aria-live="polite">
+                  {justAdded ? `${qtyAlreadyInCart}` : qtyAlreadyInCart}
+                </span>
+
+                <button
+                  type="button"
+                  className="menu-swiggy-stepper-btn"
+                  aria-label={`Increase quantity for ${item.name}`}
+                  onClick={handleIncreaseInCart}
+                  disabled={!canOrderItem || remainingAddableStock === 0}
+                >
+                  <Plus size={16} />
+                </button>
+              </div>
+            ) : (
               <button
                 type="button"
-                aria-label="Decrease quantity"
-                onClick={decreaseQuantity}
-                disabled={!canOrderItem || quantity <= 1}
+                className={`menu-swiggy-add-btn${justAdded ? " is-added" : ""}`}
+                onClick={handleAddToCart}
+                disabled={!canOrderItem || remainingAddableStock === 0}
               >
-                <Minus size={15} />
+                {justAdded ? (
+                  <>
+                    <Check size={16} />
+                    ADDED
+                  </>
+                ) : !storeAvailability.isOpen ? (
+                  "CLOSED"
+                ) : !item.isAvailable ? (
+                  "UNAVAILABLE"
+                ) : isOutOfStock ? (
+                  "OUT OF STOCK"
+                ) : remainingAddableStock === 0 ? (
+                  "MAX IN CART"
+                ) : (
+                  <>
+                    ADD
+                    <Plus size={15} />
+                  </>
+                )}
               </button>
-
-              <span aria-live="polite">{quantity}</span>
-
-              <button
-                type="button"
-                aria-label="Increase quantity"
-                onClick={increaseQuantity}
-                disabled={
-                  !canOrderItem ||
-                  (remainingAddableStock !== null &&
-                    quantity >= remainingAddableStock)
-                }
-              >
-                <Plus size={15} />
-              </button>
-            </div>
-
-            {/* Add selected quantity to cart */}
-            <button
-              type="button"
-              className={`add-to-cart-button${justAdded ? " is-added" : ""}`}
-              onClick={handleAddToCart}
-              disabled={!canOrderItem || remainingAddableStock === 0}
-            >
-              {justAdded ? (
-                <>
-                  <Check size={18} />
-                  Added
-                </>
-              ) : (
-                <>
-                  <Plus size={18} />
-                  {!item.isAvailable
-                    ? "Unavailable"
-                    : isOutOfStock
-                      ? "Out of Stock"
-                      : remainingAddableStock === 0
-                        ? "Max in Cart"
-                        : "Add"}
-                </>
-              )}
-            </button>
+            )}
           </div>
         </div>
       </div>

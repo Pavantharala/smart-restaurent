@@ -7,6 +7,7 @@ import {
   Flame,
   PackageCheck,
   Play,
+  Printer,
   RefreshCw,
   Utensils,
 } from "lucide-react";
@@ -58,6 +59,7 @@ interface KitchenOrderCardProps {
     orderId: string,
     priority: KitchenPriority,
   ) => Promise<void>;
+  onPrintKot?: (order: Order) => void;
 }
 
 const PREP_STEPS: { id: KitchenPrepStatus; label: string }[] = [
@@ -136,6 +138,7 @@ export default function KitchenOrderCard({
   onMarkItemUnavailable,
   onUpdateItemPrepStatus,
   onChangePriority,
+  onPrintKot,
 }: KitchenOrderCardProps) {
   const { getItemById } = useMenu();
   const statusClass = getStatusClass(order.status);
@@ -260,6 +263,31 @@ export default function KitchenOrderCard({
           <span className={`kitchen-order-status ${statusClass}`}>
             {getStatusLabel(order.status)}
           </span>
+
+          {onPrintKot && (
+            <button
+              type="button"
+              onClick={() => onPrintKot(order)}
+              title="Print Kitchen KOT (Item & Quantity only)"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "5px",
+                padding: "5px 10px",
+                borderRadius: "8px",
+                border: "1px solid #0f766e",
+                background: "#f0fdfa",
+                color: "#0f766e",
+                font: "inherit",
+                fontSize: "12px",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              <Printer size={13} />
+              KOT
+            </button>
+          )}
         </div>
       </div>
 
@@ -269,9 +297,11 @@ export default function KitchenOrderCard({
         <span>
           {order.type === "dine-in"
             ? `Dine-in${order.tableId ? ` • Table ${order.tableId}` : ""}`
-            : order.type === "waiting-lounge"
-              ? "Waiting Lounge"
-              : "Takeaway"}
+            : order.type === "room-service"
+              ? `Room Service${order.roomServiceName ? ` • ${order.roomServiceName}` : ""}`
+              : order.type === "waiting-lounge"
+                ? "Waiting Lounge"
+                : "Takeaway"}
           {order.reservationId ? " • Reserved Guest" : ""}
         </span>
       </div>

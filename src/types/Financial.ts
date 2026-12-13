@@ -38,9 +38,13 @@ export interface CashReconciliationRecord {
   withdrawalNotes?: string;
   expectedClosingCash: number;
   actualClosingCash: number;
+  actualPhysicalCash?: number;
+  actualOnlineCash?: number;
   difference: number;
+  mismatchReason?: string;
   notes?: string;
   staffUid: string;
+  staffName?: string;
   staffEmail?: string;
   closedAt: string;
   createdAt: string;

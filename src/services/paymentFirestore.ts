@@ -272,6 +272,8 @@ export async function saveCashReconciliationInFirestore(
   const record: CashReconciliationRecord = removeUndefined({
     ...input,
     id,
+    staffName: input.staffName?.trim() || undefined,
+    mismatchReason: input.mismatchReason?.trim() || undefined,
     openingCash: roundMoney(input.openingCash),
     cashSalesOnline: roundMoney(input.cashSalesOnline),
     cashSalesPos: roundMoney(input.cashSalesPos),
@@ -281,6 +283,14 @@ export async function saveCashReconciliationInFirestore(
     cashWithdrawals: roundMoney(input.cashWithdrawals),
     expectedClosingCash: roundMoney(input.expectedClosingCash),
     actualClosingCash: roundMoney(input.actualClosingCash),
+    actualPhysicalCash:
+      input.actualPhysicalCash !== undefined
+        ? roundMoney(input.actualPhysicalCash)
+        : undefined,
+    actualOnlineCash:
+      input.actualOnlineCash !== undefined
+        ? roundMoney(input.actualOnlineCash)
+        : undefined,
     difference: roundMoney(input.difference),
     closedAt: now,
     createdAt: now,

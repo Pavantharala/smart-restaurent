@@ -45,8 +45,8 @@
 }
 
 .pos-mode-tab.active {
-  background: #7c2d12;
-  border-color: #7c2d12;
+  background: #0f172a;
+  border-color: #0f172a;
   color: #ffffff;
 }
 
@@ -140,7 +140,8 @@
 }
 
 .pos-tile:hover:not(:disabled) {
-  border-color: #7c2d12;
+  border-color: #6b1028;
+  box-shadow: 0 6px 14px rgba(107, 16, 40, 0.08);
   transform: translateY(-1px);
 }
 
@@ -180,8 +181,8 @@
 
 .pos-tile-price {
   font-size: 0.96rem;
-  font-weight: 700;
-  color: #7c2d12;
+  font-weight: 800;
+  color: #0f766e;
 }
 
 .pos-stock-tag {
@@ -349,17 +350,22 @@
 .pos-checkout-btn {
   width: 100%;
   border: none;
-  border-radius: 11px;
-  padding: 12px 16px;
-  background: #7c2d12;
+  border-radius: 12px;
+  padding: 13px 16px;
+  background: #0f766e;
   color: #ffffff;
   font-size: 0.96rem;
-  font-weight: 700;
+  font-weight: 800;
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
+  box-shadow: 0 4px 12px rgba(15, 118, 110, 0.22);
+}
+
+.pos-checkout-btn:hover:not(:disabled) {
+  background: #0d5e58;
 }
 
 .pos-checkout-btn:disabled {

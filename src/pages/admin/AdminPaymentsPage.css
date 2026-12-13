@@ -81,6 +81,39 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
+  text-align: left;
+  font: inherit;
+}
+
+.payments-kpi-card.is-actionable {
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.payments-kpi-card.is-actionable:hover {
+  transform: translateY(-2px);
+  border-color: #6b1028;
+  box-shadow: 0 8px 18px rgba(15, 23, 42, 0.08);
+}
+
+.payments-kpi-cta {
+  margin-top: auto;
+  padding-top: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-style: normal;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: #0f766e;
+}
+
+.payments-kpi-card.warn .payments-kpi-cta {
+  color: #b45309;
+}
+
+.payments-kpi-card.danger .payments-kpi-cta {
+  color: #b91c1c;
 }
 
 .payments-kpi-card.warn {
@@ -229,3 +262,238 @@
   border-color: #fecaca;
   color: #b91c1c;
 }
+
+/* Executive Cash Counter Reconciliation UI */
+.pay-recon-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(320px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (max-width: 980px) {
+  .pay-recon-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pay-recon-header {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.pay-recon-eyebrow {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #6b1028;
+}
+
+.pay-recon-inputs {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.pay-recon-group {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 15px;
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.pay-recon-group.is-highlight {
+  background: #ffffff;
+  border-color: #cbd5e1;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.04);
+}
+
+.pay-recon-group-title {
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #475569;
+}
+
+.pay-recon-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 12px;
+}
+
+.pay-recon-fill-btn {
+  border: 1px solid #0f766e;
+  background: #f0fdfa;
+  color: #0f766e;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.pay-recon-fill-btn:hover {
+  background: #0f766e;
+  color: #ffffff;
+}
+
+.pay-recon-summary-card {
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 18px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 0 16px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+}
+
+.pay-recon-summary-banner {
+  background: #0f172a;
+  color: #ffffff;
+  padding: 14px 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.pay-recon-summary-banner small {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #94a3b8;
+}
+
+.pay-recon-summary-banner strong {
+  font-size: 0.98rem;
+  font-weight: 800;
+}
+
+.pay-recon-summary-pill {
+  background: rgba(15, 118, 110, 0.25);
+  border: 1px solid #2dd4bf;
+  color: #99f6e4;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.pay-recon-ledger {
+  padding: 0 18px;
+  display: flex;
+  flex-direction: column;
+}
+
+.pay-recon-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 0.85rem;
+  color: #475569;
+}
+
+.pay-recon-line strong {
+  color: #0f172a;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.pay-recon-subchips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.pay-recon-subchips span {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.pay-recon-compare-grid {
+  padding: 0 18px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.pay-recon-compare-box {
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 13px;
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pay-recon-compare-box.is-expected {
+  background: #f0fdfa;
+  border-color: #99f6e4;
+}
+
+.pay-recon-compare-box.is-submitted {
+  background: #fdf2f4;
+  border-color: #f5c2cd;
+}
+
+.pay-recon-compare-box small {
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: #475569;
+}
+
+.pay-recon-compare-box strong {
+  font-size: 1.12rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.pay-recon-diff-pill {
+  margin: 0 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 11px 14px;
+  border-radius: 12px;
+  font-size: 0.85rem;
+  font-weight: 800;
+}
+
+.pay-recon-diff-pill.is-exact {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.pay-recon-diff-pill.is-variance {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.pay-recon-diff-pill.is-neutral {
+  background: #e2e8f0;
+  color: #334155;
+}
+

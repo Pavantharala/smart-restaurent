@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   AlertTriangle,
   ArchiveX,
@@ -8,9 +9,11 @@ import {
   History,
   Package,
   Plus,
+  ReceiptText,
   Search,
   Settings2,
   SlidersHorizontal,
+  UtensilsCrossed,
 } from "lucide-react";
 
 import { useMenu } from "../../context/MenuContext";
@@ -76,7 +79,7 @@ function formatMovementLabel(type: InventoryMovementType): string {
     case "online-sale":
       return "Online Order Sale";
     case "pos-sale":
-      return "POS Counter Sale";
+      return "Counter Billing Sale";
     case "damaged":
       return "Damaged Write-Off";
     case "expired":
@@ -154,7 +157,14 @@ export default function AdminInventoryPage() {
         return { menuItem, inv, tracked, qty, threshold, status };
       })
       .filter((row) => {
-        if (categoryFilter !== "all" && row.menuItem.category !== categoryFilter) {
+        if (categoryFilter === "__least_stock__") {
+          if (!row.tracked || (row.qty ?? 0) > row.threshold) {
+            return false;
+          }
+        } else if (
+          categoryFilter !== "all" &&
+          row.menuItem.category !== categoryFilter
+        ) {
           return false;
         }
         if (stockFilter !== "all" && row.status !== stockFilter) {
@@ -472,11 +482,23 @@ export default function AdminInventoryPage() {
           <h1>Shared Inventory Management</h1>
           <p>
             Single live stock source shared across Customer Online Ordering &amp;
-            Counter POS. Prevents negative stock &amp; overselling atomically.
+            Counter Billing. Prevents negative stock &amp; overselling atomically.
           </p>
         </div>
 
         <div className="admin-inventory-actions-row">
+          <Link to="/admin/billing" className="inv-btn" style={{ textDecoration: "none" }}>
+            <ReceiptText size={15} />
+            Counter Billing
+          </Link>
+          <Link to="/admin/menu" className="inv-btn" style={{ textDecoration: "none" }}>
+            <UtensilsCrossed size={15} />
+            Menu &amp; Barcodes
+          </Link>
+          <Link to="/admin/reports" className="inv-btn" style={{ textDecoration: "none" }}>
+            <BarChart3 size={15} />
+            Stock Reports
+          </Link>
           <button
             type="button"
             className="inv-btn"
@@ -637,6 +659,7 @@ export default function AdminInventoryPage() {
                 onChange={(event) => setCategoryFilter(event.target.value)}
               >
                 <option value="all">All Categories</option>
+                <option value="__least_stock__">⚠ Least Stock (At Limit)</option>
                 {categoriesList.map((cat) => (
                   <option key={cat} value={cat}>
                     {formatCategoryName(cat, settings.customCategories)}
@@ -668,7 +691,7 @@ export default function AdminInventoryPage() {
             >
               <option value="all">All Movement Types</option>
               <option value="online-sale">Online Order Sales</option>
-              <option value="pos-sale">POS Counter Sales</option>
+              <option value="pos-sale">Counter Billing Sales</option>
               <option value="manual-add">Manual Stock Additions</option>
               <option value="manual-adjust">Manual Adjustments</option>
               <option value="damaged">Damaged Write-Offs</option>
@@ -977,7 +1000,7 @@ export default function AdminInventoryPage() {
                 checked={configTrack}
                 onChange={(event) => setConfigTrack(event.target.checked)}
               />
-              Enable live stock deduction (Online Orders &amp; POS)
+              Enable live stock deduction (Online Orders &amp; Billing)
             </label>
 
             <div className="inventory-modal-grid">

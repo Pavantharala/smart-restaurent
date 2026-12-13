@@ -444,3 +444,65 @@
     width: 100%;
   }
 }
+
+/* Slip quick actions & arrival verification notice */
+.reservation-slip-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.reservation-slip-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 40px;
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: 1px solid #d7ccc0;
+  background: #ffffff;
+  color: #493322;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.reservation-slip-btn:hover {
+  border-color: #8a5a38;
+  background: #faf5ef;
+}
+
+.reservation-slip-btn.primary {
+  border-color: #493322;
+  background: #493322;
+  color: #ffffff;
+}
+
+.reservation-slip-btn.primary:hover {
+  background: #67472f;
+}
+
+.reservation-verification-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  max-width: 580px;
+  margin: 16px auto 18px;
+  padding: 12px 15px;
+  border-radius: 12px;
+  border: 1px solid #f59e0b;
+  background: #fffbeb;
+  color: #78350f;
+  font-size: 13px;
+  line-height: 1.55;
+  text-align: left;
+}
+
+.reservation-verification-notice svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}

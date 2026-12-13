@@ -94,5 +94,15 @@ export interface MenuItem {
 
   preparationTime?: number;
 
+  barcode?: string;
+
+  shortCode?: string;
+
+  validityTenure?: string;
+
+  validityFrom?: string;
+
+  validityExpiresOn?: string;
+
   tags?: string[];
 }

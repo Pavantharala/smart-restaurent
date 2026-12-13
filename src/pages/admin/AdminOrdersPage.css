@@ -1,333 +1,486 @@
-/*
-=========================================================
-SMART CAFE
-ADMIN ORDERS PAGE STYLES
-
-Phase 17.9
-=========================================================
-*/
+/* =========================================================
+   SMART CAFE / AROMA BAKERY
+   STAFF & ADMIN ORDERS PAGE STYLES
+   ========================================================= */
 
 .admin-orders-page {
   width: 100%;
-  max-width: 1400px;
+  max-width: 1420px;
   margin: 0 auto;
   padding: 24px;
   box-sizing: border-box;
+  color: #1e293b;
 }
 
-/* =======================================================
-   HEADER
-======================================================= */
-
+/* HEADER */
 .admin-orders-header {
-  margin-bottom: 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 20px 24px;
+  margin-bottom: 20px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #fffaf5 0%, #ffffff 55%, #f8fafc 100%);
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
 }
 
 .admin-orders-eyebrow {
   margin: 0;
-  font-size: 13px;
-  font-weight: 700;
-  color: #666;
-  letter-spacing: 1px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #9a3412;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
 }
 
 .admin-orders-header h1 {
-  margin: 6px 0;
-  font-size: 32px;
+  margin: 6px 0 4px;
+  font-size: 28px;
+  font-weight: 800;
+  color: #0f172a;
 }
 
 .admin-orders-description {
   margin: 0;
-  color: #666;
+  color: #475569;
+  font-size: 14px;
 }
 
-/* =======================================================
-   SUMMARY CARDS
-======================================================= */
+.admin-orders-header-quick {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
 
+.admin-orders-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: all 0.16s ease;
+}
+
+.admin-orders-quick-btn:hover {
+  border-color: #9a3412;
+  background: #fff7ed;
+  color: #9a3412;
+}
+
+.admin-orders-quick-btn.is-primary {
+  border-color: #0f766e;
+  background: #0f766e;
+  color: #ffffff;
+}
+
+.admin-orders-quick-btn.is-primary:hover {
+  background: #115e59;
+  color: #ffffff;
+}
+
+/* SUMMARY CARDS */
 .admin-order-summary-grid {
   display: grid;
-  grid-template-columns:
-    repeat(auto-fit, minmax(180px, 1fr));
-  gap: 16px;
-  margin-bottom: 24px;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 14px;
+  margin-bottom: 18px;
 }
 
 .admin-order-summary-card {
   width: 100%;
-  padding: 18px;
-  border: 1px solid #ddd;
-  border-radius: 12px;
-  background: #fff;
+  padding: 16px 18px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #ffffff;
   text-align: left;
   cursor: pointer;
   font: inherit;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
   transition: border-color 0.16s ease, box-shadow 0.16s ease,
     transform 0.16s ease, background 0.16s ease;
 }
 
 .admin-order-summary-card:hover {
-  border-color: #6b1028;
-  box-shadow: 0 4px 12px rgba(107, 16, 40, 0.08);
-  transform: translateY(-1px);
+  border-color: #9a3412;
+  box-shadow: 0 6px 18px rgba(154, 52, 18, 0.08);
+  transform: translateY(-2px);
 }
 
 .admin-order-summary-card.is-active {
-  border-color: #6b1028;
+  border-color: #9a3412;
   border-width: 2px;
-  background: #fdf7f8;
-  box-shadow: 0 4px 14px rgba(107, 16, 40, 0.12);
+  background: linear-gradient(180deg, #fff7ed 0%, #ffffff 100%);
+  box-shadow: 0 6px 18px rgba(154, 52, 18, 0.12);
 }
 
 .admin-order-summary-card span {
   display: block;
-  color: #666;
-  font-size: 14px;
-  margin-bottom: 8px;
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
 }
 
 .admin-order-summary-card strong {
   display: block;
   font-size: 28px;
+  font-weight: 800;
+  color: #0f172a;
 }
 
 .admin-order-summary-card small {
   display: block;
   margin-top: 6px;
   font-size: 12px;
-  font-weight: 600;
-  color: #6b1028;
-  opacity: 0.8;
+  font-weight: 700;
+  color: #9a3412;
 }
 
-/* =======================================================
-   FILTERS
-======================================================= */
-
+/* FILTERS */
 .admin-order-filters {
-  display: flex;
-  align-items: flex-end;
+  display: grid;
+  grid-template-columns: minmax(220px, 1.8fr) repeat(5, minmax(145px, 1fr)) auto;
+  align-items: end;
   gap: 12px;
-  flex-wrap: wrap;
-  padding: 18px;
-  margin-bottom: 12px;
-  border: 1px solid #ddd;
-  border-radius: 12px;
-  background: #fff;
+  padding: 16px 18px;
+  margin-bottom: 14px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
 }
 
-.admin-order-search {
-  flex: 1;
-  min-width: 260px;
+.admin-order-search,
+.admin-order-filter-field {
+  min-width: 0;
+  width: 100%;
 }
 
 .admin-order-search label,
 .admin-order-filter-field label {
   display: block;
-  margin-bottom: 6px;
-  font-size: 13px;
+  margin-bottom: 5px;
+  font-size: 12px;
   font-weight: 700;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
 }
 
 .admin-order-search input,
 .admin-order-filter-field select,
 .admin-order-status-control select {
   width: 100%;
-  min-height: 42px;
-  padding: 9px 11px;
+  min-height: 40px;
+  padding: 8px 11px;
   box-sizing: border-box;
-  border: 1px solid #ccc;
-  border-radius: 8px;
-  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  background: #f8fafc;
   font: inherit;
+  font-size: 13px;
+  color: #0f172a;
 }
 
-.admin-order-filter-field {
-  width: 190px;
+.admin-order-search input:focus,
+.admin-order-filter-field select:focus,
+.admin-order-status-control select:focus {
+  outline: none;
+  border-color: #9a3412;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(154, 52, 18, 0.12);
 }
 
 .admin-order-clear-button,
 .admin-order-empty-button {
-  min-height: 42px;
-  padding: 9px 14px;
-  border: 1px solid #ccc;
-  border-radius: 8px;
-  background: #fff;
-  cursor: pointer;
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #334155;
   font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
 }
 
 .admin-order-clear-button:hover,
 .admin-order-empty-button:hover {
-  background: #f5f5f5;
+  background: #f1f5f9;
+  border-color: #94a3b8;
 }
 
-/* =======================================================
-   RESULTS
-======================================================= */
-
+/* RESULTS */
 .admin-order-results-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
   margin-bottom: 16px;
-  color: #666;
-  font-size: 14px;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
 }
 
-/* =======================================================
-   EMPTY STATE
-======================================================= */
-
+/* EMPTY STATE */
 .admin-orders-empty {
-  padding: 40px;
+  padding: 44px 24px;
   text-align: center;
-  border: 1px dashed #ccc;
-  border-radius: 12px;
+  border: 1px dashed #cbd5e1;
+  border-radius: 16px;
+  background: #f8fafc;
 }
 
 .admin-orders-empty h2 {
   margin-top: 0;
+  color: #0f172a;
 }
 
 .admin-orders-empty p {
-  color: #666;
+  color: #64748b;
   margin-bottom: 18px;
 }
 
-/* =======================================================
-   ORDER LIST
-======================================================= */
-
+/* ORDER LIST & CARDS */
 .admin-order-list {
   display: grid;
-  gap: 20px;
+  gap: 18px;
 }
-
-/* =======================================================
-   ORDER CARD
-======================================================= */
 
 .admin-order-card {
-  padding: 20px;
-  border: 1px solid #ddd;
-  border-radius: 14px;
-  background: #fff;
+  padding: 20px 22px;
+  border: 1px solid #e2e8f0;
+  border-left: 5px solid #cbd5e1;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+  transition: box-shadow 0.18s ease, transform 0.18s ease;
 }
 
-/* =======================================================
-   ORDER HEADER
-======================================================= */
+.admin-order-card:hover {
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.07);
+}
 
+.admin-order-card.card-type-room-service {
+  border-left-color: #4f46e5;
+}
+
+.admin-order-card.card-status-payment-pending {
+  border-left-color: #d97706;
+}
+
+.admin-order-card.card-status-preparing {
+  border-left-color: #ea580c;
+}
+
+.admin-order-card.card-status-ready {
+  border-left-color: #16a34a;
+}
+
+.admin-order-card.card-status-completed {
+  border-left-color: #0f766e;
+}
+
+.admin-order-card.card-status-cancelled {
+  border-left-color: #dc2626;
+  background: #fefafa;
+}
+
+/* ORDER HEADER */
 .admin-order-card-header {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
   gap: 16px;
   flex-wrap: wrap;
-  margin-bottom: 20px;
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid #f1f5f9;
 }
 
 .admin-order-card-header h2 {
   margin: 0 0 6px;
-  font-size: 22px;
+  font-size: 20px;
+  font-weight: 800;
+  color: #0f172a;
 }
 
 .admin-order-type {
   margin: 0 0 4px;
-  color: #444;
-  font-weight: 600;
+  color: #334155;
+  font-size: 13.5px;
+  font-weight: 700;
 }
 
 .admin-order-created {
-  margin: 0;
-  color: #777;
-  font-size: 13px;
+  margin: 4px 0 0;
+  color: #64748b;
+  font-size: 12.5px;
 }
 
 .admin-order-header-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
 .admin-order-status {
   display: inline-flex;
   align-items: center;
-  min-height: 34px;
-  padding: 6px 10px;
+  min-height: 32px;
+  padding: 5px 12px;
   border-radius: 999px;
-  background: #f1f1f1;
-  font-size: 13px;
-  font-weight: 700;
+  background: #f1f5f9;
+  color: #1e293b;
+  font-size: 12.5px;
+  font-weight: 800;
 }
 
 .admin-order-details-button {
   display: inline-flex;
   align-items: center;
+  gap: 6px;
   min-height: 34px;
   padding: 6px 12px;
   box-sizing: border-box;
-  border: 1px solid #ccc;
-  border-radius: 8px;
-  background: #fff;
-  color: inherit;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
   text-decoration: none;
+  cursor: pointer;
+  transition: all 0.15s ease;
 }
 
 .admin-order-details-button:hover {
-  background: #f5f5f5;
+  background: #f8fafc;
+  border-color: #94a3b8;
 }
 
-/* =======================================================
-   STATUS COLORS
-======================================================= */
+.admin-order-whatsapp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid #16a34a;
+  border-radius: 9px;
+  background: #f0fdf4;
+  color: #15803d;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-decoration: none;
+}
 
+.admin-order-whatsapp-btn:hover {
+  background: #dcfce7;
+}
+
+/* STATUS COLORS */
 .admin-order-status-created {
-  background: #f2f2f2;
+  background: #f1f5f9;
+  color: #334155;
 }
 
 .admin-order-status-payment-pending {
-  background: #fff3cd;
+  background: #fef3c7;
+  color: #92400e;
 }
 
 .admin-order-status-confirmed {
-  background: #e8f1ff;
+  background: #dbeafe;
+  color: #1e40af;
 }
 
 .admin-order-status-accepted {
-  background: #e5f2ff;
+  background: #e0f2fe;
+  color: #075985;
 }
 
 .admin-order-status-preparing {
-  background: #fff0d6;
+  background: #ffedd5;
+  color: #9a3412;
 }
 
 .admin-order-status-ready {
-  background: #e6f7e9;
+  background: #dcfce7;
+  color: #166534;
 }
 
 .admin-order-status-served {
-  background: #e9e6ff;
+  background: #ede9fe;
+  color: #5b21b6;
 }
 
 .admin-order-status-completed {
-  background: #dff5e5;
+  background: #ccfbf1;
+  color: #115e59;
 }
 
 .admin-order-status-cancelled {
-  background: #fbe2e2;
+  background: #fee2e2;
+  color: #991b1b;
 }
 
-/* =======================================================
-   SECTIONS
-======================================================= */
+/* META GRID INSIDE CARD */
+.admin-order-meta-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
 
+.admin-order-meta-box {
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+}
+
+.admin-order-meta-box h3 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
+}
+
+.admin-order-meta-box p {
+  margin: 3px 0;
+  font-size: 13.5px;
+  color: #1e293b;
+  line-height: 1.45;
+}
+
+/* SECTIONS */
 .admin-order-section {
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
 
 .admin-order-section h3 {
   margin: 0 0 8px;
-  font-size: 16px;
+  font-size: 14px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #475569;
 }
 
 .admin-order-section p {
@@ -335,13 +488,10 @@ Phase 17.9
   line-height: 1.5;
 }
 
-/* =======================================================
-   ITEMS
-======================================================= */
-
+/* ITEMS */
 .admin-order-items {
   display: grid;
-  gap: 4px;
+  gap: 6px;
 }
 
 .admin-order-item {
@@ -349,7 +499,11 @@ Phase 17.9
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 7px 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #f1f5f9;
+  font-size: 13.5px;
 }
 
 .admin-order-item-left {
@@ -361,15 +515,15 @@ Phase 17.9
 
 .admin-order-nonkitchen-box {
   margin-bottom: 10px;
-  padding: 10px 12px;
-  border-radius: 10px;
+  padding: 12px;
+  border-radius: 12px;
   border: 1px solid rgba(217, 119, 6, 0.35);
-  background: rgba(217, 119, 6, 0.08);
+  background: rgba(217, 119, 6, 0.07);
 }
 
 .admin-order-nonkitchen-title {
   margin-bottom: 6px;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 800;
   color: #92400e;
   text-transform: uppercase;
@@ -377,24 +531,24 @@ Phase 17.9
 }
 
 .admin-order-kitchen-title {
-  margin-bottom: 4px;
-  font-size: 12px;
-  font-weight: 700;
-  opacity: 0.72;
+  margin-bottom: 6px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #475569;
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
 
-/* =======================================================
-   TOTAL
-======================================================= */
-
+/* TOTAL */
 .admin-order-total {
   display: grid;
-  gap: 8px;
-  margin-bottom: 18px;
-  padding-top: 14px;
-  border-top: 1px solid #ddd;
+  gap: 6px;
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  font-size: 13.5px;
 }
 
 .admin-order-total > div {
@@ -404,82 +558,122 @@ Phase 17.9
 }
 
 .admin-order-grand-total {
-  margin-top: 5px;
+  margin-top: 4px;
   padding-top: 10px;
-  border-top: 1px solid #ddd;
-  font-size: 18px;
+  border-top: 1px dashed #cbd5e1;
+  font-size: 17px;
+  color: #0f172a;
 }
 
-/* =======================================================
-   GAMING
-======================================================= */
-
+/* GAMING */
 .admin-order-gaming {
-  margin-bottom: 18px;
-  padding: 12px;
-  border-radius: 8px;
-  background: #f5f5f5;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  font-size: 13px;
 }
 
 .admin-order-gaming p {
-  margin: 6px 0 0;
+  margin: 4px 0 0;
   word-break: break-word;
 }
 
-/* =======================================================
-   STATUS CONTROL
-======================================================= */
-
+/* STATUS CONTROL */
 .admin-order-status-control {
   display: flex;
   justify-content: space-between;
-  align-items: flex-end;
+  align-items: center;
   gap: 16px;
   flex-wrap: wrap;
-  padding-top: 18px;
-  border-top: 1px solid #ddd;
+  padding-top: 14px;
+  border-top: 1px solid #e2e8f0;
 }
 
 .admin-order-status-control h3 {
-  margin: 0 0 4px;
+  margin: 0 0 3px;
+  font-size: 14px;
 }
 
 .admin-order-status-control p {
   margin: 0;
-  color: #666;
-  font-size: 13px;
+  color: #64748b;
+  font-size: 12.5px;
 }
 
 .admin-order-status-control select {
-  width: 220px;
+  width: 230px;
+  font-weight: 700;
 }
 
 .admin-order-no-next-status {
-  color: #666;
-  font-size: 14px;
+  color: #64748b;
+  font-size: 13px;
+  font-weight: 600;
 }
 
-/* =======================================================
-   MOBILE
-======================================================= */
+/* PAYMENT VERIFICATION */
+.admin-payment-verification {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 12px;
+  border: 1px solid #fed7aa;
+  border-radius: 10px;
+  background: #fff7ed;
+}
+
+.admin-payment-verification p,
+.admin-payment-gateway-notice {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #7c2d12;
+}
+
+.admin-payment-verify-button {
+  width: fit-content;
+  padding: 9px 14px;
+  border: none;
+  border-radius: 8px;
+  background: #9a3412;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.admin-payment-verify-button:hover {
+  background: #7c2d12;
+}
+
+.admin-payment-gateway-notice {
+  margin-top: 8px;
+}
+
+/* RESPONSIVE */
+@media (max-width: 1120px) {
+  .admin-order-filters {
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  }
+}
 
 @media (max-width: 700px) {
   .admin-orders-page {
+    padding: 14px;
+  }
+
+  .admin-orders-header {
     padding: 16px;
   }
 
   .admin-orders-header h1 {
-    font-size: 26px;
+    font-size: 24px;
   }
 
   .admin-order-filters {
-    align-items: stretch;
-  }
-
-  .admin-order-search,
-  .admin-order-filter-field {
-    width: 100%;
-    min-width: 0;
+    grid-template-columns: 1fr;
   }
 
   .admin-order-clear-button {
@@ -498,7 +692,8 @@ Phase 17.9
     width: 100%;
   }
 
-  .admin-order-details-button {
+  .admin-order-details-button,
+  .admin-order-whatsapp-btn {
     flex: 1;
     justify-content: center;
   }
@@ -515,134 +710,4 @@ Phase 17.9
   .admin-order-item {
     align-items: flex-start;
   }
-}
-
-/* =======================================================
-   PHASE 17.10 - ADVANCED FILTERS
-======================================================= */
-
-.admin-order-filters {
-  align-items: flex-end;
-}
-
-.admin-order-filter-field {
-  min-width: 170px;
-}
-
-.admin-order-results-info {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-/* =======================================================
-   MOBILE ADVANCED FILTERS
-======================================================= */
-
-@media (max-width: 900px) {
-  .admin-order-filter-field {
-    flex: 1;
-    min-width: 200px;
-  }
-}
-
-@media (max-width: 700px) {
-  .admin-order-filter-field {
-    width: 100%;
-    min-width: 0;
-  }
-}
-
-/* =========================================================
-   PAYMENT VERIFICATION
-========================================================= */
-
-.admin-payment-verification {
-  display: grid;
-  gap: 10px;
-  margin-top: 16px;
-  padding: 14px;
-  border: 1px solid var(--admin-border, #ddd);
-  border-radius: 10px;
-  background: var(--admin-card-bg, #fff);
-}
-
-.admin-payment-verification p,
-.admin-payment-gateway-notice {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--admin-muted, #777);
-}
-
-.admin-payment-verify-button {
-  width: fit-content;
-  padding: 11px 16px;
-  border: none;
-  border-radius: 8px;
-  background: var(--admin-primary, #6b1028);
-  color: #fff;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.admin-payment-verify-button:hover {
-  opacity: 0.9;
-}
-
-.admin-payment-verify-button:focus-visible {
-  outline: 3px solid var(--admin-primary, #6b1028);
-  outline-offset: 3px;
-}
-
-.admin-payment-gateway-notice {
-  margin-top: 12px;
-}
-
-
-/* =========================================================
-   PHASE 32.4.2 - PAYMENT VERIFICATION
-========================================================= */
-
-.admin-payment-verification {
-  display: grid;
-  gap: 10px;
-  margin-top: 16px;
-  padding: 14px;
-  border: 1px solid var(--admin-border, #ddd);
-  border-radius: 10px;
-  background: var(--admin-card-bg, #fff);
-}
-
-.admin-payment-verification p,
-.admin-payment-gateway-notice {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--admin-muted, #777);
-}
-
-.admin-payment-verify-button {
-  width: fit-content;
-  padding: 11px 16px;
-  border: none;
-  border-radius: 8px;
-  background: var(--admin-primary, #6b1028);
-  color: #fff;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.admin-payment-verify-button:hover {
-  opacity: 0.9;
-}
-
-.admin-payment-verify-button:focus-visible {
-  outline: 3px solid var(--admin-primary, #6b1028);
-  outline-offset: 3px;
-}
-
-.admin-payment-gateway-notice {
-  margin-top: 12px;
 }

@@ -13,6 +13,7 @@ import {
 
 import {
   getFirestore,
+  initializeFirestore,
   connectFirestoreEmulator,
 } from "firebase/firestore";
 
@@ -52,7 +53,19 @@ export const auth = initializeAuth(app, {
   persistence: browserSessionPersistence,
 });
 
-export const db = getFirestore(app);
+function createFirestoreInstance(
+  firebaseApp: Parameters<typeof getFirestore>[0],
+) {
+  try {
+    return initializeFirestore(firebaseApp, {
+      experimentalAutoDetectLongPolling: true,
+    });
+  } catch {
+    return getFirestore(firebaseApp);
+  }
+}
+
+export const db = createFirestoreInstance(app);
 
 // =========================================================
 // CUSTOMER FIREBASE APP
@@ -69,7 +82,7 @@ export const customerAuth = initializeAuth(customerApp, {
   persistence: browserLocalPersistence,
 });
 
-export const customerDb = getFirestore(customerApp);
+export const customerDb = createFirestoreInstance(customerApp);
 
 // =========================================================
 // FIREBASE EMULATOR CONNECTION

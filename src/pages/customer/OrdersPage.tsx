@@ -14,13 +14,15 @@
 //
 
 import { Link } from "react-router-dom";
-import { CheckCircle2, MapPin } from "lucide-react";
+import { BedDouble, CheckCircle2, MapPin, Plus } from "lucide-react";
 
 import { useOrder } from "../../context/OrderContext";
 import { useTable } from "../../context/TableContext";
 import { useSettings } from "../../context/SettingsContext";
 import { formatCurrency } from "../../utils/formatCurrency";
+import { buildOrderMoreUrl } from "../../utils/addToOrderUrl";
 import { isItemUnavailableOrCancelled } from "../../utils/orderCancellation";
+import { useRoomQrSession } from "../../utils/roomQrSession";
 
 import "./OrdersPage.css";
 
@@ -134,6 +136,9 @@ function getOrderTypeLabel(type: string) {
     case "waiting-lounge":
       return "Waiting Lounge";
 
+    case "room-service":
+      return "Room Service";
+
     default:
       return "Takeaway";
   }
@@ -236,6 +241,11 @@ function OrderCard({
     (order.gamingSessionId
       ? `&session=${encodeURIComponent(order.gamingSessionId)}`
       : "");
+
+  const canOrderMore =
+    (order.type === "dine-in" || order.type === "waiting-lounge") &&
+    order.status !== "completed" &&
+    order.status !== "cancelled";
 
   return (
     <article className="customer-order-card">
@@ -417,6 +427,21 @@ function OrderCard({
       {/* ACTIONS */}
       <div className="order-action-buttons">
 
+        {/* ORDER MORE */}
+        {canOrderMore && (
+          <Link
+            to={buildOrderMoreUrl("/menu", { addToOrderId: order.id })}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+            }}
+          >
+            <Plus size={15} />
+            Order More
+          </Link>
+        )}
+
         {/* PLAY GAMES */}
         {canPlayGames && (
           <Link to={gamingUrl}>
@@ -453,8 +478,9 @@ export default function OrdersPage() {
   // Read the current restaurant branding and payment settings.
   const { settings } = useSettings();
 
-  // Read live table information.
+  // Read live table & room QR session information.
   const { getTableById, selectedTable, isQrTableLocked } = useTable();
+  const roomSession = useRoomQrSession();
 
   // Sort newest orders first without mutating context state.
   const sortedOrders = [...orders].sort((a, b) => {
@@ -515,11 +541,47 @@ export default function OrdersPage() {
     </section>
   ) : null;
 
+  const activeRoomOrder = activeOrders.find(
+    (order) => order.type === "room-service" && Boolean(order.roomServiceName),
+  );
+
+  const roomBanner =
+    activeRoomOrder || roomSession ? (
+      <section className="orders-occupied-table-card" aria-label="Room service information">
+        <div className="orders-occupied-table-icon">
+          <BedDouble size={22} />
+        </div>
+
+        <div className="orders-occupied-table-body">
+          <span className="orders-occupied-eyebrow">
+            {activeRoomOrder ? "YOUR ROOM SERVICE ORDER" : "YOUR ASSIGNED PARTNER ROOM"}
+          </span>
+          <h2>
+            {roomSession?.lodgeName
+              ? `${roomSession.lodgeName} • Room ${roomSession.roomNumber || ""}`
+              : activeRoomOrder?.roomServiceName || roomSession?.roomServiceName}
+          </h2>
+          <p>
+            {activeRoomOrder
+              ? `Active Order #${activeRoomOrder.id} · Delivering to ${activeRoomOrder.roomServiceName}`
+              : "Assigned automatically via Partner Lodge Room QR (No table selection needed)"}
+          </p>
+        </div>
+
+        <span className="orders-occupied-badge">
+          <CheckCircle2 size={15} />
+          {activeRoomOrder ? "Active Room Order" : "Room QR Locked"}
+        </span>
+      </section>
+    ) : null;
+
   // EMPTY STATE
   if (orders.length === 0) {
     return (
       <main className="customer-orders-page">
         {tableBanner}
+      {roomBanner}
+        {roomBanner}
 
         <section className="customer-orders-empty">
           <div style={{ fontSize: "42px" }}>🛍️</div>
@@ -553,6 +615,7 @@ export default function OrdersPage() {
       </header>
 
       {tableBanner}
+      {roomBanner}
 
       {/* ACTIVE ORDERS */}
       <section className="customer-orders-section">

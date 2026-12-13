@@ -1,5 +1,6 @@
 export interface ReplacementParams {
   addToOrderId?: string | null;
+  reservationId?: string | null;
   replaceName?: string | null;
   replaceIndex?: number | null;
   replaceTarget?: "original" | "batch" | null;
@@ -11,11 +12,18 @@ export function buildOrderMoreUrl(
   params: ReplacementParams,
 ): string {
   const orderId = params.addToOrderId?.trim();
-  if (!orderId) {
+  const reservationId = params.reservationId?.trim();
+  if (!orderId && !reservationId) {
     return basePath;
   }
 
-  const search = new URLSearchParams({ addToOrder: orderId });
+  const search = new URLSearchParams();
+  if (orderId) {
+    search.set("addToOrder", orderId);
+  }
+  if (!orderId && reservationId) {
+    search.set("reservationId", reservationId);
+  }
 
   if (params.replaceName?.trim()) {
     search.set("replaceName", params.replaceName.trim());
@@ -48,6 +56,7 @@ export function readReplacementParams(
 
   return {
     addToOrderId: searchParams.get("addToOrder"),
+    reservationId: searchParams.get("reservationId"),
     replaceName: searchParams.get("replaceName"),
     replaceIndex:
       parsedIndex !== null && Number.isInteger(parsedIndex) && parsedIndex >= 0

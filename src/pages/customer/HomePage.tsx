@@ -13,6 +13,7 @@ import { Link } from "react-router-dom";
 import {
   ArrowRight,
   Armchair,
+  BedDouble,
   CalendarDays,
   Clock3,
   Coffee,
@@ -24,23 +25,35 @@ import {
 } from "lucide-react";
 
 import { useMenu } from "../../context/MenuContext";
+import { useInventory } from "../../context/InventoryContext";
 // Read the restaurant name configured by the admin.
 import { useSettings } from "../../context/SettingsContext";
 import { useLuckyDraw } from "../../context/LuckyDrawContext";
 import { useOrder } from "../../context/OrderContext";
 import ProductReviewsSection from "../../components/reviews/ProductReviewsSection";
+import StoreClosedBanner from "../../components/customer/StoreClosedBanner";
 import { formatCategoryName } from "../../data/categories";
+import { useLuckyDrawWinnerVisibility } from "../../utils/luckyDrawVisibility";
 import { resolveMenuItemImage } from "../../utils/menuImages";
+import { getStoreAvailabilityStatus } from "../../utils/storeHours";
+import { useRoomQrSession } from "../../utils/roomQrSession";
 
 import "./HomePage.css";
 
 export default function HomePage() {
   // Read existing menu, lucky draw, and restaurant settings.
   const { menuItems } = useMenu();
+  const { isItemOrderable } = useInventory();
   const { settings } = useSettings();
   const { winner, prizes } = useLuckyDraw();
   const { orders } = useOrder();
+  const roomSession = useRoomQrSession();
+  const storeAvailability = getStoreAvailabilityStatus(settings);
   const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+  const { isVisible: showWinnerBanner } = useLuckyDrawWinnerVisibility(
+    winner,
+    settings,
+  );
 
   const isMyWinningOrder = Boolean(
     winner && orders.some((order) => order.id === winner.orderId),
@@ -58,15 +71,24 @@ export default function HomePage() {
       })
     : "";
 
+  const disabledCategoriesSet = new Set(
+    (settings.disabledCategories ?? []).map((c) => c.trim().toLowerCase()),
+  );
+
   const todaysSpecialItems = menuItems.filter(
     (item) =>
-      item.isAvailable &&
+      isItemOrderable(item) &&
+      !disabledCategoriesSet.has(item.category.trim().toLowerCase()) &&
       (item.isTodaysSpecial === true || item.category === "specials"),
   );
 
   // Display up to four available menu items.
   const featuredItems = menuItems
-    .filter((item) => item.isAvailable)
+    .filter(
+      (item) =>
+        isItemOrderable(item) &&
+        !disabledCategoriesSet.has(item.category.trim().toLowerCase()),
+    )
     .slice(0, 4);
 
   // Customer homepage navigation shortcuts.
@@ -103,6 +125,79 @@ export default function HomePage() {
 
   return (
     <main className="home-v2">
+      {!storeAvailability.isOpen && (
+        <div style={{ maxWidth: "1200px", margin: "0 auto 18px", padding: "0 16px" }}>
+          <StoreClosedBanner
+            restaurantName={settings.restaurantName}
+            status={storeAvailability}
+            roomServiceName={roomSession?.roomServiceName}
+          />
+        </div>
+      )}
+
+      {roomSession && (
+        <div
+          style={{
+            maxWidth: "1200px",
+            margin: "0 auto 18px",
+            padding: "0 16px",
+          }}
+        >
+          <section
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "12px",
+              padding: "16px 20px",
+              borderRadius: "16px",
+              background: "linear-gradient(135deg, #eef2ff 0%, #e0e7ff 100%)",
+              border: "1px solid #818cf8",
+              color: "#1e1b4b",
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+              <div
+                style={{
+                  width: "44px",
+                  height: "44px",
+                  borderRadius: "12px",
+                  background: "#4338ca",
+                  color: "#ffffff",
+                  display: "grid",
+                  placeItems: "center",
+                  flexShrink: 0,
+                }}
+              >
+                <BedDouble size={22} />
+              </div>
+              <div>
+                <div style={{ fontSize: "0.75rem", fontWeight: 800, letterSpacing: "0.08em", color: "#4338ca", textTransform: "uppercase" }}>
+                  Partner Lodge Room Service Active
+                </div>
+                <strong style={{ fontSize: "1.1rem", display: "block" }}>
+                  {roomSession.lodgeName
+                    ? `${roomSession.lodgeName} • Room ${roomSession.roomNumber || ""}`
+                    : roomSession.roomServiceName}
+                </strong>
+                <span style={{ fontSize: "0.84rem", color: "#312e81" }}>
+                  Your order goes directly to this room — no table selection needed. Staff will call to verify.
+                </span>
+              </div>
+            </div>
+
+            <Link
+              to="/menu"
+              className="home-v2-primary-btn"
+              style={{ whiteSpace: "nowrap" }}
+            >
+              Order to Room
+              <ArrowRight size={17} />
+            </Link>
+          </section>
+        </div>
+      )}
 
       {/* =====================================================
           1. HERO SECTION
@@ -134,13 +229,15 @@ export default function HomePage() {
           <div className="home-v2-hero-actions">
 
             <Link to="/menu" className="home-v2-primary-btn">
-              Explore Menu
+              {roomSession ? "Order Room Service Menu" : "Explore Menu"}
               <ArrowRight size={18} />
             </Link>
 
-            <Link to="/reserve-table" className="home-v2-outline-btn">
-              Reserve a Table
-            </Link>
+            {!roomSession && (
+              <Link to="/reserve-table" className="home-v2-outline-btn">
+                Reserve a Table
+              </Link>
+            )}
 
           </div>
 
@@ -199,7 +296,7 @@ export default function HomePage() {
           LUCKY DRAW WINNER ANNOUNCEMENT
       ===================================================== */}
 
-      {winner && (
+      {showWinnerBanner && winner && (
         <section
           className="home-v2-winner-section"
           aria-label="Official Lucky Draw Winner"
@@ -214,7 +311,11 @@ export default function HomePage() {
             <div className="home-v2-winner-body">
               <div className="home-v2-winner-eyebrow">
                 <Sparkles size={13} />
-                <span>OFFICIAL LUCKY DRAW WINNER</span>
+                <span>
+                  {(settings.luckyDrawAnnouncementTitle ||
+                    "OFFICIAL LUCKY DRAW WINNER"
+                  ).toUpperCase()}
+                </span>
                 {isMyWinningOrder && (
                   <span className="home-v2-winner-yours-tag">
                     Your Order Won!
@@ -227,6 +328,12 @@ export default function HomePage() {
                   ? "Congratulations! You Won the Lucky Draw!"
                   : `Congratulations to Our ${settings.restaurantName} Lucky Draw Winner!`}
               </h2>
+
+              {settings.luckyDrawAnnouncementMessage && (
+                <p style={{ margin: "6px 0 0", opacity: 0.92 }}>
+                  {settings.luckyDrawAnnouncementMessage}
+                </p>
+              )}
 
               <div className="home-v2-winner-meta">
                 <div className="home-v2-winner-ticket">

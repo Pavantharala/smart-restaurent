@@ -92,7 +92,8 @@ export type OrderStatus =
 export type OrderType =
   | "dine-in"
   | "waiting-lounge"
-  | "takeaway";
+  | "takeaway"
+  | "room-service";
 
 export type PaymentMethod =
   | "upi"
@@ -226,6 +227,8 @@ export interface Order {
 
   type: OrderType;
   status: OrderStatus;
+  salesChannel?: string;
+  externalOrderRef?: string;
 
   // Payment information for the original order.
   paymentStatus: PaymentStatus;
@@ -276,10 +279,39 @@ luckyDrawEligibleSubtotal?: number;
   reservationId?: string;
   queueEntryId?: string;
   gamingSessionId?: string;
+  roomId?: string;
+  roomServiceName?: string;
+  roomCallVerified?: boolean;
+  roomCallVerifiedByUid?: string;
+  roomCallVerifiedByEmail?: string;
+  roomCallVerifiedAt?: string;
+  roomDeliveryStatus?: "pending" | "dispatched" | "delivered";
+  roomRunnerName?: string;
+  roomDispatchedAt?: string;
+  roomDeliveredAt?: string;
   inventoryDeducted?: boolean;
   priority?: KitchenPriority;
   priorityUpdatedAt?: string;
 
+  editHistory?: OrderEditAuditEntry[];
+
   createdAt: string;
   updatedAt: string;
+}
+
+export interface OrderEditAuditEntry {
+  id: string;
+  itemName: string;
+  action: "edited" | "removed";
+  previousQty: number;
+  newQty: number;
+  previousUnitPrice: number;
+  newUnitPrice: number;
+  reason: string;
+  staffName?: string;
+  actorUid: string;
+  actorEmail?: string;
+  verifiedByAdmin: boolean;
+  adminVerifierLabel?: string;
+  editedAt: string;
 }

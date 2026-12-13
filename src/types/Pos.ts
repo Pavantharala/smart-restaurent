@@ -10,15 +10,20 @@ export interface PosCartLine {
   name: string;
   category: MenuCategory;
   subCategory?: string;
+  barcode?: string;
+  shortCode?: string;
+  originalUnitPrice?: number;
   unitPrice: number;
   quantity: number;
   note?: string;
 }
 
 export interface PosTransaction {
-  id: string; // e.g., SCP-20261205-A1B2C3
+  id: string; // e.g., ARDT26-1
   receiptNumber: string;
   channel: "pos-counter";
+  salesChannel?: string; // e.g. "Direct Counter", "Zomato", "Swiggy"
+  externalOrderRef?: string;
   customerName: string;
   customerPhone?: string;
   items: PosCartLine[];
@@ -51,6 +56,8 @@ export interface PosTransaction {
 export interface CreatePosTransactionInput {
   customerName?: string;
   customerPhone?: string;
+  salesChannel?: string;
+  externalOrderRef?: string;
   items: PosCartLine[];
   discountType: PosDiscountType;
   discountValue: number;

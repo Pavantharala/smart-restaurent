@@ -1,17 +1,20 @@
-
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { Printer, Search } from "lucide-react";
 
 import { useReservation } from "../../context/ReservationContext";
 import { useTable } from "../../context/TableContext";
+import { useQueue } from "../../context/QueueContext";
+import { useSettings } from "../../context/SettingsContext";
+import type { TableReservation } from "../../types/Table";
+import { formatCurrency } from "../../utils/formatCurrency";
+import ReservationSlipModal from "../../components/reservations/ReservationSlipModal";
 
-// =========================================================
-// SMART CAFE - ADMIN RESERVATIONS
-// PHASE 32.3.2: RESERVATION / QUEUE SYNCHRONIZATION
-// =========================================================
+import "../staff/StaffReservationsPage.css";
 
-// Format a date for the admin dashboard.
 function formatDate(date: string): string {
   const parsed = new Date(`${date}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return date;
 
   return parsed.toLocaleDateString("en-IN", {
     day: "2-digit",
@@ -20,9 +23,9 @@ function formatDate(date: string): string {
   });
 }
 
-// Convert 24-hour time to 12-hour time.
 function formatTime(time: string): string {
   const [hours, minutes] = time.split(":").map(Number);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return time;
 
   const period = hours >= 12 ? "PM" : "AM";
   const displayHour = hours % 12 || 12;
@@ -30,122 +33,258 @@ function formatTime(time: string): string {
   return `${displayHour}:${String(minutes).padStart(2, "0")} ${period}`;
 }
 
-// Format currency in Indian rupees.
-function formatCurrency(amount: number): string {
-  return `₹${amount.toLocaleString("en-IN")}`;
+function getPaymentStatusLabel(status: string): string {
+  switch (status) {
+    case "not-paid":
+      return "Not Paid";
+    case "partially-paid":
+      return "Partially Paid";
+    case "fully-paid":
+      return "Fully Paid";
+    case "refunded":
+      return "Refunded";
+    default:
+      return status;
+  }
+}
+
+function getPaymentMethodLabel(method: string): string {
+  switch (method) {
+    case "upi":
+      return "UPI";
+    case "card":
+      return "Card";
+    case "cash":
+      return "Cash";
+    case "no-payment":
+      return "Pay Later";
+    default:
+      return method;
+  }
+}
+
+function getStatusLabel(status: string): string {
+  switch (status) {
+    case "pending":
+      return "Pending";
+    case "confirmed":
+      return "Confirmed";
+    case "waiting":
+      return "Waiting";
+    case "checked-in":
+      return "Arrived (Checked In)";
+    case "cancelled":
+      return "Cancelled";
+    case "completed":
+      return "Completed";
+    case "no-show":
+      return "No-show";
+    default:
+      return status;
+  }
 }
 
 export default function AdminReservationsPage() {
   const {
     reservations,
     confirmReservation,
+    checkInReservation,
+    sendReservationToWaiting,
+    completeReservation,
+    markReservationNoShow,
     cancelReservation,
     recordReservationPayment,
   } = useReservation();
 
   const { tables } = useTable();
+  const { queue, addToQueue, cancelQueueEntry } = useQueue();
+  const { settings } = useSettings();
 
   const [statusFilter, setStatusFilter] = useState("all");
   const [dateFilter, setDateFilter] = useState("");
-
-  // =======================================================
-  // FILTER RESERVATIONS
-  // =======================================================
+  const [searchTerm, setSearchTerm] = useState("");
+  const [slipReservation, setSlipReservation] =
+    useState<TableReservation | null>(null);
 
   const filteredReservations = useMemo(() => {
-    return reservations.filter((reservation) => {
-      const matchesStatus =
-        statusFilter === "all" ||
-        reservation.status === statusFilter;
+    const q = searchTerm.trim().toLowerCase();
 
-      const matchesDate =
-        !dateFilter || reservation.slot.date === dateFilter;
+    return reservations
+      .filter((reservation) => {
+        const matchesStatus =
+          statusFilter === "all" || reservation.status === statusFilter;
 
-      return matchesStatus && matchesDate;
-    });
-  }, [reservations, statusFilter, dateFilter]);
+        const matchesDate = !dateFilter || reservation.slot.date === dateFilter;
 
-  // =======================================================
-  // SUMMARY CARDS
-  // =======================================================
+        const matchesSearch =
+          !q ||
+          reservation.id.toLowerCase().includes(q) ||
+          reservation.customerName.toLowerCase().includes(q) ||
+          (reservation.customerPhone || "").toLowerCase().includes(q);
+
+        return matchesStatus && matchesDate && matchesSearch;
+      })
+      .sort((a, b) =>
+        `${b.slot.date} ${b.slot.startTime}`.localeCompare(
+          `${a.slot.date} ${a.slot.startTime}`,
+        ),
+      );
+  }, [reservations, statusFilter, dateFilter, searchTerm]);
 
   const summary = useMemo(() => {
     return {
       total: reservations.length,
-      pending: reservations.filter(
-        (item) => item.status === "pending",
-      ).length,
-      confirmed: reservations.filter(
-        (item) => item.status === "confirmed",
-      ).length,
-      cancelled: reservations.filter(
-        (item) => item.status === "cancelled",
-      ).length,
-      noShow: reservations.filter(
-        (item) => item.status === "no-show",
-      ).length,
+      pending: reservations.filter((item) => item.status === "pending").length,
+      confirmed: reservations.filter((item) => item.status === "confirmed")
+        .length,
+      checkedIn: reservations.filter((item) => item.status === "checked-in")
+        .length,
+      cancelled: reservations.filter((item) => item.status === "cancelled")
+        .length,
+      noShow: reservations.filter((item) => item.status === "no-show").length,
     };
   }, [reservations]);
-
-  // =======================================================
-  // TABLE LOOKUP
-  // =======================================================
 
   function getTable(tableId: string) {
     return tables.find((table) => table.id === tableId);
   }
 
-  // =======================================================
-  // CONFIRM RESERVATION
-  // =======================================================
+  function getActiveQueueEntry(reservationId: string) {
+    return queue.find(
+      (entry) =>
+        entry.reservationId === reservationId &&
+        ["waiting", "table-ready"].includes(entry.status),
+    );
+  }
 
   function handleConfirm(reservationId: string) {
-    const reservation = reservations.find(
-      (item) => item.id === reservationId,
-    );
-
+    const reservation = reservations.find((item) => item.id === reservationId);
     if (!reservation || reservation.status !== "pending") {
-      alert("Only pending reservations can be confirmed.");
+      window.alert("Only pending reservations can be confirmed.");
       return;
     }
 
-    try {
-      const confirmed = confirmReservation(reservationId);
+    const confirmed = confirmReservation(reservationId);
+    if (!confirmed) {
+      window.alert(
+        "This reservation cannot be confirmed because the table has a conflicting reservation or the slot is no longer valid.",
+      );
+      return;
+    }
+    window.alert("Reservation confirmed successfully.");
+  }
 
-      if (!confirmed) {
-        alert(
-          "This reservation cannot be confirmed because the table has a conflicting reservation or the reservation is no longer valid.",
-        );
+  function handleCheckIn(reservationId: string) {
+    const reservation = reservations.find((item) => item.id === reservationId);
+    if (!reservation) {
+      window.alert("Reservation could not be found.");
+      return;
+    }
+
+    if (reservation.status === "waiting") {
+      window.alert(
+        "This customer is in the Waiting Lounge. Confirm seating from Waiting Queue.",
+      );
+      return;
+    }
+
+    if (reservation.status !== "confirmed") {
+      window.alert("Only confirmed reservations can be marked Arrived / Checked In.");
+      return;
+    }
+
+    const table = getTable(reservation.tableId);
+    if (!table || (table.status !== "available" && table.status !== "reserved")) {
+      window.alert(
+        `Table ${table?.number ?? reservation.tableId} is not ready yet. You can send the customer to the Waiting Lounge.`,
+      );
+      return;
+    }
+
+    const ok = checkInReservation(reservation.id);
+    if (!ok) {
+      window.alert("Check-in failed. Please refresh and check table status.");
+      return;
+    }
+
+    window.alert(
+      `Reservation ${reservation.id} marked Arrived (Checked In).`,
+    );
+  }
+
+  function handleSendToWaiting(reservationId: string) {
+    const reservation = reservations.find((item) => item.id === reservationId);
+    if (!reservation || !["pending", "confirmed"].includes(reservation.status)) {
+      window.alert(
+        "Only pending or confirmed reservations can be sent to Waiting Lounge.",
+      );
+      return;
+    }
+
+    if (getActiveQueueEntry(reservation.id)) {
+      window.alert("This reservation already has an active Waiting Lounge entry.");
+      return;
+    }
+
+    let createdQueueId: string | null = null;
+    try {
+      const entry = addToQueue({
+        customerId: reservation.id,
+        orderId: reservation.orderId,
+        reservationId: reservation.id,
+        partySize: reservation.partySize,
+        notifyWhenReady: true,
+      });
+      createdQueueId = entry.id;
+
+      const updated = sendReservationToWaiting(reservation.id);
+      if (!updated) {
+        cancelQueueEntry(entry.id);
+        window.alert("Could not move reservation to Waiting Lounge.");
         return;
       }
 
-      alert("Reservation confirmed successfully.");
-    } catch (error) {
-      console.error("Reservation confirmation failed:", error);
-      alert(
-        "Reservation confirmation failed. Please refresh and try again.",
-      );
+      window.alert(`Reservation ${reservation.id} moved to Waiting Lounge.`);
+    } catch {
+      if (createdQueueId) {
+        cancelQueueEntry(createdQueueId);
+      }
+      window.alert("Failed to add customer to Waiting Lounge.");
     }
   }
 
-  // =======================================================
-  // CANCEL RESERVATION
-  // QUEUE SYNCHRONIZATION IS HANDLED BY QUEUE CONTEXT.
-  // DO NOT CANCEL THE LINKED QUEUE ENTRY AGAIN HERE.
-  // =======================================================
-
-  async function handleCancel(reservationId: string) {
-    const reservation = reservations.find(
-      (item) => item.id === reservationId,
-    );
-
-    if (!reservation) {
-      alert("Reservation not found. Refresh and try again.");
+  function handleNoShow(reservationId: string) {
+    const reservation = reservations.find((item) => item.id === reservationId);
+    if (!reservation || !["pending", "confirmed"].includes(reservation.status)) {
+      window.alert("Only pending or confirmed reservations can be marked No-show.");
       return;
     }
 
-    // Only these reservation statuses can currently be
-    // cancelled from this page.
+    const table = getTable(reservation.tableId);
+    const confirmed = window.confirm(
+      `Mark reservation ${reservation.id} as NO-SHOW?\n\nCustomer: ${reservation.customerName}\nTable: ${table?.number ?? "-"}`,
+    );
+    if (!confirmed) return;
+
+    const ok = markReservationNoShow(reservation.id);
+    if (!ok) {
+      window.alert("Could not mark reservation as no-show.");
+      return;
+    }
+
+    const activeQueue = getActiveQueueEntry(reservation.id);
+    if (activeQueue) {
+      cancelQueueEntry(activeQueue.id);
+    }
+  }
+
+  async function handleCancel(reservationId: string) {
+    const reservation = reservations.find((item) => item.id === reservationId);
+    if (!reservation) {
+      window.alert("Reservation not found. Refresh and try again.");
+      return;
+    }
+
     const cancellableStatuses = [
       "pending",
       "confirmed",
@@ -157,164 +296,101 @@ export default function AdminReservationsPage() {
       !cancellableStatuses.includes(reservation.status) ||
       reservation.orderId
     ) {
-      alert(
-        "This reservation cannot be cancelled from its current status.",
-      );
+      window.alert("This reservation cannot be cancelled from its current status.");
       return;
     }
 
-    const confirmed = window.confirm(
-      "Are you sure you want to cancel this reservation?",
-    );
-
-    if (!confirmed) {
+    if (!window.confirm("Are you sure you want to cancel this reservation?")) {
       return;
     }
 
     try {
-      // ReservationContext dispatches the cancellation event.
-      // QueueContext coordinates queue and table changes.
-      const reservationCancelled =
-        await cancelReservation(reservationId);
-
-      if (reservationCancelled === false) {
-        alert(
-          "Reservation cancellation was rejected. Please verify the reservation and queue before trying again.",
+      const ok = await cancelReservation(reservationId);
+      if (!ok) {
+        window.alert(
+          "Reservation cancellation was rejected. Please verify the reservation and queue.",
         );
         return;
       }
-
-      alert(
-        "Reservation and linked queue entry cancelled successfully.",
-      );
-    } catch (error) {
-      console.error("Reservation cancellation failed:", error);
-
-      alert(
-        "Reservation cancellation failed. Please refresh and verify the reservation and queue.",
-      );
+      window.alert("Reservation cancelled successfully.");
+    } catch {
+      window.alert("Reservation cancellation failed. Please refresh and try again.");
     }
   }
-
-  // =======================================================
-  // PAYMENT LABELS
-  // =======================================================
-
-  function getPaymentStatusLabel(status: string): string {
-    switch (status) {
-      case "not-paid":
-        return "Not Paid";
-      case "partially-paid":
-        return "Partially Paid";
-      case "fully-paid":
-        return "Fully Paid";
-      case "refunded":
-        return "Refunded";
-      default:
-        return status;
-    }
-  }
-
-  function getPaymentStatusClass(status: string): string {
-    switch (status) {
-      case "fully-paid":
-        return "payment-status payment-paid";
-      case "partially-paid":
-        return "payment-status payment-partial";
-      case "refunded":
-        return "payment-status payment-refunded";
-      default:
-        return "payment-status payment-not-paid";
-    }
-  }
-
-  function getPaymentMethodLabel(method: string): string {
-    switch (method) {
-      case "upi":
-        return "UPI";
-      case "card":
-        return "Card";
-      case "cash":
-        return "Cash";
-      case "no-payment":
-        return "No Payment";
-      default:
-        return method;
-    }
-  }
-
-  function getStatusLabel(status: string): string {
-    switch (status) {
-      case "pending":
-        return "Pending";
-      case "confirmed":
-        return "Confirmed";
-      case "waiting":
-        return "Waiting";
-      case "checked-in":
-        return "Checked In";
-      case "cancelled":
-        return "Cancelled";
-      case "completed":
-        return "Completed";
-      case "no-show":
-        return "No-show";
-      default:
-        return status;
-    }
-  }
-
-  // =======================================================
-  // RENDER
-  // =======================================================
 
   return (
-    <div style={{ padding: "24px" }}>
-      <div style={{ marginBottom: "24px" }}>
-        <h1>Reservations</h1>
-        <p>
-          Manage customer table reservations and reservation payments.
+    <section className="staff-reservations-page">
+      <header className="reservations-header">
+        <p className="reservations-eyebrow">ADMIN CONTROL PANEL</p>
+        <h1>Reservations &amp; Arrival Check-In</h1>
+        <p className="reservations-subtitle">
+          Verify reservation IDs on arrival, confirm bookings, manage advance
+          payments, and link table orders.
         </p>
-      </div>
+      </header>
 
-      {/* SUMMARY */}
-      <div
-        style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))",
-          gap: "12px",
-          marginBottom: "24px",
-        }}
-      >
+      <div className="reservations-summary">
         <SummaryCard label="Total" value={summary.total} />
         <SummaryCard label="Pending" value={summary.pending} />
         <SummaryCard label="Confirmed" value={summary.confirmed} />
+        <SummaryCard label="Arrived / Checked In" value={summary.checkedIn} />
         <SummaryCard label="Cancelled" value={summary.cancelled} />
         <SummaryCard label="No-show" value={summary.noShow} />
       </div>
 
-      {/* FILTERS */}
+      {/* SEARCH & FILTERS */}
       <div
         style={{
           display: "flex",
           flexWrap: "wrap",
-          gap: "12px",
-          marginBottom: "24px",
+          gap: "10px",
+          alignItems: "center",
+          marginBottom: "20px",
         }}
       >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "8px",
+            padding: "9px 14px",
+            borderRadius: "10px",
+            border: "1px solid #d6d3d1",
+            background: "#ffffff",
+            flex: "1 1 260px",
+            maxWidth: "420px",
+          }}
+        >
+          <Search size={16} color="#78716c" />
+          <input
+            type="search"
+            placeholder="Search Reservation ID, Guest Name, or Phone..."
+            value={searchTerm}
+            onChange={(event) => setSearchTerm(event.target.value)}
+            style={{
+              flex: 1,
+              border: "none",
+              outline: "none",
+              background: "transparent",
+              font: "inherit",
+              fontSize: "14px",
+            }}
+          />
+        </div>
+
         <select
           value={statusFilter}
           onChange={(event) => setStatusFilter(event.target.value)}
-          style={{ padding: "10px" }}
+          className="reservation-filter-button"
           aria-label="Filter reservations by status"
         >
           <option value="all">All Statuses</option>
           <option value="pending">Pending</option>
           <option value="confirmed">Confirmed</option>
-          <option value="waiting">Waiting</option>
-          <option value="checked-in">Checked In</option>
-          <option value="cancelled">Cancelled</option>
+          <option value="waiting">Waiting Lounge</option>
+          <option value="checked-in">Arrived (Checked In)</option>
           <option value="completed">Completed</option>
+          <option value="cancelled">Cancelled</option>
           <option value="no-show">No Show</option>
         </select>
 
@@ -322,256 +398,309 @@ export default function AdminReservationsPage() {
           type="date"
           value={dateFilter}
           onChange={(event) => setDateFilter(event.target.value)}
-          style={{ padding: "10px" }}
+          className="reservation-filter-button"
           aria-label="Filter reservations by date"
         />
 
-        <button
-          type="button"
-          onClick={() => {
-            setStatusFilter("all");
-            setDateFilter("");
-          }}
-          style={{ padding: "10px 16px", cursor: "pointer" }}
-        >
-          Clear Filters
-        </button>
+        {(statusFilter !== "all" || dateFilter || searchTerm) && (
+          <button
+            type="button"
+            className="reservation-filter-button"
+            onClick={() => {
+              setStatusFilter("all");
+              setDateFilter("");
+              setSearchTerm("");
+            }}
+          >
+            Clear Filters
+          </button>
+        )}
       </div>
 
-      {/* EMPTY STATE */}
-      {filteredReservations.length === 0 && (
-        <div
-          style={{
-            padding: "32px",
-            textAlign: "center",
-            border: "1px solid #ddd",
-            borderRadius: "10px",
-          }}
-        >
-          <h2>No Reservations</h2>
+      {filteredReservations.length === 0 ? (
+        <div className="reservations-empty">
+          <h3>No reservations found</h3>
           <p>
-            There are no reservations matching the selected filters.
+            No bookings match the selected search or filters right now.
           </p>
         </div>
-      )}
+      ) : (
+        <div className="reservations-list">
+          {filteredReservations.map((reservation) => {
+            const table = getTable(reservation.tableId);
+            const tableReady =
+              Boolean(table) &&
+              (table?.status === "available" || table?.status === "reserved");
 
-      {/* RESERVATION LIST */}
-      <div style={{ display: "grid", gap: "16px" }}>
-        {filteredReservations.map((reservation) => {
-          const table = getTable(reservation.tableId);
-          const payment = reservation.payment;
+            const payment = reservation.payment;
+            const amountDue = payment?.amountDue ?? 0;
+            const amountPaid = payment?.amountPaid ?? 0;
+            const remainingBalance = Math.max(0, amountDue - amountPaid);
 
-          const amountDue = payment?.amountDue ?? 0;
-          const amountPaid = payment?.amountPaid ?? 0;
+            const isTerminal = ["cancelled", "completed", "no-show"].includes(
+              reservation.status,
+            );
 
-          const remainingBalance = Math.max(
-            amountDue - amountPaid,
-            0,
-          );
+            const canCancel =
+              ["pending", "confirmed", "waiting", "checked-in"].includes(
+                reservation.status,
+              ) && !reservation.orderId;
 
-          const paymentStatus = payment?.status ?? "not-paid";
-          const paymentMethod = payment?.method ?? "no-payment";
+            const statusClass = reservation.status
+              .toLowerCase()
+              .replace(/[^a-z0-9]+/g, "-");
 
-          const canCancel = [
-          "pending",
-          "confirmed",
-          "waiting",
-          "checked-in",
-        ].includes(reservation.status) && !reservation.orderId;
+            return (
+              <article key={reservation.id} className="reservation-card">
+                <div className="reservation-card-header">
+                  <div className="reservation-customer">
+                    <h2>{reservation.customerName}</h2>
+                    <p>
+                      Reservation ID: <strong>{reservation.id}</strong>
+                      {reservation.customerPhone
+                        ? ` • ${reservation.customerPhone}`
+                        : ""}
+                    </p>
+                  </div>
 
-          return (
-            <div
-              key={reservation.id}
-              style={{
-                padding: "20px",
-                border: "1px solid #ddd",
-                borderRadius: "12px",
-                background: "#fff",
-              }}
-            >
-              {/* RESERVATION HEADER */}
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  gap: "16px",
-                  flexWrap: "wrap",
-                  marginBottom: "18px",
-                }}
-              >
-                <div>
-                  <h2 style={{ margin: 0 }}>Reservation</h2>
-                  <small>ID: {reservation.id}</small>
-                </div>
-
-                <div
-                  style={{
-                    padding: "7px 11px",
-                    borderRadius: "999px",
-                    background: "#f3f4f6",
-                    fontWeight: 700,
-                    fontSize: "13px",
-                  }}
-                >
-                  {getStatusLabel(reservation.status)}
-                </div>
-              </div>
-
-              {/* RESERVATION INFORMATION */}
-              <div
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-                  gap: "16px",
-                  marginBottom: "20px",
-                }}
-              >
-                <div>
-                  <strong>Customer</strong>
-                  <p>{reservation.customerName}</p>
-                  <p>
-                    Phone: {reservation.customerPhone || "Not provided"}
-                  </p>
-                  <p>Party Size: {reservation.partySize}</p>
-                </div>
-
-                <div>
-                  <strong>Reservation Time</strong>
-                  <p>{formatDate(reservation.slot.date)}</p>
-                  <p>
-                    {formatTime(reservation.slot.startTime)} →{" "}
-                    {formatTime(reservation.slot.endTime)}
-                  </p>
-                </div>
-
-                <div>
-                  <strong>Table</strong>
-                  <p>
-                    {table ? `Table ${table.number}` : reservation.tableId}
-                  </p>
-                  <p>Capacity: {table?.capacity ?? "Unknown"}</p>
-                  <p>Physical Status: {table?.status ?? "Unknown"}</p>
-                </div>
-
-                <div>
-                  <strong>Payment</strong>
-                  <p className={getPaymentStatusClass(paymentStatus)}>
-                    {getPaymentStatusLabel(paymentStatus)}
-                  </p>
-                  <p>
-                    Amount Due:{" "}
-                    <strong>{formatCurrency(amountDue)}</strong>
-                  </p>
-                  <p>
-                    Amount Paid:{" "}
-                    <strong>{formatCurrency(amountPaid)}</strong>
-                  </p>
-                  <p>
-                    Remaining Balance:{" "}
-                    <strong>{formatCurrency(remainingBalance)}</strong>
-                  </p>
-                  <p>Method: {getPaymentMethodLabel(paymentMethod)}</p>
-                </div>
-              </div>
-
-              {/* TRANSACTION */}
-              {payment?.transactionId && (
-                <div
-                  style={{
-                    padding: "12px",
-                    marginBottom: "16px",
-                    borderRadius: "8px",
-                    background: "#f7f7f7",
-                    fontSize: "14px",
-                  }}
-                >
-                  <strong>Transaction:</strong> {payment.transactionId}
-                </div>
-              )}
-
-              {/* ACTIONS */}
-              <div
-                style={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  gap: "10px",
-                }}
-              >
-                {reservation.status === "pending" && (
-                  <button
-                    type="button"
-                    onClick={() => handleConfirm(reservation.id)}
-                    style={{ padding: "10px 16px", cursor: "pointer" }}
+                  <span
+                    className={`reservation-status-badge reservation-status-${statusClass}`}
                   >
-                    Confirm Reservation
-                  </button>
+                    {getStatusLabel(reservation.status)}
+                  </span>
+                </div>
+
+                <div className="reservation-details">
+                  <InfoItem
+                    label="Table"
+                    value={table ? `Table ${table.number}` : reservation.tableId}
+                  />
+                  <InfoItem
+                    label="Date"
+                    value={formatDate(reservation.slot.date)}
+                  />
+                  <InfoItem
+                    label="Time Slot"
+                    value={`${formatTime(reservation.slot.startTime)} - ${formatTime(reservation.slot.endTime)}`}
+                  />
+                  <InfoItem
+                    label="Party Size"
+                    value={String(reservation.partySize)}
+                  />
+                  <InfoItem
+                    label="Physical Table"
+                    value={table?.status ?? "Unknown"}
+                  />
+                  <InfoItem
+                    label="Payment"
+                    value={getPaymentStatusLabel(payment?.status ?? "not-paid")}
+                  />
+                  <InfoItem
+                    label="Advance Due"
+                    value={formatCurrency(amountDue)}
+                  />
+                  <InfoItem
+                    label="Advance Paid"
+                    value={formatCurrency(amountPaid)}
+                  />
+                  <InfoItem
+                    label="Remaining"
+                    value={formatCurrency(remainingBalance)}
+                  />
+                  <InfoItem
+                    label="Method"
+                    value={getPaymentMethodLabel(payment?.method ?? "no-payment")}
+                  />
+                  {payment?.transactionId && (
+                    <InfoItem label="UPI Ref" value={payment.transactionId} />
+                  )}
+                  {reservation.orderId && (
+                    <InfoItem label="Linked Order" value={reservation.orderId} />
+                  )}
+                </div>
+
+                {!isTerminal && !tableReady && table && (
+                  <div className="reservation-notice reservation-notice-warning">
+                    <strong>Table not ready</strong>
+                    <p>
+                      Table {table.number} is currently {table.status}. Send the
+                      guest to the Waiting Lounge or complete the active order
+                      first.
+                    </p>
+                  </div>
                 )}
 
-                {remainingBalance > 0 &&
-                  !["cancelled", "completed", "no-show"].includes(
-                    reservation.status,
-                  ) && (
+                <div className="reservation-actions">
+                  {reservation.status === "pending" && (
                     <button
                       type="button"
-                      onClick={async () => {
-                        const ok = await recordReservationPayment(
-                          reservation.id,
-                          amountDue,
-                          "cash",
-                        );
-                        window.alert(
-                          ok
-                            ? `Recorded full advance payment (${formatCurrency(amountDue)}) for ${reservation.id}.`
-                            : "Could not record reservation payment.",
-                        );
-                      }}
-                      style={{ padding: "10px 16px", cursor: "pointer" }}
+                      className="reservation-button reservation-button-primary"
+                      onClick={() => handleConfirm(reservation.id)}
                     >
-                      Mark Advance Paid ({formatCurrency(remainingBalance)})
+                      Confirm Booking
                     </button>
                   )}
 
-                {canCancel && (
+                  {reservation.status === "confirmed" && tableReady && (
+                    <button
+                      type="button"
+                      className="reservation-button reservation-button-primary"
+                      onClick={() => handleCheckIn(reservation.id)}
+                    >
+                      Mark Arrived (Check In)
+                    </button>
+                  )}
+
+                  {reservation.status === "checked-in" &&
+                    !reservation.orderId && (
+                      <Link
+                        to={`/admin/orders/create?reservationId=${encodeURIComponent(
+                          reservation.id,
+                        )}`}
+                        className="reservation-button reservation-button-primary"
+                        style={{ textDecoration: "none" }}
+                      >
+                        Seat &amp; Create Order →
+                      </Link>
+                    )}
+
+                  {reservation.orderId && (
+                    <Link
+                      to={`/admin/orders/${encodeURIComponent(
+                        reservation.orderId,
+                      )}`}
+                      className="reservation-button reservation-button-primary"
+                      style={{ textDecoration: "none" }}
+                    >
+                      Open Order #{reservation.orderId} →
+                    </Link>
+                  )}
+
+                  {["pending", "confirmed"].includes(reservation.status) &&
+                    !tableReady && (
+                      <button
+                        type="button"
+                        className="reservation-button reservation-button-waiting"
+                        onClick={() => handleSendToWaiting(reservation.id)}
+                      >
+                        Send to Waiting
+                      </button>
+                    )}
+
+                  {remainingBalance > 0 && !isTerminal && (
+                    <>
+                      <button
+                        type="button"
+                        className="reservation-button reservation-button-outline"
+                        onClick={async () => {
+                          const ok = await recordReservationPayment(
+                            reservation.id,
+                            amountDue,
+                            "upi",
+                          );
+                          window.alert(
+                            ok
+                              ? `Verified UPI advance payment (${formatCurrency(amountDue)}) for ${reservation.id}.`
+                              : "Could not record reservation payment.",
+                          );
+                        }}
+                      >
+                        Verify UPI ({formatCurrency(remainingBalance)})
+                      </button>
+
+                      <button
+                        type="button"
+                        className="reservation-button reservation-button-outline"
+                        onClick={async () => {
+                          const ok = await recordReservationPayment(
+                            reservation.id,
+                            amountDue,
+                            "cash",
+                          );
+                          window.alert(
+                            ok
+                              ? `Recorded cash advance payment (${formatCurrency(amountDue)}) for ${reservation.id}.`
+                              : "Could not record reservation payment.",
+                          );
+                        }}
+                      >
+                        Cash Paid ({formatCurrency(remainingBalance)})
+                      </button>
+                    </>
+                  )}
+
+                  {reservation.status === "checked-in" &&
+                    !reservation.orderId && (
+                      <button
+                        type="button"
+                        className="reservation-button reservation-button-outline"
+                        onClick={() => completeReservation(reservation.id)}
+                      >
+                        Mark Completed
+                      </button>
+                    )}
+
                   <button
                     type="button"
-                    onClick={() => handleCancel(reservation.id)}
-                    style={{ padding: "10px 16px", cursor: "pointer" }}
+                    className="reservation-button reservation-button-outline"
+                    onClick={() => setSlipReservation(reservation)}
                   >
-                    Cancel Reservation
+                    <Printer size={14} style={{ marginRight: "5px" }} />
+                    Copy / Print Slip
                   </button>
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+
+                  {["pending", "confirmed"].includes(reservation.status) && (
+                    <button
+                      type="button"
+                      className="reservation-button reservation-button-danger"
+                      onClick={() => handleNoShow(reservation.id)}
+                    >
+                      Mark No-show
+                    </button>
+                  )}
+
+                  {canCancel && (
+                    <button
+                      type="button"
+                      className="reservation-button reservation-button-outline"
+                      onClick={() => void handleCancel(reservation.id)}
+                    >
+                      Cancel Reservation
+                    </button>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {slipReservation && (
+        <ReservationSlipModal
+          reservation={slipReservation}
+          settings={settings}
+          table={getTable(slipReservation.tableId)}
+          onClose={() => setSlipReservation(null)}
+        />
+      )}
+    </section>
+  );
+}
+
+function SummaryCard({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="reservation-summary-card">
+      <div className="reservation-summary-label">{label}</div>
+      <strong className="reservation-summary-value">{value}</strong>
     </div>
   );
 }
 
-// =========================================================
-// SUMMARY CARD
-// =========================================================
-
-function SummaryCard({
-  label,
-  value,
-}: {
-  label: string;
-  value: number;
-}) {
+function InfoItem({ label, value }: { label: string; value: string }) {
   return (
-    <div
-      style={{
-        padding: "16px",
-        border: "1px solid #ddd",
-        borderRadius: "10px",
-      }}
-    >
-      <strong>{label}</strong>
-      <div style={{ fontSize: "24px", fontWeight: 700 }}>
-        {value}
-      </div>
+    <div className="reservation-info-item">
+      <div className="reservation-info-label">{label}</div>
+      <strong className="reservation-info-value">{value}</strong>
     </div>
   );
 }

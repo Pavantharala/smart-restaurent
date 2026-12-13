@@ -57,7 +57,7 @@ export function PosProvider({ children }: { children: ReactNode }) {
   const createPosSale = useCallback(
     async (input: CreatePosTransactionInput) => {
       if (!user || !isStaffOrAdmin) {
-        throw new Error("Only signed-in Staff or Admin accounts can bill at POS.");
+        throw new Error("Only signed-in Staff or Admin accounts can process counter billing.");
       }
 
       return createPosTransactionInFirestore(

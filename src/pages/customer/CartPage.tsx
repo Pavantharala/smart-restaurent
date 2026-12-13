@@ -23,6 +23,9 @@ import { useInventory } from "../../context/InventoryContext";
 import { formatCurrency } from "../../utils/formatCurrency";
 import { useSettings } from "../../context/SettingsContext";
 import { useTakeawayQrSession } from "../../utils/takeawayQrSession";
+import { useRoomQrSession } from "../../utils/roomQrSession";
+import { getStoreAvailabilityStatus } from "../../utils/storeHours";
+import StoreClosedBanner from "../../components/customer/StoreClosedBanner";
 import {
   buildOrderMoreUrl,
   readReplacementParams,
@@ -33,6 +36,8 @@ import "./CartPage.css";
 export default function CartPage() {
   const { settings } = useSettings();
   const { isTakeawayQrLocked } = useTakeawayQrSession();
+  const roomSession = useRoomQrSession();
+  const storeAvailability = getStoreAvailabilityStatus(settings);
 
   const {
     items,
@@ -401,13 +406,23 @@ export default function CartPage() {
             during checkout.
           </p>
 
-          <Link
-            to={checkoutUrl}
-            className="cart-checkout-button"
-          >
-            Proceed to Checkout
-            <ArrowRight size={18} />
-          </Link>
+          {!storeAvailability.isOpen ? (
+            <div style={{ marginTop: "12px" }}>
+              <StoreClosedBanner
+                restaurantName={settings.restaurantName}
+                status={storeAvailability}
+                roomServiceName={roomSession?.roomServiceName}
+              />
+            </div>
+          ) : (
+            <Link
+              to={checkoutUrl}
+              className="cart-checkout-button"
+            >
+              Proceed to Checkout
+              <ArrowRight size={18} />
+            </Link>
+          )}
 
           <div className="cart-secure-note">
             <span>✓</span>

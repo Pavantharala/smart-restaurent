@@ -2514,6 +2514,163 @@ textarea:focus-visible {
   box-sizing: border-box;
 }
 
+/* POS-INSPIRED DESKTOP RAIL FOR STAFF PANEL (AROMA THEME) */
+.staff-pos-layout {
+  display: grid;
+  grid-template-columns: 92px minmax(0, 1fr);
+  min-height: 100vh;
+  background: #f3f6fa;
+}
+
+.staff-pos-layout .staff-rail {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 8px;
+  gap: 12px;
+  box-sizing: border-box;
+  overflow-y: auto;
+  background: #0f172a;
+  border-right: 1px solid #1e293b;
+}
+
+.staff-pos-layout .staff-brand > span {
+  background: #1e293b;
+  color: #5eead4;
+  font-weight: 800;
+}
+
+.staff-pos-layout .staff-brand {
+  flex-direction: column;
+  text-align: center;
+  gap: 6px;
+}
+
+.staff-pos-layout .staff-brand strong {
+  font-size: 11px;
+  line-height: 1.2;
+  color: #f8fafc;
+}
+
+.staff-pos-layout .staff-brand small {
+  color: #94a3b8;
+}
+
+.staff-pos-layout .staff-nav {
+  flex-direction: column;
+  width: 100%;
+  gap: 6px;
+}
+
+.staff-pos-layout .staff-nav-link {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 9px 4px;
+  font-size: 11px;
+  font-weight: 700;
+  text-align: center;
+  color: #cbd5e1;
+}
+
+.staff-pos-layout .staff-nav-link:hover {
+  background: rgba(94, 234, 212, 0.12);
+  color: #5eead4;
+}
+
+.staff-pos-layout .staff-nav-link.active {
+  background: #0f766e;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(15, 118, 110, 0.35);
+}
+
+.staff-nav-badge {
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  font-style: normal;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #dc2626;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  display: inline-grid;
+  place-items: center;
+}
+
+.staff-pos-layout .staff-logout-button {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 9px 4px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.staff-pos-layout .staff-content {
+  min-height: 100vh;
+  min-width: 0;
+}
+
+@media (max-width: 960px) {
+  .staff-pos-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .staff-pos-layout .staff-rail {
+    height: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+  }
+
+  .staff-pos-layout .staff-brand {
+    flex-direction: row;
+    text-align: left;
+  }
+
+  .staff-pos-layout .staff-nav {
+    flex-direction: row;
+    width: auto;
+    overflow-x: auto;
+    flex: 1 1 100%;
+    padding-bottom: 4px;
+  }
+
+  .staff-pos-layout .staff-nav-link {
+    flex-direction: row;
+    padding: 8px 12px;
+    white-space: nowrap;
+  }
+
+  .staff-nav-badge {
+    position: static;
+    margin-left: 4px;
+  }
+
+  .staff-pos-layout .staff-logout-button {
+    width: auto;
+    flex-direction: row;
+    padding: 8px 12px;
+  }
+}
+
 @media (max-width: 640px) {
   .staff-header {
     padding: 12px 14px;

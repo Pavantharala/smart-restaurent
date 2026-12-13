@@ -15,6 +15,7 @@ import {
   ChevronRight,
   ClipboardList,
   CreditCard,
+  Images,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -50,7 +51,8 @@ function getPageSectionTitle(pathname: string): string {
   if (pathname.startsWith("/admin/kitchen")) return "Kitchen Management";
   if (pathname.startsWith("/admin/menu")) return "Menu & Products";
   if (pathname.startsWith("/admin/inventory")) return "Inventory & Stock";
-  if (pathname.startsWith("/admin/pos")) return "POS / Quick Billing";
+  if (pathname.startsWith("/admin/billing") || pathname.startsWith("/admin/pos"))
+    return "Counter Billing";
   if (pathname.startsWith("/admin/payments")) return "Payments & Refunds";
   if (pathname.startsWith("/admin/reviews")) return "Reviews & Feedback";
   if (pathname.startsWith("/admin/customers")) return "Customers";
@@ -63,6 +65,7 @@ function getPageSectionTitle(pathname: string): string {
     return "Reservations, Queue & Tables";
   }
   if (pathname.startsWith("/admin/lucky-draw")) return "Lucky Draw";
+  if (pathname.startsWith("/admin/gallery")) return "Gallery & Showcase";
   if (pathname.startsWith("/admin/reports")) return "Reports & Analytics";
   if (pathname.startsWith("/admin/staff")) return "Staff Management";
   if (pathname.startsWith("/admin/settings")) return "Settings & Configuration";
@@ -131,8 +134,8 @@ export default function AdminLayout() {
       icon: <Boxes size={18} />,
     },
     {
-      to: "/admin/pos",
-      label: "POS / Quick Billing",
+      to: "/admin/billing",
+      label: "Counter Billing",
       icon: <ReceiptText size={18} />,
     },
     {
@@ -152,7 +155,7 @@ export default function AdminLayout() {
     },
     {
       to: "/admin/tables",
-      label: "Tables & QR Codes",
+      label: "Tables & Room QRs",
       icon: <QrCode size={18} />,
     },
     {
@@ -169,6 +172,11 @@ export default function AdminLayout() {
       to: "/admin/lucky-draw",
       label: "Lucky Draw",
       icon: <Sparkles size={18} />,
+    },
+    {
+      to: "/admin/gallery",
+      label: "Gallery & Categories",
+      icon: <Images size={18} />,
     },
   ];
 
@@ -350,11 +358,11 @@ export default function AdminLayout() {
             </Link>
 
             <Link
-              to="/admin/pos"
+              to="/admin/billing"
               className="admin-shell-quick-link primary"
             >
               <ReceiptText size={14} />
-              <span>Quick POS</span>
+              <span>Quick Billing</span>
             </Link>
           </div>
         </header>

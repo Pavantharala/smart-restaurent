@@ -15,6 +15,10 @@ import {
   aggregateStockRequests,
   prepareInventoryDeductionsInTransaction,
 } from "./inventoryFirestore";
+import {
+  allocateSerialOrderId,
+  generateFormattedOrderId,
+} from "../utils/orderId";
 import type { PaymentRecord } from "../types/Order";
 import type {
   CreatePosTransactionInput,
@@ -46,12 +50,7 @@ function removeUndefined(value: unknown): unknown {
 }
 
 export function generatePosReceiptId(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 6).toUpperCase();
-  return `SCP-${y}${m}${d}-${suffix}`;
+  return generateFormattedOrderId("counter-bill");
 }
 
 function createPosPaymentId(): string {
@@ -132,7 +131,7 @@ export async function createPosTransactionInFirestore(
   firestore: Firestore = db,
 ): Promise<PosTransaction> {
   if (input.items.length === 0) {
-    throw new Error("Add at least one item to complete a POS sale.");
+    throw new Error("Add at least one item to complete a billing sale.");
   }
 
   const sanitizedItems: PosCartLine[] = input.items.map((item) => {
@@ -189,7 +188,7 @@ export async function createPosTransactionInFirestore(
       ? roundMoney(Math.max(0, cashTendered - cashReceived))
       : undefined;
 
-  const receiptId = generatePosReceiptId();
+  const receiptId = await allocateSerialOrderId("counter-bill", firestore);
   const now = new Date().toISOString();
   const trimmedUpiRef = input.upiReference?.trim() || undefined;
 
@@ -208,7 +207,7 @@ export async function createPosTransactionInFirestore(
       verifiedByUid: actor.uid,
       verifiedByEmail: actor.email,
       verifiedAt: now,
-      notes: `POS Cash Counter (${receiptId})`,
+      notes: `Billing Cash Counter (${receiptId})`,
       createdAt: now,
     });
   }
@@ -228,7 +227,7 @@ export async function createPosTransactionInFirestore(
       verifiedByUid: actor.uid,
       verifiedByEmail: actor.email,
       verifiedAt: now,
-      notes: `POS UPI Verified (${receiptId})`,
+      notes: `Billing UPI Verified (${receiptId})`,
       createdAt: now,
     });
   }
@@ -237,6 +236,8 @@ export async function createPosTransactionInFirestore(
     id: receiptId,
     receiptNumber: receiptId,
     channel: "pos-counter",
+    salesChannel: input.salesChannel?.trim() || "Direct Counter",
+    externalOrderRef: input.externalOrderRef?.trim() || undefined,
     customerName: input.customerName?.trim() || "Walk-in Customer",
     customerPhone: input.customerPhone?.trim() || undefined,
     items: sanitizedItems,
@@ -279,7 +280,7 @@ export async function createPosTransactionInFirestore(
   await runTransaction(firestore, async (transaction) => {
     const existingSnap = await transaction.get(posRef);
     if (existingSnap.exists()) {
-      throw new Error("Duplicate POS receipt ID detected. Please try again.");
+      throw new Error("Duplicate billing receipt ID detected. Please try again.");
     }
 
     const commitInventory = await prepareInventoryDeductionsInTransaction(
@@ -301,7 +302,7 @@ export async function createPosTransactionInFirestore(
       actorUid: actor.uid,
       actorEmail: actor.email,
       actorRole: actor.role,
-      notes: `POS counter sale (${receiptId})`,
+      notes: `Counter billing sale (${receiptId})`,
     });
   });
 
@@ -322,21 +323,44 @@ export function formatPosReceiptText(
     cafe.restaurantPhone ? `Tel: ${cafe.restaurantPhone}` : "",
     "----------------------------------------",
     `Receipt: ${tx.receiptNumber}`,
+    tx.salesChannel && tx.salesChannel !== "Direct Counter"
+      ? `Source:  ${tx.salesChannel}${tx.externalOrderRef ? ` (#${tx.externalOrderRef})` : ""}`
+      : "",
     `Date:    ${new Date(tx.createdAt).toLocaleString()}`,
     `Guest:   ${tx.customerName}${tx.customerPhone ? ` (${tx.customerPhone})` : ""}`,
     `Cashier: ${tx.cashierEmail || tx.cashierUid}`,
     "----------------------------------------",
   ].filter(Boolean);
 
+  let originalItemsSubtotal = 0;
+  let hasPriceOverride = false;
+
   for (const item of tx.items) {
     const lineTotal = (item.unitPrice * item.quantity).toFixed(2);
+    const origUnit =
+      typeof item.originalUnitPrice === "number" &&
+      Number.isFinite(item.originalUnitPrice)
+        ? item.originalUnitPrice
+        : item.unitPrice;
+    originalItemsSubtotal += origUnit * item.quantity;
+    const priceChanged = Math.abs(origUnit - item.unitPrice) > 0.005;
+    if (priceChanged) hasPriceOverride = true;
+
     lines.push(`${item.name}`);
     lines.push(
-      `  ${item.quantity} x ₹${item.unitPrice.toFixed(2)} = ₹${lineTotal}`,
+      `  ${item.quantity} x ₹${item.unitPrice.toFixed(2)} = ₹${lineTotal}${
+        priceChanged ? ` (Orig: ₹${origUnit.toFixed(2)})` : ""
+      }`,
     );
+    if (item.note) {
+      lines.push(`  Note: ${item.note}`);
+    }
   }
 
   lines.push("----------------------------------------");
+  if (hasPriceOverride || tx.discountAmount > 0) {
+    lines.push(`Original Amount: ₹${originalItemsSubtotal.toFixed(2)}`);
+  }
   lines.push(`Subtotal:        ₹${tx.subtotal.toFixed(2)}`);
   if (tx.discountAmount > 0) {
     lines.push(`Discount:       -₹${tx.discountAmount.toFixed(2)}`);

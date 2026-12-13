@@ -74,6 +74,8 @@ export default function AdminPosPage() {
   const [cartLines, setCartLines] = useState<PosCartLine[]>([]);
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
+  const [salesChannel, setSalesChannel] = useState("Direct Counter");
+  const [externalOrderRef, setExternalOrderRef] = useState("");
   const [billNotes, setBillNotes] = useState("");
 
   // Discount state
@@ -165,7 +167,7 @@ export default function AdminPosPage() {
       pn: settings.upiPayeeName || settings.restaurantName || "Smart Cafe",
       am: paymentBreakdown.upiAmount.toFixed(2),
       cu: "INR",
-      tn: `${settings.restaurantName} POS Counter`,
+      tn: `${settings.restaurantName} Counter Billing`,
     });
     return `upi://pay?${params.toString()}`;
   }, [
@@ -258,6 +260,8 @@ export default function AdminPosPage() {
     setCartLines([]);
     setCustomerName("");
     setCustomerPhone("");
+    setSalesChannel("Direct Counter");
+    setExternalOrderRef("");
     setBillNotes("");
     setDiscountType("none");
     setDiscountInput("");
@@ -272,7 +276,7 @@ export default function AdminPosPage() {
   async function handleCompleteSale() {
     setSubmitError("");
     if (cartLines.length === 0) {
-      setSubmitError("Add at least one item to generate a POS bill.");
+      setSubmitError("Add at least one item to generate a bill.");
       return;
     }
 
@@ -291,6 +295,8 @@ export default function AdminPosPage() {
       const completedTx = await createPosSale({
         customerName: customerName.trim() || "Walk-in Customer",
         customerPhone: customerPhone.trim() || undefined,
+        salesChannel,
+        externalOrderRef: externalOrderRef.trim() || undefined,
         items: cartLines,
         discountType,
         discountValue: parsedDiscountValue,
@@ -316,7 +322,7 @@ export default function AdminPosPage() {
       setSubmitError(
         error instanceof Error
           ? error.message
-          : "POS billing could not be completed. Please try again.",
+          : "Counter billing could not be completed. Please try again.",
       );
     } finally {
       setIsSubmitting(false);
@@ -426,7 +432,7 @@ export default function AdminPosPage() {
     <div className="pos-page">
       <div className="pos-header">
         <div>
-          <h1>POS / Counter Quick Billing</h1>
+          <h1>Counter Quick Billing</h1>
           <p>
             Today: <strong>{todayPosStats.count}</strong> receipts ·{" "}
             <strong>{formatCurrency(todayPosStats.salesTotal)}</strong> (Cash:{" "}
@@ -592,6 +598,33 @@ export default function AdminPosPage() {
                 onChange={(event) => setCustomerPhone(event.target.value)}
               />
             </div>
+
+            {(settings.customOrderChannels ?? []).length > 0 && (
+              <div className="pos-customer-row" style={{ marginTop: "8px" }}>
+                <select
+                  className="pos-input"
+                  value={salesChannel}
+                  onChange={(event) => setSalesChannel(event.target.value)}
+                  aria-label="Order sales channel"
+                >
+                  <option value="Direct Counter">Source: Direct Counter</option>
+                  {(settings.customOrderChannels ?? []).map((channelName) => (
+                    <option key={channelName} value={channelName}>
+                      Source: {channelName}
+                    </option>
+                  ))}
+                </select>
+                {salesChannel !== "Direct Counter" && (
+                  <input
+                    type="text"
+                    className="pos-input"
+                    placeholder={`${salesChannel} Order ID (optional)`}
+                    value={externalOrderRef}
+                    onChange={(event) => setExternalOrderRef(event.target.value)}
+                  />
+                )}
+              </div>
+            )}
 
             <div className="pos-cart-list">
               {cartLines.length === 0 ? (
@@ -888,9 +921,9 @@ export default function AdminPosPage() {
           </div>
 
           {isLoading ? (
-            <p style={{ color: "#57534e" }}>Loading POS receipt history...</p>
+            <p style={{ color: "#57534e" }}>Loading billing receipt history...</p>
           ) : filteredHistory.length === 0 ? (
-            <p style={{ color: "#57534e" }}>No POS receipts recorded yet.</p>
+            <p style={{ color: "#57534e" }}>No counter receipts recorded yet.</p>
           ) : (
             <div style={{ overflowX: "auto" }}>
               <table className="admin-inventory-table">

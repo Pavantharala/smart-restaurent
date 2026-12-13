@@ -1,0 +1,435 @@
+/* ============================================================
+   AROMA SWEETS & BAKERY - MODERN STAFF TABLE MANAGEMENT
+   Cool Slate & Emerald/Amber/Sky POS-Aligned Layout
+   ============================================================ */
+
+.staff-tables-shell {
+  padding: 18px 20px 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  background: #f3f6fa;
+  min-height: 100vh;
+  color: #0f172a;
+  box-sizing: border-box;
+}
+
+/* HEADER BAR */
+
+.stbl-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 16px 20px;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.stbl-title-wrap h1 {
+  margin: 0;
+  font-size: 1.32rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+}
+
+.stbl-title-wrap p {
+  margin: 4px 0 0;
+  font-size: 0.84rem;
+  color: #64748b;
+}
+
+.stbl-top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  align-items: center;
+}
+
+.stbl-btn-outline {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.stbl-btn-outline:hover {
+  border-color: #0f766e;
+  background: #f0fdfa;
+  color: #0f766e;
+}
+
+.stbl-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 15px;
+  border-radius: 10px;
+  border: 1px solid #0f766e;
+  background: #0f766e;
+  color: #ffffff;
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.stbl-btn-primary:hover {
+  background: #115e59;
+}
+
+/* KPI SUMMARY STRIP */
+
+.stbl-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 10px;
+}
+
+.stbl-kpi {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 13px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.12s ease;
+}
+
+.stbl-kpi:hover {
+  border-color: #94a3b8;
+  transform: translateY(-1px);
+}
+
+.stbl-kpi.is-active {
+  border-color: #0f766e;
+  background: #f0fdfa;
+  box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.14);
+}
+
+.stbl-kpi-label {
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+}
+
+.stbl-kpi strong {
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.stbl-kpi.tone-green strong {
+  color: #047857;
+}
+
+.stbl-kpi.tone-amber strong {
+  color: #b45309;
+}
+
+.stbl-kpi.tone-blue strong {
+  color: #1d4ed8;
+}
+
+.stbl-kpi.tone-slate strong {
+  color: #334155;
+}
+
+/* FLOOR TABLE GRID */
+
+.stbl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(305px, 1fr));
+  gap: 14px;
+  align-items: stretch;
+}
+
+.stbl-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-top: 4px solid #cbd5e1;
+  border-radius: 14px;
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+
+.stbl-card.status-available {
+  border-top-color: #10b981;
+}
+
+.stbl-card.status-occupied {
+  border-top-color: #f59e0b;
+}
+
+.stbl-card.status-reserved {
+  border-top-color: #3b82f6;
+}
+
+.stbl-card.status-cleaning {
+  border-top-color: #64748b;
+  background: #fafcff;
+}
+
+.stbl-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.stbl-card-title {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.stbl-card-title h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.stbl-card-meta {
+  font-size: 0.78rem;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.stbl-status-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.stbl-status-pill.status-available {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.stbl-status-pill.status-occupied {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.stbl-status-pill.status-reserved {
+  background: #dbeafe;
+  color: #1e40af;
+}
+
+.stbl-status-pill.status-cleaning {
+  background: #e2e8f0;
+  color: #334155;
+}
+
+/* ACTIVE ORDER BOX */
+
+.stbl-order-box {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stbl-order-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+}
+
+.stbl-pay-tag {
+  padding: 2px 7px;
+  border-radius: 6px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.stbl-pay-tag.is-paid {
+  background: #d1fae5;
+  color: #065f46;
+}
+
+.stbl-pay-tag.is-pending {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+/* CLEANING COUNTDOWN BOX */
+
+.stbl-cleaning-box {
+  background: #f1f5f9;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.stbl-cleaning-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #1e293b;
+}
+
+.stbl-cleaning-sub {
+  font-size: 0.76rem;
+  color: #475569;
+}
+
+/* UPCOMING RESERVATION COMPACT PILL */
+
+.stbl-res-box {
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 10px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.79rem;
+}
+
+.stbl-res-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: 800;
+  color: #1e40af;
+}
+
+.stbl-res-detail {
+  color: #334155;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* CARD ACTIONS & FOOTER */
+
+.stbl-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.stbl-btn-action {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: none;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 0.15s ease;
+}
+
+.stbl-btn-action.is-emerald {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.stbl-btn-action.is-emerald:hover:not(:disabled) {
+  background: #15803d;
+}
+
+.stbl-btn-action.is-amber {
+  background: #d97706;
+  color: #ffffff;
+}
+
+.stbl-btn-action.is-amber:hover:not(:disabled) {
+  background: #b45309;
+}
+
+.stbl-btn-action:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.stbl-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stbl-select {
+  flex: 1;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.stbl-select:focus {
+  outline: none;
+  border-color: #0f766e;
+}
+
+.stbl-pos-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 11px;
+  border-radius: 8px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f766e;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.stbl-pos-link:hover {
+  border-color: #0f766e;
+  background: #f0fdfa;
+}

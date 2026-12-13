@@ -1,9 +1,14 @@
 
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { Printer, Search } from "lucide-react";
 
 import { useReservation } from "../../context/ReservationContext";
 import { useTable } from "../../context/TableContext";
 import { useQueue } from "../../context/QueueContext";
+import { useSettings } from "../../context/SettingsContext";
+import type { TableReservation } from "../../types/Table";
+import ReservationSlipModal from "../../components/reservations/ReservationSlipModal";
 
 import "./StaffReservationsPage.css";
 
@@ -39,14 +44,17 @@ const HISTORY_STATUSES = [
 export default function StaffReservationsPage() {
   const {
     reservations,
+    confirmReservation,
     checkInReservation,
     sendReservationToWaiting,
+    completeReservation,
     markReservationNoShow,
     cancelReservation,
     recordReservationPayment,
   } = useReservation();
 
   const { tables } = useTable();
+  const { settings } = useSettings();
 
   const {
     queue,
@@ -56,6 +64,9 @@ export default function StaffReservationsPage() {
 
   const [filter, setFilter] =
     useState<ReservationFilter>("today");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [slipReservation, setSlipReservation] =
+    useState<TableReservation | null>(null);
 
   const today = getLocalDateKey(new Date());
 
@@ -69,56 +80,69 @@ export default function StaffReservationsPage() {
     });
   }, [reservations]);
 
-  // Keep operational reservations separate from history.
+  // Keep operational reservations separate from history, plus search by ID/Name/Phone.
   const filteredReservations = useMemo(() => {
-    switch (filter) {
-      case "today":
-        return sortedReservations.filter(
-          (reservation) =>
-            reservation.slot.date === today &&
-            ACTIVE_STATUSES.includes(reservation.status),
-        );
+    const q = searchTerm.trim().toLowerCase();
 
-      case "upcoming":
-        return sortedReservations.filter(
-          (reservation) =>
-            reservation.slot.date > today &&
-            ["pending", "confirmed"].includes(
-              reservation.status,
-            ),
-        );
-
-      case "active":
-        return sortedReservations.filter(
-          (reservation) =>
-            ACTIVE_STATUSES.includes(reservation.status),
-        );
-
-      case "waiting":
-        return sortedReservations.filter(
-          (reservation) =>
-            reservation.status === "waiting",
-        );
-
-      case "checked-in":
-        return sortedReservations.filter(
-          (reservation) =>
-            reservation.status === "checked-in",
-        );
-
-      case "history":
-        return sortedReservations
-          .filter(
+    const byTab = (() => {
+      switch (filter) {
+        case "today":
+          return sortedReservations.filter(
             (reservation) =>
-              HISTORY_STATUSES.includes(reservation.status) ||
-              reservation.slot.date < today,
-          )
-          .reverse();
+              reservation.slot.date === today &&
+              ACTIVE_STATUSES.includes(reservation.status),
+          );
 
-      default:
-        return sortedReservations;
-    }
-  }, [sortedReservations, filter, today]);
+        case "upcoming":
+          return sortedReservations.filter(
+            (reservation) =>
+              reservation.slot.date > today &&
+              ["pending", "confirmed"].includes(
+                reservation.status,
+              ),
+          );
+
+        case "active":
+          return sortedReservations.filter(
+            (reservation) =>
+              ACTIVE_STATUSES.includes(reservation.status),
+          );
+
+        case "waiting":
+          return sortedReservations.filter(
+            (reservation) =>
+              reservation.status === "waiting",
+          );
+
+        case "checked-in":
+          return sortedReservations.filter(
+            (reservation) =>
+              reservation.status === "checked-in",
+          );
+
+        case "history":
+          return sortedReservations
+            .filter(
+              (reservation) =>
+                HISTORY_STATUSES.includes(reservation.status) ||
+                reservation.slot.date < today,
+            )
+            .reverse();
+
+        default:
+          return sortedReservations;
+      }
+    })();
+
+    if (!q) return byTab;
+
+    return byTab.filter((reservation) => {
+      const matchId = reservation.id.toLowerCase().includes(q);
+      const matchName = reservation.customerName.toLowerCase().includes(q);
+      const matchPhone = (reservation.customerPhone || "").toLowerCase().includes(q);
+      return matchId || matchName || matchPhone;
+    });
+  }, [sortedReservations, filter, today, searchTerm]);
 
   // Summary cards provide a quick operational overview.
   const summary = useMemo(() => {
@@ -501,6 +525,36 @@ export default function StaffReservationsPage() {
         <SummaryCard label="History" value={summary.history} />
       </div>
 
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "8px",
+          padding: "9px 14px",
+          borderRadius: "10px",
+          border: "1px solid #d6d3d1",
+          background: "#ffffff",
+          marginBottom: "16px",
+          maxWidth: "460px",
+        }}
+      >
+        <Search size={16} color="#78716c" />
+        <input
+          type="search"
+          placeholder="Search Reservation ID, Guest Name, or Phone..."
+          value={searchTerm}
+          onChange={(event) => setSearchTerm(event.target.value)}
+          style={{
+            flex: 1,
+            border: "none",
+            outline: "none",
+            background: "transparent",
+            font: "inherit",
+            fontSize: "14px",
+          }}
+        />
+      </div>
+
       <div className="reservations-filters">
         <FilterButton
           active={filter === "today"}
@@ -685,9 +739,25 @@ export default function StaffReservationsPage() {
                   </div>
                 )}
 
-                {isOperational && (
                   <div className="reservation-actions">
-                    {canCheckIn && tableReady && (
+                    {isOperational && reservation.status === "pending" && (
+                      <button
+                        type="button"
+                        className="reservation-button reservation-button-primary"
+                        onClick={() => {
+                          const ok = confirmReservation(reservation.id);
+                          if (!ok) {
+                            window.alert(
+                              "Could not confirm this reservation right now.",
+                            );
+                          }
+                        }}
+                      >
+                        Confirm Booking
+                      </button>
+                    )}
+
+                    {isOperational && canCheckIn && tableReady && (
                       <button
                         type="button"
                         className="reservation-button reservation-button-primary"
@@ -695,11 +765,36 @@ export default function StaffReservationsPage() {
                           handleCheckIn(reservation.id)
                         }
                       >
-                        Check In
+                        Mark Arrived (Check In)
                       </button>
                     )}
 
-                    {canSendToWaiting && !tableReady && (
+                    {reservation.status === "checked-in" &&
+                      !reservation.orderId && (
+                        <Link
+                          to={`/staff/billing?reservationId=${encodeURIComponent(
+                            reservation.id,
+                          )}`}
+                          className="reservation-button reservation-button-primary"
+                          style={{ textDecoration: "none" }}
+                        >
+                          Seat &amp; Create Order →
+                        </Link>
+                      )}
+
+                    {reservation.orderId && (
+                      <Link
+                        to={`/staff/orders/${encodeURIComponent(
+                          reservation.orderId,
+                        )}`}
+                        className="reservation-button reservation-button-primary"
+                        style={{ textDecoration: "none" }}
+                      >
+                        Open Order #{reservation.orderId} →
+                      </Link>
+                    )}
+
+                    {isOperational && canSendToWaiting && !tableReady && (
                       <button
                         type="button"
                         className="reservation-button reservation-button-waiting"
@@ -711,7 +806,70 @@ export default function StaffReservationsPage() {
                       </button>
                     )}
 
-                    {canMarkNoShow && (
+                    {isOperational && remainingAmount > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          className="reservation-button reservation-button-outline"
+                          onClick={async () => {
+                            const ok = await recordReservationPayment(
+                              reservation.id,
+                              reservation.payment.amountDue,
+                              "upi",
+                            );
+                            window.alert(
+                              ok
+                                ? `Verified UPI advance payment (₹${reservation.payment.amountDue}) for ${reservation.id}.`
+                                : "Could not record reservation payment.",
+                            );
+                          }}
+                        >
+                          Verify UPI (₹{remainingAmount})
+                        </button>
+                        <button
+                          type="button"
+                          className="reservation-button reservation-button-outline"
+                          onClick={async () => {
+                            const ok = await recordReservationPayment(
+                              reservation.id,
+                              reservation.payment.amountDue,
+                              "cash",
+                            );
+                            window.alert(
+                              ok
+                                ? `Recorded cash advance payment (₹${reservation.payment.amountDue}) for ${reservation.id}.`
+                                : "Could not record reservation payment.",
+                            );
+                          }}
+                        >
+                          Cash Paid (₹{remainingAmount})
+                        </button>
+                      </>
+                    )}
+
+                    {reservation.status === "checked-in" &&
+                      !reservation.orderId && (
+                        <button
+                          type="button"
+                          className="reservation-button reservation-button-outline"
+                          onClick={() => {
+                            completeReservation(reservation.id);
+                          }}
+                        >
+                          Mark Completed
+                        </button>
+                      )}
+
+                    <button
+                      type="button"
+                      className="reservation-button reservation-button-outline"
+                      onClick={() => setSlipReservation(reservation)}
+                    >
+                      <Printer size={14} style={{ marginRight: "5px" }} />
+                      Copy / Print Slip
+                    </button>
+
+                    {isOperational && canMarkNoShow && (
                       <button
                         type="button"
                         className="reservation-button reservation-button-danger"
@@ -723,7 +881,7 @@ export default function StaffReservationsPage() {
                       </button>
                     )}
 
-                    {canCancel && (
+                    {isOperational && canCancel && (
                       <button
                         type="button"
                         className="reservation-button reservation-button-outline"
@@ -734,33 +892,20 @@ export default function StaffReservationsPage() {
                         Cancel Reservation
                       </button>
                     )}
-
-                    {remainingAmount > 0 && (
-                      <button
-                        type="button"
-                        className="reservation-button reservation-button-primary"
-                        onClick={async () => {
-                          const ok = await recordReservationPayment(
-                            reservation.id,
-                            reservation.payment.amountDue,
-                            "cash",
-                          );
-                          window.alert(
-                            ok
-                              ? `Recorded full advance payment (₹${reservation.payment.amountDue}) for ${reservation.id}.`
-                              : "Could not record reservation payment.",
-                          );
-                        }}
-                      >
-                        Mark Advance Paid (₹{remainingAmount})
-                      </button>
-                    )}
                   </div>
-                )}
               </article>
             );
           })}
         </div>
+      )}
+
+      {slipReservation && (
+        <ReservationSlipModal
+          reservation={slipReservation}
+          settings={settings}
+          table={getReservationTable(slipReservation.tableId)}
+          onClose={() => setSlipReservation(null)}
+        />
       )}
     </section>
   );
@@ -838,7 +983,7 @@ function StatusBadge({
 
   const labels: Record<string, string> = {
     "no-show": "No-show",
-    "checked-in": "Checked In",
+    "checked-in": "Arrived (Checked In)",
     pending: "Pending",
     confirmed: "Confirmed",
     waiting: "Waiting",

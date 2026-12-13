@@ -1,4 +1,5 @@
 import {
+  deleteDoc,
   doc,
   onSnapshot,
   serverTimestamp,
@@ -80,4 +81,24 @@ export async function saveFirestoreLuckyDrawWinner(
     orderId: normalizedOrderId,
     drawnAt: serverTimestamp(),
   });
+}
+
+// Clear the current winner record (Admin only).
+export async function clearFirestoreLuckyDrawWinner(
+  adminUid: string,
+): Promise<void> {
+  if (
+    !auth.currentUser ||
+    auth.currentUser.uid !== adminUid
+  ) {
+    throw new Error("A verified Admin account is required.");
+  }
+
+  const winnerRef = doc(
+    db,
+    WINNERS_COLLECTION,
+    WINNER_DOCUMENT,
+  );
+
+  await deleteDoc(winnerRef);
 }
