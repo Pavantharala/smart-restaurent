@@ -28,6 +28,7 @@ import { useSettings } from "../context/SettingsContext";
 import { useAuth } from "../context/AuthContext";
 import { useOrder } from "../context/OrderContext";
 import { useQueue } from "../context/QueueContext";
+import OperationsNotificationCenter from "../components/operations/OperationsNotificationCenter";
 
 import "./AdminLayout.css";
 
@@ -293,6 +294,8 @@ export default function StaffLayout() {
           </div>
 
           <div className="admin-shell-topbar-actions">
+            <OperationsNotificationCenter surface="staff" />
+
             <Link
               to="/staff/orders"
               className="admin-shell-quick-link"

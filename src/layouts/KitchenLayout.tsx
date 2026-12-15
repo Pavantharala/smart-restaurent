@@ -1,7 +1,9 @@
 import { Suspense } from "react";
+import { ChefHat, LogOut } from "lucide-react";
 import { Outlet } from "react-router-dom";
 import { useSettings } from "../context/SettingsContext";
 import { useAuth } from "../context/AuthContext";
+import OperationsNotificationCenter from "../components/operations/OperationsNotificationCenter";
 
 export default function KitchenLayout() {
   const { settings } = useSettings();
@@ -9,21 +11,33 @@ export default function KitchenLayout() {
 
   return (
     <div className="staff-layout">
-      <header className="staff-header">
-        <div className="staff-brand">
-          <span>🍳</span>
+      <header className="kitchen-shell-header">
+        <div className="kitchen-shell-brand">
+          <span className="kitchen-shell-emblem" aria-hidden="true">
+            <ChefHat size={20} />
+          </span>
           <div>
             <strong>{settings.restaurantName}</strong>
-            <small>Kitchen Panel</small>
+            <small>Kitchen Display Panel</small>
           </div>
         </div>
 
-        <nav className="staff-nav">
+        <nav className="kitchen-shell-actions">
+          <OperationsNotificationCenter surface="kitchen" />
+
           <button
             type="button"
-            className="staff-logout-button"
+            className="kitchen-shell-logout"
             onClick={() => void logout()}
           >
+            <LogOut
+              size={14}
+              style={{
+                display: "inline",
+                marginRight: "5px",
+                verticalAlign: "-2px",
+              }}
+            />
             Log Out
           </button>
         </nav>

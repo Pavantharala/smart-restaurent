@@ -33,6 +33,11 @@ import {
 } from "../../utils/kitchenItems";
 import KitchenOrderCard from "../../components/kitchen/KitchenOrderCard";
 import OrderSlipModal from "../../components/orders/OrderSlipModal";
+import {
+  loadOpsSoundEnabled,
+  playOperationsChime,
+  saveOpsSoundEnabled,
+} from "../../utils/operationsAudio";
 
 type KitchenViewMode = "active" | "history";
 type KitchenFilter =
@@ -48,37 +53,6 @@ function priorityRank(priority?: KitchenPriority): number {
   if (priority === "rush") return 3;
   if (priority === "priority") return 2;
   return 1;
-}
-
-function playKitchenChime(): void {
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-    const tones = [880, 1174.66];
-    tones.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, now + idx * 0.14);
-      gain.gain.setValueAtTime(0.001, now + idx * 0.14);
-      gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.14 + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.14 + 0.28);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + idx * 0.14);
-      osc.stop(now + idx * 0.14 + 0.3);
-    });
-    window.setTimeout(() => {
-      void ctx.close().catch(() => {});
-    }, 900);
-  } catch {
-    // Ignore browser autoplay restrictions
-  }
 }
 
 export default function KitchenPage() {
@@ -99,9 +73,21 @@ export default function KitchenPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [currentTimeMs, setCurrentTimeMs] = useState(() => Date.now());
   const [kotModalOrder, setKotModalOrder] = useState<Order | null>(null);
-  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(loadOpsSoundEnabled);
   const [chimeBanner, setChimeBanner] = useState("");
   const seenKitchenOrderIdsRef = useRef<Set<string> | null>(null);
+
+  useEffect(() => {
+    function handleSoundSync(event: Event) {
+      const custom = event as CustomEvent<boolean>;
+      if (typeof custom.detail === "boolean") {
+        setSoundEnabled(custom.detail);
+      }
+    }
+    window.addEventListener("smart-cafe-ops-sound-change", handleSoundSync);
+    return () =>
+      window.removeEventListener("smart-cafe-ops-sound-change", handleSoundSync);
+  }, []);
 
   // Refresh live ticket wait-time display every 30s cleanly outside render.
   useEffect(() => {
@@ -159,11 +145,8 @@ export default function KitchenPage() {
             : ""
         }`,
       );
-      if (soundEnabled) {
-        playKitchenChime();
-      }
     }
-  }, [kitchenOrders, soundEnabled]);
+  }, [kitchenOrders]);
 
   // History KDS tickets (completed, served, or cancelled kitchen orders)
   const historyOrders = useMemo(() => {
@@ -471,7 +454,8 @@ export default function KitchenPage() {
             onClick={() => {
               const next = !soundEnabled;
               setSoundEnabled(next);
-              if (next) playKitchenChime();
+              saveOpsSoundEnabled(next);
+              if (next) playOperationsChime("order");
             }}
             title="Toggle audible chime for new Kitchen & verified Room Service orders"
             style={{

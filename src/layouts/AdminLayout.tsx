@@ -33,6 +33,7 @@ import {
 import { useSettings } from "../context/SettingsContext";
 import { useAuth } from "../context/AuthContext";
 import { useOrder } from "../context/OrderContext";
+import OperationsNotificationCenter from "../components/operations/OperationsNotificationCenter";
 
 import "./AdminLayout.css";
 
@@ -342,6 +343,8 @@ export default function AdminLayout() {
           </div>
 
           <div className="admin-shell-topbar-actions">
+            <OperationsNotificationCenter surface="admin" />
+
             <Link
               to="/admin/orders"
               className="admin-shell-quick-link"
