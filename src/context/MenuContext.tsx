@@ -66,9 +66,10 @@ const MENU_STORAGE_KEY = "smart-cafe-menu";
 const MENU_VERSION_STORAGE_KEY =
   "smart-cafe-menu-version";
 
-// Version 9 replaces legacy menu data with the clean Aroma Bakery menu (all items available).
-const MENU_DATA_VERSION = 9;
-const AROMA_CLOUD_CLEANUP_KEY = "smart-cafe-aroma-menu-v9-cleaned";
+// Version 10 replaces legacy menu data with the complete Aroma Sweets & Bakery catalog.
+const MENU_DATA_VERSION = 10;
+const AROMA_CLOUD_CLEANUP_KEY = "smart-cafe-aroma-menu-v10-cleaned";
+const V10_CATALOG_MARKER_ID = "aroma-bakery-muska-bun";
 
 // ============================================================
 // ADMIN MENU INPUT
@@ -639,10 +640,7 @@ function normalizeMenuItem(
   };
 
   // Food type business rules.
-  if (
-    category === "drinks" ||
-    category === "desserts"
-  ) {
+  if (!supportsFoodTypeCategory(category)) {
     delete normalized.foodType;
   } else if (isValidFoodType(item.foodType)) {
     normalized.foodType = item.foodType;
@@ -700,11 +698,10 @@ function validateMenuItem(
   }
 
   if (
-    (item.category === "drinks" ||
-      item.category === "desserts") &&
+    !supportsFoodTypeCategory(item.category) &&
     item.foodType !== undefined
   ) {
-    return "Drinks and desserts cannot have a food type.";
+    return `${item.category} items cannot have a veg/non-veg food type.`;
   }
 
   if (
@@ -998,8 +995,8 @@ export function MenuProvider({
           return;
         }
 
-        const hasAromaCatalog = migratedMenu.some((item) =>
-          item.id.startsWith("aroma-"),
+        const hasV10Catalog = migratedMenu.some(
+          (item) => item.id === V10_CATALOG_MARKER_ID,
         );
 
         const defaultMenu = getDefaultMenu();
@@ -1007,6 +1004,7 @@ export function MenuProvider({
           localStorage.getItem(AROMA_CLOUD_CLEANUP_KEY) === "done";
 
         if (
+          !hasV10Catalog &&
           !isAlreadyCleanAdminSynced &&
           role === "admin" &&
           active &&
@@ -1024,24 +1022,24 @@ export function MenuProvider({
             .catch((error) => {
               localStorage.removeItem(AROMA_CLOUD_CLEANUP_KEY);
               console.error(
-                "One-time Aroma Bakery cloud menu cleanup failed:",
+                "One-time Aroma Sweets & Bakery cloud menu upgrade failed:",
                 error,
               );
             });
           return;
         }
 
-        if (!hasAromaCatalog) {
+        if (!hasV10Catalog) {
           cacheMenu(defaultMenu);
           return;
         }
 
-        const aromaOnlyMenu = migratedMenu.filter(
-          (item) =>
-            item.id.startsWith("aroma-") || item.id.startsWith("menu-"),
+        const v10BaseIds = new Set(defaultMenu.map((item) => item.id));
+        const v10OnlyMenu = migratedMenu.filter(
+          (item) => v10BaseIds.has(item.id) || item.id.startsWith("menu-"),
         );
 
-        cacheMenu(aromaOnlyMenu.length > 0 ? aromaOnlyMenu : defaultMenu);
+        cacheMenu(v10OnlyMenu.length > 0 ? v10OnlyMenu : defaultMenu);
       },
       (error) => {
         console.error(

@@ -1,6 +1,7 @@
 // ============================================================
-// AROMA SWEETS & BAKERY - COMPLETE FOOD & DRINKS MENU DATA
-// Categories: food, drinks, desserts, snacks
+// AROMA SWEETS & BAKERY - COMPLETE CATALOG DATA
+// Categories: bakery, pastries, sweets, cakes, food
+// Matches exact Aroma Sweets & Bakery menu & kitchen rate sheets
 // ============================================================
 
 import type {
@@ -20,12 +21,12 @@ function buildItem(
   options: {
     subCategory?: string;
     foodType?: FoodType;
+    shortCode?: string;
     description?: string;
     preparationTime?: number;
     tags?: string[];
     customizationGroups?: MenuCustomizationGroup[];
     isTodaysSpecial?: boolean;
-    image?: string;
   } = {},
 ): MenuItem {
   const subCategory = inferSubCategory({
@@ -42,23 +43,29 @@ function buildItem(
     category,
     ...(subCategory ? { subCategory } : {}),
     ...(options.foodType ? { foodType: options.foodType } : {}),
+    ...(options.shortCode ? { shortCode: options.shortCode } : {}),
     description:
-      options.description ?? `Freshly prepared ${name} at Aroma Bakery.`,
+      options.description ?? `Freshly prepared ${name} at Aroma Sweets & Bakery.`,
     details:
       options.description ??
-      `Prepared fresh to order at Aroma Sweets & Bakery.`,
+      `Prepared fresh at Aroma Sweets & Bakery.`,
     price,
     image: resolveMenuItemImage({
       id,
       name,
       category,
       foodType: options.foodType,
-      image: options.image,
     }),
     isAvailable: true,
     ...(options.isTodaysSpecial ? { isTodaysSpecial: true } : {}),
-    preparationTime: options.preparationTime ?? 12,
-    tags: options.tags ?? [category, name.toLowerCase()],
+    preparationTime: options.preparationTime ?? 10,
+    tags: [
+      category,
+      ...(subCategory ? [subCategory] : []),
+      ...(options.shortCode ? [options.shortCode.toLowerCase()] : []),
+      ...(options.tags ?? []),
+      name.toLowerCase(),
+    ],
     ...(options.customizationGroups
       ? { customizationGroups: options.customizationGroups }
       : {}),
@@ -86,864 +93,431 @@ function singleChoiceGroup(
   };
 }
 
-function pizzaGroups(
-  idPrefix: string,
-  jumboDiff: number,
-  extraCheeseRegular: number,
-  extraCheeseJumbo: number,
-): MenuCustomizationGroup[] {
-  return [
-    singleChoiceGroup(idPrefix, "Size", [
-      { label: "Regular", addPrice: 0 },
-      { label: "Jumbo", addPrice: jumboDiff },
-    ]),
-    {
-      id: `${idPrefix}-addon`,
-      name: "Add-ons",
-      selectionType: "multiple",
-      required: false,
-      minSelections: 0,
-      maxSelections: 2,
-      options: [
-        {
-          id: `${idPrefix}-cheese-reg`,
-          name: "Extra Cheese (Regular)",
-          price: extraCheeseRegular,
-          isAvailable: true,
-        },
-        {
-          id: `${idPrefix}-cheese-jumbo`,
-          name: "Extra Cheese (Jumbo)",
-          price: extraCheeseJumbo,
-          isAvailable: true,
-        },
-      ],
-    },
-  ];
-}
-
-function shakeItem(
+function cakeItem(
   id: string,
   name: string,
-  milkPrice: number,
-  thickPrice: number,
-  description?: string,
+  subCategory: string,
+  variants: {
+    regHalf?: number;
+    regFull?: number;
+    egglessHalf?: number;
+    egglessFull?: number;
+  },
+  isTodaysSpecial = false,
 ): MenuItem {
-  return buildItem(id, name, "drinks", milkPrice, {
-    description:
-      description ?? `Chilled ${name} prepared fresh at Aroma Bakery.`,
-    preparationTime: 5,
-    tags: ["drinks", "milkshake", "thick shake", name.toLowerCase()],
+  const choices: { label: string; price: number }[] = [];
+  if (variants.regHalf !== undefined) {
+    choices.push({ label: "1/2 Kg · Regular", price: variants.regHalf });
+  }
+  if (variants.regFull !== undefined) {
+    choices.push({ label: "1 Kg · Regular", price: variants.regFull });
+  }
+  if (variants.egglessHalf !== undefined) {
+    choices.push({ label: "1/2 Kg · Eggless", price: variants.egglessHalf });
+  }
+  if (variants.egglessFull !== undefined) {
+    choices.push({ label: "1 Kg · Eggless", price: variants.egglessFull });
+  }
+
+  const basePrice = Math.min(...choices.map((c) => c.price));
+  return buildItem(id, name, "cakes", basePrice, {
+    subCategory,
+    isTodaysSpecial,
+    preparationTime: 10,
+    description: `${name} crafted fresh. Customised cakes additional charges ₹150 per Kg.`,
     customizationGroups: [
-      singleChoiceGroup(id, "Shake Style", [
-        { label: "Milk Shake", addPrice: 0 },
-        { label: "Thick Shake", addPrice: Math.max(0, thickPrice - milkPrice) },
-      ]),
+      singleChoiceGroup(
+        id,
+        "Weight & Type",
+        choices.map((c) => ({
+          label: c.label,
+          addPrice: Math.max(0, c.price - basePrice),
+        })),
+      ),
     ],
   });
 }
 
-function bowlOrNoodleItem(
+function pizzaItem(
   id: string,
   name: string,
-  vegPrice: number,
-  eggPrice: number | null,
-  chickenPrice: number,
-  tags: string[],
-  description?: string,
-  isTodaysSpecial = false,
+  foodType: FoodType,
+  regularPrice: number,
+  jumboPrice: number,
+  options: {
+    shortCode?: string;
+    extraCheeseRegular?: number;
+    extraCheeseJumbo?: number;
+    isTodaysSpecial?: boolean;
+  } = {},
 ): MenuItem {
-  const choices: { label: string; addPrice: number }[] = [
-    { label: "Veg", addPrice: 0 },
-  ];
-  if (eggPrice !== null) {
-    choices.push({ label: "Egg", addPrice: Math.max(0, eggPrice - vegPrice) });
-  }
-  choices.push({
-    label: "Chicken",
-    addPrice: Math.max(0, chickenPrice - vegPrice),
-  });
-
-  return buildItem(id, name, "food", vegPrice, {
-    foodType: "veg",
-    description,
-    tags,
-    isTodaysSpecial,
-    preparationTime: 14,
-    customizationGroups: [singleChoiceGroup(id, "Choice", choices)],
+  const extraReg = options.extraCheeseRegular ?? 40;
+  const extraJumbo = options.extraCheeseJumbo ?? 60;
+  return buildItem(id, name, "food", regularPrice, {
+    subCategory: "pizza",
+    foodType,
+    shortCode: options.shortCode,
+    isTodaysSpecial: options.isTodaysSpecial,
+    preparationTime: 15,
+    description: `Hand-tossed ${name} baked with melted mozzarella cheese.`,
+    customizationGroups: [
+      singleChoiceGroup(id, "Size", [
+        { label: "Regular", addPrice: 0 },
+        { label: "Jumbo", addPrice: Math.max(0, jumboPrice - regularPrice) },
+      ]),
+      {
+        id: `${id}-addon`,
+        name: "Add-ons",
+        selectionType: "multiple",
+        required: false,
+        minSelections: 0,
+        maxSelections: 2,
+        options: [
+          {
+            id: `${id}-cheese-reg`,
+            name: "Extra Cheese (Regular)",
+            price: extraReg,
+            isAvailable: true,
+          },
+          {
+            id: `${id}-cheese-jumbo`,
+            name: "Extra Cheese (Jumbo)",
+            price: extraJumbo,
+            isAvailable: true,
+          },
+        ],
+      },
+    ],
   });
 }
 
 export const initialMenu: MenuItem[] = [
   // ==========================================================
-  // SNACKS - START UP APPETIZERS (VEG & FRIES) & MOMOS
+  // 1. BAKERY & BREADS
   // ==========================================================
-  buildItem("aroma-app-veg-99", "Veg 99", "snacks", 199, {
-    foodType: "veg",
-    description: "Crispy signature veg starter platter served hot.",
-    tags: ["snacks", "appetizers", "veg 99"],
-  }),
-  buildItem("aroma-app-chilli-paneer", "Chilli Paneer", "snacks", 249, {
-    foodType: "veg",
-    description: "Golden fried paneer cubes tossed in spicy chilli sauce.",
-    tags: ["snacks", "appetizers", "chilli panner", "chilli paneer", "paneer"],
-  }),
-  buildItem("aroma-app-paneer-manchuria", "Paneer Manchuria", "snacks", 249, {
-    foodType: "veg",
-    description: "Crispy paneer tossed in tangy Indo-Chinese Manchurian sauce.",
-    tags: ["snacks", "appetizers", "panner manchuria", "paneer"],
-  }),
-  buildItem("aroma-app-chilli-mushroom", "Chilli Mushroom", "snacks", 259, {
-    foodType: "veg",
-    description:
-      "Crisp batter fried mushrooms tossed in a sweet and spicy chilli sauce.",
-    tags: ["snacks", "appetizers", "chilli mashroom", "mushroom"],
-  }),
-  buildItem("aroma-app-cheese-garlic-bread", "Cheese Garlic Bread", "snacks", 130, {
-    foodType: "veg",
-    description:
-      "Toasty butter herby bread covered in parmesan cheese and topped with minced garlic, piping hot from the oven.",
-    preparationTime: 8,
-    tags: ["snacks", "appetizers", "garlic bread", "cheese"],
-  }),
-  buildItem("aroma-app-garlic-bread", "Garlic Bread", "snacks", 100, {
-    foodType: "veg",
-    description:
-      "Toasty butter herby bread topped with minced garlic, piping hot from the oven.",
-    preparationTime: 8,
-    tags: ["snacks", "appetizers", "garlic bread"],
-  }),
-  buildItem("aroma-app-semolina-paneer-fingers", "Semolina Paneer Fingers", "snacks", 199, {
-    foodType: "veg",
-    description: "Strips of paneer coated with spicy sauces and crispy semolina.",
-    tags: ["snacks", "appetizers", "paneer"],
-  }),
-  buildItem("aroma-app-veg-manchurian", "Veg Manchurian", "snacks", 160, {
-    foodType: "veg",
-    description:
-      "Indo-Chinese appetizer where crisp fried vegetable dumplings are dunked in sweet, spicy, sour & tangy sauce.",
-    tags: ["snacks", "appetizers", "manchurian"],
-  }),
-  buildItem("aroma-app-veg-odyssey", "Veg Odyssey", "snacks", 225, {
-    foodType: "veg",
-    description:
-      "Veg stir fried vegetable dumplings wok-tossed in tangy Odyssey sauce with cashews and paneer.",
-    tags: ["snacks", "appetizers", "odyssey"],
-  }),
-  buildItem("aroma-app-bbq-paneer", "B.B.Q. Paneer", "snacks", 280, {
-    foodType: "veg",
-    description:
-      "Paneer tossed with barbeque sauce and a blend of Indian spices for a tangy twist.",
-    tags: ["snacks", "appetizers", "bbq", "paneer"],
-  }),
-  buildItem("aroma-app-veg-nuggets", "Veg Nuggets", "snacks", 159, {
-    foodType: "veg",
-    description:
-      "Combination of vegetables, potatoes and tandoori seasoning coated in crispy golden breadcrumbs.",
-    tags: ["snacks", "appetizers", "nuggets"],
-  }),
-  buildItem("aroma-app-masala-fries", "Masala French Fries", "snacks", 140, {
-    foodType: "veg",
-    description: "Crispy golden fries tossed with aromatic masala spices.",
-    preparationTime: 7,
-    tags: ["snacks", "fries", "masala"],
-  }),
-  buildItem("aroma-app-mushroom-pepper-fries", "Mushroom Paper Fries", "snacks", 140, {
-    foodType: "veg",
-    description: "Crispy fries seasoned with pepper and mushroom spice blend.",
-    preparationTime: 8,
-    tags: ["snacks", "fries", "mushroom"],
-  }),
-  buildItem("aroma-app-french-fries", "French Fries", "snacks", 100, {
-    foodType: "veg",
-    description: "Classic crisp salted golden french fries.",
-    preparationTime: 7,
-    tags: ["snacks", "fries"],
-  }),
-  buildItem("aroma-app-bbq-fries", "BBQ French Fries", "snacks", 160, {
-    foodType: "veg",
-    description: "Golden french fries drizzled with smoky BBQ seasoning and sauce.",
-    preparationTime: 8,
-    tags: ["snacks", "fries", "bbq"],
-  }),
-  buildItem("aroma-app-cheese-fries", "Cheese French Fries", "snacks", 180, {
-    foodType: "veg",
-    description:
-      "Deep fried thin slices of potato served hot with melted mozzarella cheese.",
-    preparationTime: 9,
-    tags: ["snacks", "fries", "cheese"],
-  }),
-  buildItem("aroma-app-peri-peri-fries", "Peri Peri Fries", "snacks", 140, {
-    foodType: "veg",
-    description: "Thin sliced deep fried potatoes sprinkled with spicy peri peri.",
-    preparationTime: 7,
-    tags: ["snacks", "fries", "peri peri"],
-  }),
+  // Puffs, Buns & Rolls
+  buildItem("aroma-bakery-muska-bun", "Muska Bun", "bakery", 50, { subCategory: "puffs-rolls", foodType: "veg", preparationTime: 5 }),
+  buildItem("aroma-bakery-veg-puff", "Veg Puff", "bakery", 25, { subCategory: "puffs-rolls", foodType: "veg", preparationTime: 5 }),
+  buildItem("aroma-bakery-egg-puff", "Egg Puff", "bakery", 25, { subCategory: "puffs-rolls", foodType: "non-veg", preparationTime: 5 }),
+  buildItem("aroma-bakery-panner-puff", "Panner Puff", "bakery", 30, { subCategory: "puffs-rolls", foodType: "veg", preparationTime: 5, tags: ["paneer puff"] }),
+  buildItem("aroma-bakery-chicken-puff", "Chicken Puff", "bakery", 30, { subCategory: "puffs-rolls", foodType: "non-veg", preparationTime: 5 }),
+  buildItem("aroma-bakery-veg-roll", "Veg Roll", "bakery", 35, { subCategory: "puffs-rolls", foodType: "veg", preparationTime: 5 }),
+  buildItem("aroma-bakery-panner-roll", "Panner Roll", "bakery", 35, { subCategory: "puffs-rolls", foodType: "veg", preparationTime: 5, tags: ["paneer roll"] }),
+  buildItem("aroma-bakery-chicken-roll", "Chicken Roll", "bakery", 40, { subCategory: "puffs-rolls", foodType: "non-veg", preparationTime: 5 }),
+
+  // Breads & Loaves
+  buildItem("aroma-bakery-milk-bread", "Milk Bread", "bakery", 50, { subCategory: "breads", foodType: "veg", preparationTime: 3 }),
+  buildItem("aroma-bakery-fruit-bread", "Fruit Bread", "bakery", 60, { subCategory: "breads", foodType: "veg", preparationTime: 3 }),
+  buildItem("aroma-bakery-brown-bread", "Brown Bread", "bakery", 60, { subCategory: "breads", foodType: "veg", preparationTime: 3 }),
+  buildItem("aroma-bakery-sheermall", "Sheermall", "bakery", 25, { subCategory: "breads", foodType: "veg", preparationTime: 3 }),
+  buildItem("aroma-bakery-pavban", "Pavban", "bakery", 40, { subCategory: "breads", foodType: "veg", preparationTime: 3 }),
+  buildItem("aroma-bakery-dilpasand", "Dilpasand", "bakery", 25, { subCategory: "breads", foodType: "veg", preparationTime: 3 }),
+  buildItem("aroma-bakery-dilkush", "Dilkush", "bakery", 25, { subCategory: "breads", foodType: "veg", preparationTime: 3 }),
+
+  // Khari, Rusk & Bakery Bites
+  buildItem("aroma-bakery-khari", "Khari", "bakery", 60, { subCategory: "khari-rusk", foodType: "veg", preparationTime: 3 }),
+  buildItem("aroma-bakery-thai-khari", "Thai Khari", "bakery", 60, { subCategory: "khari-rusk", foodType: "veg", preparationTime: 3 }),
+  buildItem("aroma-bakery-tost-rusk", "Tost (Rusk)", "bakery", 50, { subCategory: "khari-rusk", foodType: "veg", preparationTime: 3 }),
+  buildItem("aroma-bakery-butter-khari", "Butter Khari", "bakery", 100, { subCategory: "khari-rusk", foodType: "veg", preparationTime: 3 }),
+  buildItem("aroma-bakery-baby-tost", "Baby Tost", "bakery", 100, { subCategory: "khari-rusk", foodType: "veg", preparationTime: 3 }),
+  buildItem("aroma-bakery-chaco-lava", "Chaco Lava", "bakery", 60, { subCategory: "khari-rusk", foodType: "veg", preparationTime: 6, isTodaysSpecial: true }),
+  buildItem("aroma-bakery-honey-finger", "Honey Finger", "bakery", 25, { subCategory: "khari-rusk", foodType: "veg", preparationTime: 3 }),
+  buildItem("aroma-bakery-brownie", "Brownie", "bakery", 60, { subCategory: "khari-rusk", foodType: "veg", preparationTime: 5 }),
+  buildItem("aroma-bakery-douhnut", "Douhnut", "bakery", 60, { subCategory: "khari-rusk", foodType: "veg", preparationTime: 5, tags: ["doughnut"] }),
+  buildItem("aroma-bakery-4pc-muffin", "4PC Muffin", "bakery", 100, { subCategory: "khari-rusk", foodType: "veg", preparationTime: 4 }),
+  buildItem("aroma-bakery-6pc-muffin", "6PC Muffin", "bakery", 150, { subCategory: "khari-rusk", foodType: "veg", preparationTime: 4 }),
+
+  // Cookies & Biscuits
+  buildItem("aroma-bakery-osmaniya-buiscuit", "Osmaniya Buiscuit", "bakery", 80, { subCategory: "cookies", foodType: "veg", preparationTime: 3 }),
+  buildItem("aroma-bakery-chand-buiscuit", "Chand Buiscuit", "bakery", 100, { subCategory: "cookies", foodType: "veg", preparationTime: 3 }),
+  buildItem("aroma-bakery-fruit-buiscit", "Fruit Buiscit", "bakery", 100, { subCategory: "cookies", foodType: "veg", preparationTime: 3 }),
+  buildItem("aroma-bakery-choco-butter-cookies", "Choco Butter Cookies", "bakery", 120, { subCategory: "cookies", foodType: "veg", preparationTime: 3 }),
+  buildItem("aroma-bakery-peanut-cookies", "Peanut Cookies", "bakery", 120, { subCategory: "cookies", foodType: "veg", preparationTime: 3 }),
+  buildItem("aroma-bakery-cobra-cookies", "Cobra Cookies", "bakery", 120, { subCategory: "cookies", foodType: "veg", preparationTime: 3 }),
+  buildItem("aroma-bakery-honey-oats-cokies", "Honey Oats Cokies", "bakery", 120, { subCategory: "cookies", foodType: "veg", preparationTime: 3 }),
+  buildItem("aroma-bakery-dry-fruit-buiscuit", "Dry Fruit Buiscuit", "bakery", 150, { subCategory: "cookies", foodType: "veg", preparationTime: 3 }),
+  buildItem("aroma-bakery-almond-stick", "Almond Stick", "bakery", 150, { subCategory: "cookies", foodType: "veg", preparationTime: 3 }),
+
+  // Cake Bars & Plum Cakes
+  buildItem("aroma-bakery-plum-cake-6pc", "Plum Cake 6 PC", "bakery", 100, { subCategory: "cake-bars", foodType: "veg", preparationTime: 4 }),
+  buildItem("aroma-bakery-honey-cake-bar", "Honey Cake Bar", "bakery", 100, { subCategory: "cake-bars", foodType: "veg", preparationTime: 4 }),
+  buildItem("aroma-bakery-butter-sponze-cake", "Butter Sponze Cake", "bakery", 100, { subCategory: "cake-bars", foodType: "veg", preparationTime: 4 }),
+  buildItem("aroma-bakery-straberry-cake-bar", "Straberry Cake Bar", "bakery", 100, { subCategory: "cake-bars", foodType: "veg", preparationTime: 4 }),
+  buildItem("aroma-bakery-mava-cake-bar", "Mava Cake Bar", "bakery", 100, { subCategory: "cake-bars", foodType: "veg", preparationTime: 4 }),
+  buildItem("aroma-bakery-banana-cake-bar", "Banana Cake Bar", "bakery", 100, { subCategory: "cake-bars", foodType: "veg", preparationTime: 4 }),
+  buildItem("aroma-bakery-carrat-cake", "Carrat Cake", "bakery", 100, { subCategory: "cake-bars", foodType: "veg", preparationTime: 4 }),
+  buildItem("aroma-bakery-spl-plum-cake-chocolate", "Spl Plum Cake Chocolate", "bakery", 150, { subCategory: "cake-bars", foodType: "veg", preparationTime: 4 }),
+  buildItem("aroma-bakery-spl-plum-cake", "Spl Plum Cake", "bakery", 150, { subCategory: "cake-bars", foodType: "veg", preparationTime: 4 }),
 
   // ==========================================================
-  // SNACKS - NON-VEG APPETIZERS
+  // 2. PASTRIES
   // ==========================================================
-  buildItem("aroma-app-chicken-manchuria", "Chicken Manchuria", "snacks", 259, {
-    foodType: "non-veg",
-    description:
-      "Crispy coated boneless chicken pieces served in a spicy, tangy brown or red sauce.",
-    tags: ["snacks", "appetizers", "chicken", "manchuria"],
-  }),
-  buildItem("aroma-app-chicken-majestic", "Chicken Majestic", "snacks", 279, {
-    foodType: "non-veg",
-    description: "Strips of fried chicken coated in a spicy, tangy yogurt-based sauce.",
-    tags: ["snacks", "appetizers", "chicken", "majestic"],
-  }),
-  buildItem("aroma-app-chicken-lollipop", "Chicken Lollipop (4pc)", "snacks", 179, {
-    foodType: "non-veg",
-    description:
-      "Chicken drumsticks coated with all-purpose flour, black pepper, paprika and curry powder, deep fried.",
-    tags: ["snacks", "appetizers", "chicken", "lollipop"],
-  }),
-  buildItem("aroma-app-chicken-nuggets", "Chicken Nuggets", "snacks", 179, {
-    foodType: "non-veg",
-    description:
-      "Minced chicken battered and breaded with golden breadcrumbs, deep fried and served hot with ketchup.",
-    tags: ["snacks", "appetizers", "chicken", "nuggets"],
-  }),
-  buildItem("aroma-app-pepper-chicken", "Pepper Chicken", "snacks", 279, {
-    foodType: "non-veg",
-    description: "Tender chicken tossed in crushed black pepper and aromatics.",
-    tags: ["snacks", "appetizers", "chicken", "pepper"],
-  }),
-  buildItem("aroma-app-chicken-popcorn", "Chicken Pop-Corn (15pc)", "snacks", 279, {
-    foodType: "non-veg",
-    description: "Bite-sized crispy golden chicken popcorn served hot.",
-    tags: ["snacks", "appetizers", "chicken", "popcorn"],
-  }),
-  buildItem("aroma-app-peri-peri-chicken", "Peri Peri Chicken", "snacks", 279, {
-    foodType: "non-veg",
-    description: "Chicken marinated in hot peri peri sauce, grilled and served.",
-    tags: ["snacks", "appetizers", "chicken", "peri peri"],
-  }),
-  buildItem("aroma-app-schezwan-wings", "Schezwan Wings (4pc)", "snacks", 259, {
-    foodType: "non-veg",
-    description:
-      "Flavourful chicken wings tossed in spicy, sour & tongue-tickling Schezwan sauce.",
-    tags: ["snacks", "appetizers", "chicken", "wings"],
-  }),
-  buildItem("aroma-app-crispy-wings", "Crispy Wings (4pc)", "snacks", 179, {
-    foodType: "non-veg",
-    description: "Chicken wings battered and coated with golden breadcrumbs and crispy fried.",
-    tags: ["snacks", "appetizers", "chicken", "wings"],
-  }),
-  buildItem("aroma-app-bbq-wings", "B.B.Q. Chicken Wings (4pc)", "snacks", 179, {
-    foodType: "non-veg",
-    description: "Chicken wings marinated with barbeque sauce, coated and deep fried.",
-    tags: ["snacks", "appetizers", "chicken", "wings"],
-  }),
-  buildItem("aroma-app-chilli-chicken", "Chilli Chicken", "snacks", 259, {
-    foodType: "non-veg",
-    description:
-      "Boneless chicken marinated in Chinese sauces, stir fried with ginger, garlic, onions and bell peppers.",
-    tags: ["snacks", "appetizers", "chicken", "chilli"],
-  }),
-  buildItem("aroma-app-chicken-65", "Chicken 65", "snacks", 259, {
-    foodType: "non-veg",
-    description:
-      "Chicken pieces marinated with flour, spices, yogurt & egg and fried until golden and crispy.",
-    tags: ["snacks", "appetizers", "chicken", "chicken 65"],
-  }),
-  buildItem("aroma-app-cajun-chicken-fry", "Cajun Chicken Fry", "snacks", 299, {
-    foodType: "non-veg",
-    description: "Shredded chicken marinated in corn flour, fried and tossed in cashews.",
-    tags: ["snacks", "appetizers", "chicken", "cajun"],
-  }),
-  buildItem("aroma-app-cheese-chicken", "Cheese Chicken", "snacks", 299, {
-    foodType: "non-veg",
-    description: "Juicy fried chicken finished with rich melted cheese sauce.",
-    tags: ["snacks", "appetizers", "chicken", "cheese"],
-  }),
+  buildItem("aroma-pastry-pinapple", "Pinapple Pestry", "pastries", 50, { subCategory: "pastries", preparationTime: 4 }),
+  buildItem("aroma-pastry-butterscotch", "Butterscotch Pestry", "pastries", 60, { subCategory: "pastries", preparationTime: 4 }),
+  buildItem("aroma-pastry-black-forest", "Black Forest Pestry", "pastries", 60, { subCategory: "pastries", preparationTime: 4 }),
+  buildItem("aroma-pastry-white-forest", "White Forest Pestry", "pastries", 60, { subCategory: "pastries", preparationTime: 4 }),
+  buildItem("aroma-pastry-rasmali", "Rasmali Pestry", "pastries", 80, { subCategory: "pastries", preparationTime: 4, isTodaysSpecial: true }),
+  buildItem("aroma-pastry-red-velvete", "Red Velvete Pestry", "pastries", 80, { subCategory: "pastries", preparationTime: 4 }),
+  buildItem("aroma-pastry-chocko-chips", "Chocko Chips Pestry", "pastries", 80, { subCategory: "pastries", preparationTime: 4 }),
+  buildItem("aroma-pastry-almond", "Almond Pestry", "pastries", 80, { subCategory: "pastries", preparationTime: 4 }),
+  buildItem("aroma-pastry-swis-chocolate", "Swis Chocolate Pestry", "pastries", 80, { subCategory: "pastries", preparationTime: 4 }),
+  buildItem("aroma-pastry-nutrella", "Nutrella Pestry", "pastries", 110, { subCategory: "pastries", preparationTime: 4 }),
+  buildItem("aroma-pastry-belgium-chocolate", "Belgium Chocolate Pestry", "pastries", 110, { subCategory: "pastries", preparationTime: 4 }),
+  buildItem("aroma-pastry-kitkat-chocolate", "Kitkat Chocolate Pestry", "pastries", 120, { subCategory: "pastries", preparationTime: 4 }),
+  buildItem("aroma-pastry-chocolate-cheese", "Chocolate Cheese Pestry", "pastries", 120, { subCategory: "pastries", preparationTime: 4 }),
+  buildItem("aroma-pastry-red-velvete-cheese", "Red Velvete Cheese", "pastries", 120, { subCategory: "pastries", preparationTime: 4 }),
+  buildItem("aroma-pastry-lotous-cheese", "Lotous Cheese Cakes", "pastries", 120, { subCategory: "pastries", preparationTime: 4, isTodaysSpecial: true }),
 
   // ==========================================================
-  // SNACKS - MOMO'S
+  // 3. SWEETS & NAMKEEN
   // ==========================================================
-  buildItem("aroma-momo-veg", "Veg Momo's (7 Pc)", "snacks", 119, {
-    foodType: "veg",
-    description: "Handcrafted veg momos served hot with spicy red chutney.",
-    preparationTime: 10,
-    tags: ["snacks", "momos", "veg momos"],
-    customizationGroups: [
-      singleChoiceGroup("aroma-momo-veg", "Style", [
-        { label: "Steamed", addPrice: 0 },
-        { label: "Fried", addPrice: 20 },
-      ]),
-    ],
-  }),
-  buildItem("aroma-momo-chicken", "Chicken Momo's (7 Pc)", "snacks", 159, {
-    foodType: "non-veg",
-    description: "Juicy minced chicken momos served with spicy dip.",
-    preparationTime: 10,
-    tags: ["snacks", "momos", "chicken momos"],
-    customizationGroups: [
-      singleChoiceGroup("aroma-momo-chicken", "Style", [
-        { label: "Steamed", addPrice: 0 },
-        { label: "Fried", addPrice: 20 },
-      ]),
-    ],
-  }),
-  buildItem("aroma-momo-paneer", "Paneer Momo's", "snacks", 159, {
-    foodType: "veg",
-    description: "Spiced paneer stuffed momos served steamed or crispy fried.",
-    preparationTime: 10,
-    tags: ["snacks", "momos", "paneer momos"],
-    customizationGroups: [
-      singleChoiceGroup("aroma-momo-paneer", "Style", [
-        { label: "Steamed", addPrice: 0 },
-        { label: "Fried", addPrice: 20 },
-      ]),
-    ],
-  }),
+  buildItem("aroma-sweet-bundi-laddu", "Bundi Laddu", "sweets", 500, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-mothichur-laddu", "Mothichur Laddu", "sweets", 600, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-badusha", "Badusha", "sweets", 560, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-dood-peda", "Dood Peda", "sweets", 560, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-spl-peda", "Spl Peda", "sweets", 560, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-sone-papad", "Sone Papad", "sweets", 560, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-kova-puri", "Kova Puri", "sweets", 560, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-white-kalakand", "White Kalakand", "sweets", 600, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-kalajamun", "Kalajamun", "sweets", 600, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-gulabjamun", "Gulabjamun", "sweets", 600, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-bornevita-kalakand", "Bornevita Kalakand", "sweets", 600, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-kashmiri-kalakand", "Kashmiri Kalakand", "sweets", 650, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-anjeer-klakand", "Anjeer Klakand", "sweets", 650, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-milk-mysore-pak", "Milk Mysore Pak", "sweets", 600, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-ghee-mysore-pak", "Ghee Mysore Pak", "sweets", 600, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-basain-laddu", "Basain Laddu", "sweets", 600, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-rasmalai-small", "Rasmalai Small", "sweets", 600, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-rasmalai-big", "Rasmalai Big", "sweets", 600, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-modher-peda", "Modher Peda", "sweets", 800, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-sandwich-cham-cham", "Sandwich Cham Cham", "sweets", 600, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-dilbar-cham-cham", "Dilbar Cham Cham", "sweets", 600, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-green-cham-cham", "Green Cham Cham", "sweets", 600, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-pista-cham-cham", "Pista Cham Cham", "sweets", 600, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-pink-cham-cham", "Pink Cham Cham", "sweets", 600, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-badam-burfi", "Badam Burfi", "sweets", 620, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-cream-burfi", "Cream Burfi", "sweets", 620, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-malai-burfi", "Malai Burfi", "sweets", 620, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-butterscotch-burfi", "Butterscotch Burfi", "sweets", 620, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-pista-cream-roll", "Pista Cream Roll", "sweets", 700, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-dry-fruit-roll", "Dry Fruit Roll", "sweets", 700, { subCategory: "traditional-sweets", preparationTime: 3 }),
+  buildItem("aroma-sweet-badam-roll", "Badam Roll", "sweets", 700, { subCategory: "traditional-sweets", preparationTime: 3 }),
+
+  // Sugar-Free & Kaju Specials
+  buildItem("aroma-sweet-chocolate-katori-sf", "Chocolate Katori Sugar Free", "sweets", 800, { subCategory: "kaju-sugar-free", preparationTime: 3 }),
+  buildItem("aroma-sweet-sugar-free-laddu", "Sugar Free Laddu", "sweets", 1200, { subCategory: "kaju-sugar-free", preparationTime: 3 }),
+  buildItem("aroma-sweet-sugar-free-dry-fruit-brfi", "Sugar Free Dry Furit Brfi", "sweets", 1300, { subCategory: "kaju-sugar-free", preparationTime: 3 }),
+  buildItem("aroma-sweet-kaju-katli", "Kaju Katli", "sweets", 1200, { subCategory: "kaju-sugar-free", preparationTime: 3, isTodaysSpecial: true }),
+  buildItem("aroma-sweet-kaju-pista-roll", "Kaju Pista Roll", "sweets", 1250, { subCategory: "kaju-sugar-free", preparationTime: 3 }),
+  buildItem("aroma-sweet-kaju-pink-roll", "Kaju Pink Roll", "sweets", 1250, { subCategory: "kaju-sugar-free", preparationTime: 3 }),
+  buildItem("aroma-sweet-dry-fruit-laddu", "Dry Fruit Laddu", "sweets", 1300, { subCategory: "kaju-sugar-free", preparationTime: 3 }),
+  buildItem("aroma-sweet-kaju-katori", "Kaju Katori", "sweets", 1300, { subCategory: "kaju-sugar-free", preparationTime: 3 }),
+  buildItem("aroma-sweet-kaju-chocolate", "Kaju Chocolate", "sweets", 1300, { subCategory: "kaju-sugar-free", preparationTime: 3 }),
+  buildItem("aroma-sweet-anjeer-katli", "Anjeer Katli", "sweets", 1300, { subCategory: "kaju-sugar-free", preparationTime: 3 }),
+
+  // Namkeen / Khara
+  buildItem("aroma-namkeen-bondhi", "Bondhi", "sweets", 350, { subCategory: "namkeen", preparationTime: 3 }),
+  buildItem("aroma-namkeen-rings", "Rings ( Chegodis)", "sweets", 360, { subCategory: "namkeen", preparationTime: 3 }),
+  buildItem("aroma-namkeen-navaratan-khara", "Navaratan Khara", "sweets", 400, { subCategory: "namkeen", preparationTime: 3 }),
+  buildItem("aroma-namkeen-batani-khara", "Batani Khara", "sweets", 400, { subCategory: "namkeen", preparationTime: 3 }),
+  buildItem("aroma-namkeen-makkachura", "Makkachura", "sweets", 400, { subCategory: "namkeen", preparationTime: 3 }),
+  buildItem("aroma-namkeen-kissmiss-khara", "Kissmiss Khara", "sweets", 400, { subCategory: "namkeen", preparationTime: 3 }),
+  buildItem("aroma-namkeen-namak-para", "Namak Para", "sweets", 400, { subCategory: "namkeen", preparationTime: 3 }),
+  buildItem("aroma-namkeen-dalmut", "Dalmut", "sweets", 440, { subCategory: "namkeen", preparationTime: 3 }),
+  buildItem("aroma-namkeen-spl-mixer", "Spl Mixer", "sweets", 450, { subCategory: "namkeen", preparationTime: 3 }),
+  buildItem("aroma-namkeen-khaju-masala", "Khaju Masala", "sweets", 1300, { subCategory: "namkeen", preparationTime: 3 }),
 
   // ==========================================================
-  // FOOD - SOUPS & OMELETTES
+  // 4. CAKES (CLASSIC, CHOCOLATE, AROMA SPECIAL, DRY CREAM)
   // ==========================================================
-  buildItem("aroma-soup-sweetcorn", "Sweetcorn Soup", "food", 80, {
-    foodType: "veg",
-    description: "Healthy creamy soup made with sweet corn kernels and Indo-Chinese sauces.",
-    preparationTime: 10,
-    tags: ["food", "soup", "sweetcorn"],
-    customizationGroups: [
-      singleChoiceGroup("aroma-soup-sweetcorn", "Choice", [
-        { label: "Veg", addPrice: 0 },
-        { label: "Chicken", addPrice: 40 },
-      ]),
-    ],
-  }),
-  buildItem("aroma-soup-hot-sour", "Hot & Sour Soup", "food", 110, {
-    foodType: "veg",
-    description: "Zesty peppery hot & sour soup with fresh vegetables.",
-    preparationTime: 10,
-    tags: ["food", "soup", "hot and sour"],
-    customizationGroups: [
-      singleChoiceGroup("aroma-soup-hot-sour", "Choice", [
-        { label: "Veg", addPrice: 0 },
-        { label: "Chicken", addPrice: 20 },
-      ]),
-    ],
-  }),
-  buildItem("aroma-soup-manchow", "Manchow Soup", "food", 110, {
-    foodType: "veg",
-    description: "Rich garlic-soy Manchow soup served with crispy noodles.",
-    preparationTime: 10,
-    tags: ["food", "soup", "manchow"],
-    customizationGroups: [
-      singleChoiceGroup("aroma-soup-manchow", "Choice", [
-        { label: "Veg", addPrice: 0 },
-        { label: "Chicken", addPrice: 20 },
-      ]),
-    ],
-  }),
-  buildItem("aroma-omlet-masala", "Masala Omlet", "food", 100, {
-    foodType: "non-veg",
-    description: "Fluffy masala egg omelette with onions, green chillies & spices.",
-    preparationTime: 8,
-    tags: ["food", "omelette", "omlet", "egg"],
-  }),
-  buildItem("aroma-omlet-bread", "Bread Omlet", "food", 120, {
-    foodType: "non-veg",
-    description: "Toasted bread paired with fluffy spiced omelette.",
-    preparationTime: 8,
-    tags: ["food", "omelette", "omlet", "egg"],
-  }),
+  // Classic
+  cakeItem("aroma-cake-venila", "Venila", "classic-cakes", { regHalf: 350, regFull: 500, egglessHalf: 400, egglessFull: 600 }),
+  cakeItem("aroma-cake-pinapple", "Pinapple", "classic-cakes", { regHalf: 350, regFull: 600, egglessHalf: 400, egglessFull: 700 }),
+  cakeItem("aroma-cake-straberry", "Straberry", "classic-cakes", { regHalf: 350, regFull: 600, egglessHalf: 400, egglessFull: 700 }),
+  cakeItem("aroma-cake-butterscotch", "Butterscotch", "classic-cakes", { regHalf: 375, regFull: 650, egglessHalf: 400, egglessFull: 750 }),
+  cakeItem("aroma-cake-milk-badam", "Milk Badam", "classic-cakes", { regHalf: 375, regFull: 700, egglessHalf: 425, egglessFull: 800 }),
+  cakeItem("aroma-cake-honey-almond", "Honey Almond", "classic-cakes", { regHalf: 375, regFull: 700, egglessHalf: 425, egglessFull: 800 }),
+  cakeItem("aroma-cake-bluberry", "Bluberry", "classic-cakes", { regHalf: 425, regFull: 800, egglessHalf: 450, egglessFull: 900 }),
+
+  // Chocolate Cakes
+  cakeItem("aroma-cake-black-forest", "Black Forest", "chocolate-cakes", { regHalf: 350, regFull: 650, egglessHalf: 425, egglessFull: 750 }),
+  cakeItem("aroma-cake-white-forest", "White Forest", "chocolate-cakes", { regHalf: 375, regFull: 700, egglessHalf: 450, egglessFull: 800 }),
+  cakeItem("aroma-cake-chocolate", "Chocolate", "chocolate-cakes", { regHalf: 400, regFull: 750, egglessHalf: 450, egglessFull: 850 }),
+  cakeItem("aroma-cake-dark-chocolate", "Dark Chocolate", "chocolate-cakes", { regHalf: 425, regFull: 800, egglessHalf: 475, egglessFull: 900 }),
+  cakeItem("aroma-cake-chacochips", "Chacochips", "chocolate-cakes", { regHalf: 425, regFull: 800, egglessHalf: 475, egglessFull: 900 }),
+  cakeItem("aroma-cake-swiss-chocolate", "Swiss Chocolate", "chocolate-cakes", { regHalf: 425, regFull: 800, egglessHalf: 500, egglessFull: 900 }),
+  cakeItem("aroma-cake-belgium-chocolate", "Belgium Chocolate", "chocolate-cakes", { regHalf: 450, regFull: 850, egglessHalf: 500, egglessFull: 950 }),
+  cakeItem("aroma-cake-kit-kat-chcolate", "Kit Kat Chcolate", "chocolate-cakes", { regHalf: 450, regFull: 850, egglessHalf: 500, egglessFull: 950 }),
+  cakeItem("aroma-cake-hazalnut-chocolate", "Hazalnut Chocolate", "chocolate-cakes", { regHalf: 625, regFull: 1199, egglessHalf: 675, egglessFull: 1299 }, true),
+
+  // Aroma Special Cakes
+  cakeItem("aroma-cake-red-velvet", "Red Velvet", "special-cakes", { egglessHalf: 500, egglessFull: 900 }),
+  cakeItem("aroma-cake-rasamalai", "Rasamalai", "special-cakes", { regHalf: 549, regFull: 999, egglessHalf: 599, egglessFull: 1099 }, true),
+  cakeItem("aroma-cake-kalajamun", "Kalajamun", "special-cakes", { regHalf: 549, regFull: 999, egglessHalf: 599, egglessFull: 1099 }),
+  cakeItem("aroma-cake-pista", "Pista Cake", "special-cakes", { regHalf: 549, regFull: 999, egglessHalf: 599, egglessFull: 1099 }),
+  cakeItem("aroma-cake-red-velvet-cheese", "Red Velvet Cheese Cake", "special-cakes", { egglessHalf: 599, egglessFull: 1199 }),
+  cakeItem("aroma-cake-dry-fruits", "Dry Fruits", "special-cakes", { egglessHalf: 599, egglessFull: 1199 }),
+  cakeItem("aroma-cake-mixed-fresh-fruit", "Mixed Fresh Fruit", "special-cakes", { regHalf: 550, regFull: 1000, egglessHalf: 599, egglessFull: 1199 }),
+  cakeItem("aroma-cake-kaju-kathli", "Kaju Kathli Cake", "special-cakes", { regHalf: 599, regFull: 1199, egglessHalf: 649, egglessFull: 1299 }),
+  cakeItem("aroma-cake-rainbow", "Rainbow", "special-cakes", { regFull: 1199, egglessHalf: 649, egglessFull: 1299 }),
+  cakeItem("aroma-cake-ferra-rocher", "Ferra Rocher", "special-cakes", { regFull: 1199, egglessHalf: 649, egglessFull: 1299 }, true),
+
+  // Dry Cream Cakes
+  cakeItem("aroma-cake-dry-venila", "Venila (Dry Cream)", "dry-cream-cakes", { regHalf: 200, regFull: 350 }),
+  cakeItem("aroma-cake-dry-chocolate", "Chocolate (Dry Cream)", "dry-cream-cakes", { regHalf: 200, regFull: 450 }),
+  cakeItem("aroma-cake-dry-butter-scotch", "Butter Scotch (Dry Cream)", "dry-cream-cakes", { regHalf: 200, regFull: 450 }),
 
   // ==========================================================
-  // DRINKS - MILK SHAKES / THICK SHAKES
+  // 5. KITCHEN & FOOD (A101 - A419)
   // ==========================================================
-  shakeItem("aroma-shake-vanilla-love", "Vanilla Love", 120, 170, "A combination of milk, vanilla ice cream and sugar."),
-  shakeItem("aroma-shake-strawberry", "Strawberry Shake", 120, 170, "Combination of milk, strawberry sauce, strawberry fruit, sugar & ice cream."),
-  shakeItem("aroma-shake-blueberry", "Blueberry Delight", 120, 170, "Combination of blueberry ice cream, milk, blueberry syrup and sugar."),
-  shakeItem("aroma-shake-mango", "Mango Shake", 120, 170, "Combination of mango ice cream, milk, mango syrup and mango fruit."),
-  shakeItem("aroma-shake-fruit-blast", "Fruit Blast", 140, 200, "Combination of milk, strawberry, vanilla, black grape ice cream, fruit sauce & sugar."),
-  shakeItem("aroma-shake-banana-nuts", "Banana Nuts", 140, 200, "Combination of milk, vanilla ice cream, roasted nuts & sugar."),
-  shakeItem("aroma-shake-o-my-oreo", "O My Oreo", 140, 200, "Combination of milk, vanilla ice cream, chocolate, Oreo & sugar."),
-  shakeItem("aroma-shake-cold-coffee", "Cold Coffee", 140, 200, "Ice cream, Bru coffee, chocolate sauce, ice cubes and sugar."),
-  shakeItem("aroma-shake-caramel-brownie", "Caramel Brownie and Almonds", 150, 200, "Rich brownie, ice cream, milk & toasted almonds."),
-  shakeItem("aroma-shake-brownie-blast", "Brownie Blast", 150, 200, "Milk, ice cream, fudgy brownie, chocolate sauce & sugar."),
-  shakeItem("aroma-shake-crazy-kitkat", "Crazy Kit Kat", 150, 200, "Combination of milk, ice cream, KitKat, chocolate sauce & sugar."),
-  shakeItem("aroma-shake-choco-blast", "Choco Blast", 150, 200, "Rich choco blast with milk, ice cream, chocolate sauce & sugar."),
-  shakeItem("aroma-shake-nutella-brownie", "Nutella Brownie", 180, 220, "Combination of milk, ice cream, Nutella brownie, chocolate almond & chocolate sauce."),
-  shakeItem("aroma-shake-chocolate-almond", "Chocolate Almond", 200, 260, "Combination of milk, ice cream, chocolate sauce and almonds."),
-  shakeItem("aroma-shake-yummy-ferro", "Yummy Ferro", 220, 270, "Rich chocolate hazelnut Ferrero shake blended with ice cream and almonds."),
-  shakeItem("aroma-shake-dry-fruit", "Dry Fruit Milk Shakes", 240, 300, "Milk, caramel butterscotch, badam, ice cream, dry fruits, anjeer paste & dates."),
-  shakeItem("aroma-shake-butter-scotch", "Butter Scotch Milk Shakes", 120, 160, "Creamy butterscotch milkshake blended to perfection."),
+  // SOUPs
+  buildItem("aroma-soup-sweetcorn-veg", "Sweetcorn Soup Veg", "food", 80, { subCategory: "soups", foodType: "veg", shortCode: "A132", preparationTime: 10 }),
+  buildItem("aroma-soup-sweetcorn-chicken", "Sweetcorn Soup Chicken", "food", 120, { subCategory: "soups", foodType: "non-veg", shortCode: "A133", preparationTime: 10 }),
+  buildItem("aroma-soup-hot-sour-veg", "Hot & Sour Soup Veg", "food", 110, { subCategory: "soups", foodType: "veg", shortCode: "A134", preparationTime: 10 }),
+  buildItem("aroma-soup-hot-sour-chicken", "Hot & Sour Soup Chicken", "food", 130, { subCategory: "soups", foodType: "non-veg", shortCode: "A135", preparationTime: 10 }),
+  buildItem("aroma-soup-manchow-veg", "Manchow Soup Veg", "food", 110, { subCategory: "soups", foodType: "veg", shortCode: "A136", preparationTime: 10 }),
+  buildItem("aroma-soup-manchow-chicken", "Manchow Soup Chicken", "food", 130, { subCategory: "soups", foodType: "non-veg", shortCode: "A137", preparationTime: 10 }),
 
-  // ==========================================================
-  // FOOD - BIG BANG BURGERS (VEG & NON-VEG)
-  // ==========================================================
-  buildItem("aroma-burger-veg", "Veg Burger", "food", 100, {
-    foodType: "veg",
-    description:
-      "Fine blend of fresh vegetables and mashed potatoes coated with crispy bread crumbs.",
-    tags: ["food", "burger", "veg burger"],
-  }),
-  buildItem("aroma-burger-peri-veg", "Peri Peri Mixed Veg Burger", "food", 140, {
-    foodType: "veg",
-    description:
-      "Peri peri sauteed veggies, lettuce, tomato, mayo and cheese slice served with chipotle mayo.",
-    tags: ["food", "burger", "peri peri"],
-  }),
-  buildItem("aroma-burger-herb-cottage", "Herb Crusted Cottage Cheese Burger", "food", 150, {
-    foodType: "veg",
-    description:
-      "Fresh herbs marinated with minced paneer and grilled with garlic and cheese sauce served hot.",
-    tags: ["food", "burger", "paneer", "cottage cheese"],
-  }),
-  buildItem("aroma-burger-peri-paneer", "Peri Peri Paneer Burger", "food", 150, {
-    foodType: "veg",
-    description:
-      "Fresh paneer rubbed with peri peri seasoning served with mayo, lettuce and onions.",
-    tags: ["food", "burger", "paneer"],
-  }),
-  buildItem("aroma-burger-cottage-cheese", "Cottage Cheese Burger", "food", 160, {
-    foodType: "veg",
-    description:
-      "Soft and smooth paneer patty stuffed between crispy iceberg lettuce, tomatoes & herbs in fluffy buns.",
-    tags: ["food", "burger", "paneer", "cottage cheese"],
-  }),
-  buildItem("aroma-burger-chicken", "Chicken Burger", "food", 140, {
-    foodType: "non-veg",
-    description:
-      "Prepared with minced chicken patty placed between soft burger buns with sauce and lettuce.",
-    tags: ["food", "burger", "chicken burger"],
-  }),
-  buildItem("food-burger-001", "Classic Chicken Burger", "food", 160, {
-    foodType: "non-veg",
-    description:
-      "Grilled minced chicken flavoured with spicy herbs and served on a bed of lettuce, tomato and cheese.",
-    tags: ["food", "burger", "chicken burger"],
-  }),
-  buildItem("aroma-burger-peri-chicken", "Peri Peri Chicken Burger", "food", 160, {
-    foodType: "non-veg",
-    description: "Chicken marinated in zesty peri peri, served with cheese and lettuce.",
-    tags: ["food", "burger", "chicken", "peri peri"],
-  }),
-  buildItem("aroma-burger-crispy-chicken", "Crispy Chicken Burger", "food", 160, {
-    foodType: "non-veg",
-    description:
-      "Crispy fried chicken fillet slathered with special burger sauce, cheddar cheese & lettuce in a brioche bun.",
-    tags: ["food", "burger", "crispy chicken"],
-  }),
-  buildItem("aroma-burger-bbq-chicken", "B.B.Q. Chicken Burger", "food", 180, {
-    foodType: "non-veg",
-    description:
-      "Studded with cheese, basted in barbeque sauce and topped with creamy mayonnaise & cheddar slice.",
-    tags: ["food", "burger", "bbq chicken"],
-  }),
-  buildItem("aroma-burger-bbq-pineapple", "B.B.Q. Pineapple Chicken Burger", "food", 200, {
-    foodType: "non-veg",
-    description:
-      "Barbeque chicken marinated with pineapple & barbecue sauce and served with fresh grilled pineapple.",
-    tags: ["food", "burger", "bbq chicken"],
-  }),
+  // Start Up Appetizers (Momos + Veg & Chicken Starters)
+  buildItem("aroma-momo-veg-steamed", "Veg Momo's 7 PC Steamed", "food", 119, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A138", preparationTime: 12 }),
+  buildItem("aroma-momo-veg-fried", "Veg Momo's 7 PC Fried", "food", 139, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A139", preparationTime: 12 }),
+  buildItem("aroma-momo-chicken-steamed", "Chicken Momo's 7 PC Steamed", "food", 159, { subCategory: "start-up-appetizers", foodType: "non-veg", shortCode: "A140", preparationTime: 12 }),
+  buildItem("aroma-momo-chicken-fried", "Chicken Momo's 7 PC Fried", "food", 179, { subCategory: "start-up-appetizers", foodType: "non-veg", shortCode: "A141", preparationTime: 12 }),
+  buildItem("aroma-momo-paneer-steamed", "Paneer Momo's Steamed", "food", 159, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A142", preparationTime: 12 }),
+  buildItem("aroma-momo-paneer-fried", "Paneer Momo's Fried", "food", 179, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A143", preparationTime: 12 }),
 
-  // ==========================================================
-  // DESSERTS
-  // ==========================================================
-  buildItem("aroma-dessert-lava", "Lava with Ice Cream", "desserts", 100, {
-    description: "Warm molten chocolate lava cake served with creamy vanilla ice cream.",
-    preparationTime: 6,
-    tags: ["desserts", "lava cake", "ice cream"],
-  }),
-  buildItem("aroma-dessert-brownie", "Brownie with Ice Cream", "desserts", 150, {
-    description: "Rich chocolate walnut brownie topped with chilled ice cream.",
-    preparationTime: 6,
-    tags: ["desserts", "brownie", "ice cream"],
-  }),
-  buildItem("aroma-dessert-sizzling-brownie", "Sizzling Brownie with Ice Cream", "desserts", 180, {
-    description: "Hot sizzler brownie drowned in warm chocolate sauce with vanilla scoop.",
-    isTodaysSpecial: true,
-    preparationTime: 8,
-    tags: ["desserts", "sizzling brownie", "ice cream"],
-  }),
+  // Omlet
+  buildItem("aroma-omlet-masala", "Masala Omlet", "food", 100, { subCategory: "omlet", foodType: "non-veg", shortCode: "A144", preparationTime: 8 }),
+  buildItem("aroma-omlet-bread", "Bread Omlet", "food", 120, { subCategory: "omlet", foodType: "non-veg", shortCode: "A145", preparationTime: 8 }),
 
-  // ==========================================================
-  // FOOD - PIZZA (VEG & NON-VEG)
-  // ==========================================================
-  buildItem("aroma-pizza-margherita", "Margherita Pizza", "food", 199, {
-    foodType: "veg",
-    description: "Fresh tomato sauce with mozzarella cheese and fresh basil.",
-    preparationTime: 15,
-    tags: ["food", "pizza", "margherita"],
-    customizationGroups: pizzaGroups("aroma-pizza-margherita", 80, 40, 60),
-  }),
-  buildItem("aroma-pizza-golden-veg", "Golden Veg Pizza", "food", 199, {
-    foodType: "veg",
-    description: "Fresh tomato sauce with mozzarella and exotic vegetables & olives.",
-    preparationTime: 15,
-    tags: ["food", "pizza", "golden veg"],
-    customizationGroups: pizzaGroups("aroma-pizza-golden-veg", 80, 40, 60),
-  }),
-  buildItem("aroma-pizza-indi-tandoori-paneer", "Indi Tandoori Paneer Pizza", "food", 229, {
-    foodType: "veg",
-    description: "Pizza topped with spiced paneer & smoky tandoori masala.",
-    preparationTime: 16,
-    tags: ["food", "pizza", "paneer", "tandoori"],
-    customizationGroups: pizzaGroups("aroma-pizza-indi-tandoori-paneer", 70, 40, 60),
-  }),
-  buildItem("aroma-pizza-cheese", "Cheese Pizza", "food", 229, {
-    foodType: "veg",
-    description: "Generous blend of rich melted mozzarella & cheddar cheese.",
-    preparationTime: 15,
-    tags: ["food", "pizza", "cheese"],
-    customizationGroups: pizzaGroups("aroma-pizza-cheese", 70, 40, 60),
-  }),
-  buildItem("aroma-pizza-gold-corn", "Gold Corn Pizza", "food", 229, {
-    foodType: "veg",
-    description: "Sweet golden corn kernels baked over creamy mozzarella pizza.",
-    preparationTime: 15,
-    tags: ["food", "pizza", "corn"],
-    customizationGroups: pizzaGroups("aroma-pizza-gold-corn", 80, 40, 60),
-  }),
-  buildItem("aroma-pizza-faide-paneer", "Faide Paneer Pizza", "food", 239, {
-    foodType: "veg",
-    description: "Fajita spiced paneer cubes with peppers and mozzarella cheese.",
-    preparationTime: 16,
-    tags: ["food", "pizza", "paneer"],
-    customizationGroups: pizzaGroups("aroma-pizza-faide-paneer", 90, 40, 60),
-  }),
-  buildItem("aroma-pizza-spicy-fries", "Spicy French Fries Pizza", "food", 259, {
-    foodType: "veg",
-    description: "Loaded pizza topped with crispy spicy french fries and cheese.",
-    preparationTime: 16,
-    tags: ["food", "pizza", "fries"],
-    customizationGroups: pizzaGroups("aroma-pizza-spicy-fries", 100, 40, 60),
-  }),
-  buildItem("aroma-pizza-aroma-special", "Aroma Special Pizza", "food", 299, {
-    foodType: "veg",
-    description: "Signature Aroma Bakery overloaded veg gourmet pizza.",
-    isTodaysSpecial: true,
-    preparationTime: 18,
-    tags: ["food", "pizza", "aroma special"],
-    customizationGroups: pizzaGroups("aroma-pizza-aroma-special", 0, 40, 60),
-  }),
-  buildItem("aroma-pizza-bbq-chicken", "BBQ Chicken Pizza", "food", 239, {
-    foodType: "non-veg",
-    description:
-      "Fresh tomato sauce and mozzarella cheese topped with BBQ chicken, roasted pepper & onion.",
-    preparationTime: 16,
-    tags: ["food", "pizza", "bbq chicken"],
-    customizationGroups: pizzaGroups("aroma-pizza-bbq-chicken", 60, 50, 70),
-  }),
-  buildItem("aroma-pizza-chilly-chicken", "Chilly Chicken Pizza", "food", 239, {
-    foodType: "non-veg",
-    description: "Spicy chilli chicken chunks baked on crisp pizza base.",
-    preparationTime: 16,
-    tags: ["food", "pizza", "chilly chicken"],
-    customizationGroups: pizzaGroups("aroma-pizza-chilly-chicken", 60, 50, 70),
-  }),
-  buildItem("aroma-pizza-delight-chicken", "Delight Chicken Pizza", "food", 239, {
-    foodType: "non-veg",
-    description: "Seasoned herb chicken delight with sweet bell peppers & mozzarella.",
-    preparationTime: 16,
-    tags: ["food", "pizza", "delight chicken"],
-    customizationGroups: pizzaGroups("aroma-pizza-delight-chicken", 60, 50, 70),
-  }),
-  buildItem("aroma-pizza-indi-tikka", "Indi Chicken Tikka Pizza", "food", 259, {
-    foodType: "non-veg",
-    description: "Pizza with grilled chicken & aromatic Indian tandoori masala.",
-    preparationTime: 17,
-    tags: ["food", "pizza", "chicken tikka"],
-    customizationGroups: pizzaGroups("aroma-pizza-indi-tikka", 60, 50, 70),
-  }),
-  buildItem("aroma-pizza-chicken-overload", "Chicken Overload Pizza", "food", 279, {
-    foodType: "non-veg",
-    description: "Double-layered roast, BBQ and spiced chicken overload.",
-    preparationTime: 18,
-    tags: ["food", "pizza", "chicken overload"],
-    customizationGroups: pizzaGroups("aroma-pizza-chicken-overload", 40, 50, 70),
-  }),
-  buildItem("aroma-pizza-aroma-spl-chicken", "Aroma Spl. Chicken Pizza", "food", 299, {
-    foodType: "non-veg",
-    description: "Chef's flagship Aroma Special non-veg gourmet pizza.",
-    isTodaysSpecial: true,
-    preparationTime: 18,
-    tags: ["food", "pizza", "aroma special", "chicken"],
-    customizationGroups: pizzaGroups("aroma-pizza-aroma-spl-chicken", 60, 50, 70),
-  }),
+  // Start Up Appetizers (A101 - A131)
+  buildItem("aroma-app-veg-99", "Veg 99", "food", 199, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A101", preparationTime: 12 }),
+  buildItem("aroma-app-chilli-paneer", "Chilli Panner", "food", 249, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A102", preparationTime: 12, tags: ["chilli paneer"] }),
+  buildItem("aroma-app-paneer-manchuria", "Panner Manchuria", "food", 249, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A103", preparationTime: 12, tags: ["paneer manchuria"] }),
+  buildItem("aroma-app-chilli-mushroom", "Chilli Mushroom", "food", 259, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A104", preparationTime: 12 }),
+  buildItem("aroma-app-cheese-garlic-bread", "Cheese Garlic Bread 2pcs", "food", 130, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A105", preparationTime: 8 }),
+  buildItem("aroma-app-garlic-bread", "Garlic Bread", "food", 100, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A106", preparationTime: 8 }),
+  buildItem("aroma-app-semolina-paneer-fingers", "Semolina Paneer Fingers", "food", 199, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A107", preparationTime: 12 }),
+  buildItem("aroma-app-veg-manchurian", "Veg Manchurian", "food", 160, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A108", preparationTime: 12 }),
+  buildItem("aroma-app-veg-odyssey", "Veg Odyssey", "food", 225, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A109", preparationTime: 12 }),
+  buildItem("aroma-app-bbq-paneer", "B.B.Q. Panner", "food", 280, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A110", preparationTime: 12, tags: ["bbq paneer"] }),
+  buildItem("aroma-app-veg-nuggets", "Veg Nuggets", "food", 159, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A111", preparationTime: 10 }),
+  buildItem("aroma-app-masala-fries", "Masala French Fries", "food", 140, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A112", preparationTime: 8 }),
+  buildItem("aroma-app-mushroom-pepper-fries", "Mushroom Paper Fries", "food", 140, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A113", preparationTime: 10 }),
+  buildItem("aroma-app-french-fries", "French Fries", "food", 100, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A114", preparationTime: 8 }),
+  buildItem("aroma-app-bbq-fries", "BBQ French Fries", "food", 160, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A115", preparationTime: 8 }),
+  buildItem("aroma-app-cheese-fries", "Cheese French Fries", "food", 180, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A116", preparationTime: 8 }),
+  buildItem("aroma-app-peri-peri-fries", "Peri Peri Fries", "food", 140, { subCategory: "start-up-appetizers", foodType: "veg", shortCode: "A117", preparationTime: 8 }),
+  buildItem("aroma-app-chicken-manchuria", "Chicken Manchuria", "food", 259, { subCategory: "start-up-appetizers", foodType: "non-veg", shortCode: "A118", preparationTime: 14 }),
+  buildItem("aroma-app-chicken-majestic", "Chicken Majestic", "food", 279, { subCategory: "start-up-appetizers", foodType: "non-veg", shortCode: "A119", preparationTime: 14 }),
+  buildItem("aroma-app-chicken-lollipop", "Chicken Lollipop (4PC)", "food", 179, { subCategory: "start-up-appetizers", foodType: "non-veg", shortCode: "A120", preparationTime: 14 }),
+  buildItem("aroma-app-chicken-nuggets", "Chicken Nuggets", "food", 179, { subCategory: "start-up-appetizers", foodType: "non-veg", shortCode: "A121", preparationTime: 12 }),
+  buildItem("aroma-app-pepper-chicken", "Pepper Chicken", "food", 279, { subCategory: "start-up-appetizers", foodType: "non-veg", shortCode: "A122", preparationTime: 14 }),
+  buildItem("aroma-app-chicken-popcorn", "Chicken Pop Corn 15PC", "food", 279, { subCategory: "start-up-appetizers", foodType: "non-veg", shortCode: "A123", preparationTime: 12 }),
+  buildItem("aroma-app-peri-peri-chicken", "Peri Peri Chicken", "food", 279, { subCategory: "start-up-appetizers", foodType: "non-veg", shortCode: "A124", preparationTime: 14 }),
+  buildItem("aroma-app-schezwan-wings", "Schezwan Wings (4PC)", "food", 259, { subCategory: "start-up-appetizers", foodType: "non-veg", shortCode: "A125", preparationTime: 14 }),
+  buildItem("aroma-app-crispy-wings", "Crispy Wings (4PC)", "food", 179, { subCategory: "start-up-appetizers", foodType: "non-veg", shortCode: "A126", preparationTime: 14 }),
+  buildItem("aroma-app-bbq-wings", "B.B.Q. Chicken Wings (4PC)", "food", 179, { subCategory: "start-up-appetizers", foodType: "non-veg", shortCode: "A127", preparationTime: 14 }),
+  buildItem("aroma-app-chilli-chicken", "Chilli Chicken", "food", 259, { subCategory: "start-up-appetizers", foodType: "non-veg", shortCode: "A128", preparationTime: 14 }),
+  buildItem("aroma-app-chicken-65", "Chicken 65", "food", 259, { subCategory: "start-up-appetizers", foodType: "non-veg", shortCode: "A129", preparationTime: 14 }),
+  buildItem("aroma-app-cajun-chicken-fry", "Cajun Chicken Fry", "food", 299, { subCategory: "start-up-appetizers", foodType: "non-veg", shortCode: "A130", preparationTime: 15 }),
+  buildItem("aroma-app-cheese-chicken", "Cheese Chicken", "food", 299, { subCategory: "start-up-appetizers", foodType: "non-veg", shortCode: "A131", preparationTime: 15 }),
 
-  // ==========================================================
-  // FOOD - SIZZLERS & SEA FOOD STARTERS
-  // ==========================================================
-  buildItem("aroma-sizzler-veg-delight", "Veg Delight Sizzler", "food", 279, {
-    foodType: "veg",
-    description:
-      "Fried delight vegetables served with rice topped with cheese sauce, french fries and exotic veggies.",
-    preparationTime: 18,
-    tags: ["food", "sizzlers", "veg sizzler"],
-  }),
-  buildItem("aroma-sizzler-veg-shashlik", "Veg Shashlik Sizzler", "food", 279, {
-    foodType: "veg",
-    description:
-      "Grilled veggies served on flavoured rice with cottage cheese, bell pepper and signature shashlik sauce.",
-    preparationTime: 18,
-    tags: ["food", "sizzlers", "shashlik"],
-  }),
-  buildItem("aroma-sizzler-cottage-cheese", "Cottage Cheese Sizzler", "food", 279, {
-    foodType: "veg",
-    description:
-      "Grilled cottage cheese with fresh veggies, french fries and pesto cheesy sauce.",
-    preparationTime: 18,
-    tags: ["food", "sizzlers", "cottage cheese"],
-  }),
-  buildItem("aroma-sizzler-spicy-chicken", "Spicy Chicken Sizzler", "food", 299, {
-    foodType: "non-veg",
-    description:
-      "Spicy roasted chicken on flavoured rice served with grilled veggies, fries and exotic spicy sauces.",
-    preparationTime: 18,
-    tags: ["food", "sizzlers", "chicken sizzler"],
-  }),
-  buildItem("aroma-sizzler-cajun-chicken", "Cajun Chicken Sizzler", "food", 299, {
-    foodType: "non-veg",
-    description: "Cajun spiced sizzling chicken fillet with herb rice and grilled vegetables.",
-    preparationTime: 18,
-    tags: ["food", "sizzlers", "cajun chicken"],
-  }),
-  buildItem("aroma-sizzler-pink-pepper", "Pink Pepper Sizzler", "food", 299, {
-    foodType: "non-veg",
-    description:
-      "Mashed potato mixed with pepper, parmesan cheese & Italian herbs on flavoured rice with french fries and brown sauce.",
-    preparationTime: 18,
-    tags: ["food", "sizzlers", "pink pepper"],
-  }),
-  buildItem("aroma-sizzler-trio", "Trio Sizzler", "food", 299, {
-    foodType: "non-veg",
-    description: "Triple-protein signature sizzler served piping hot with fries & veggies.",
-    preparationTime: 20,
-    tags: ["food", "sizzlers", "trio"],
-  }),
-  buildItem("aroma-seafood-apollo-fish", "Apollo Fish", "food", 279, {
-    foodType: "non-veg",
-    description: "Tender boneless fish tossed in signature spiced Apollo glaze.",
-    preparationTime: 15,
-    tags: ["food", "seafood", "apollo fish"],
-  }),
-  buildItem("aroma-seafood-butter-garlic-prawns", "Butter Garlic Prawns", "food", 299, {
-    foodType: "non-veg",
-    description: "Juicy prawns pan-seared in rich garlic butter & herbs.",
-    preparationTime: 15,
-    tags: ["food", "seafood", "prawns"],
-  }),
+  // Big Bang Burgers
+  buildItem("aroma-burger-veg", "Veg Burger", "food", 100, { subCategory: "big-bang-burgers", foodType: "veg", shortCode: "A180", preparationTime: 10 }),
+  buildItem("aroma-burger-peri-veg", "Peri Peri Mixed Veg Burger", "food", 140, { subCategory: "big-bang-burgers", foodType: "veg", shortCode: "A181", preparationTime: 12 }),
+  buildItem("aroma-burger-herb-cottage", "Herb Crusted Cottage Cheese Burger", "food", 150, { subCategory: "big-bang-burgers", foodType: "veg", shortCode: "A182", preparationTime: 12 }),
+  buildItem("aroma-burger-peri-paneer", "Peri Peri Paneer Burger", "food", 150, { subCategory: "big-bang-burgers", foodType: "veg", shortCode: "A183", preparationTime: 12 }),
+  buildItem("aroma-burger-cottage-cheese", "Cottage Cheese Burger", "food", 160, { subCategory: "big-bang-burgers", foodType: "veg", shortCode: "A184", preparationTime: 12 }),
 
-  // ==========================================================
-  // FOOD - SANDWICHES
-  // ==========================================================
-  buildItem("aroma-sandwich-veg-grill", "Veg Grill Sandwich", "food", 100, {
-    foodType: "veg",
-    description: "Classic toasted vegetable sandwich with green chutney.",
-    preparationTime: 8,
-    tags: ["food", "sandwich", "veg grill"],
-  }),
-  buildItem("aroma-sandwich-veg-club", "Veg Club Sandwich", "food", 129, {
-    foodType: "veg",
-    description: "Triple-decker fresh vegetable and cheese club sandwich.",
-    preparationTime: 10,
-    tags: ["food", "sandwich", "club"],
-  }),
-  buildItem("aroma-sandwich-loaded-veg", "Loaded Veg Sandwich", "food", 149, {
-    foodType: "veg",
-    description: "Overloaded grilled veggies, sweet corn and melted cheese.",
-    preparationTime: 10,
-    tags: ["food", "sandwich", "loaded veg"],
-  }),
-  buildItem("aroma-sandwich-egg", "Egg Sandwich", "food", 149, {
-    foodType: "non-veg",
-    description: "Savory spiced egg and mayo grilled sandwich.",
-    preparationTime: 9,
-    tags: ["food", "sandwich", "egg"],
-  }),
-  buildItem("aroma-sandwich-peri-veg", "Peri Peri Veg Sandwich", "food", 149, {
-    foodType: "veg",
-    description: "Zesty peri peri spiced vegetable sandwich toasted crisp.",
-    preparationTime: 9,
-    tags: ["food", "sandwich", "peri peri"],
-  }),
-  buildItem("aroma-sandwich-paneer", "Paneer Sandwich", "food", 169, {
-    foodType: "veg",
-    description: "Spiced grilled paneer cubes stuffed inside toasted bread.",
-    preparationTime: 10,
-    tags: ["food", "sandwich", "paneer"],
-  }),
-  buildItem("aroma-sandwich-grill-chicken-club", "Grill Chicken Club Sandwich", "food", 169, {
-    foodType: "non-veg",
-    description: "Double-layer grilled chicken, lettuce and cheese club sandwich.",
-    preparationTime: 11,
-    tags: ["food", "sandwich", "chicken club"],
-  }),
-  buildItem("aroma-sandwich-chicken", "Chicken Sandwich", "food", 169, {
-    foodType: "non-veg",
-    description: "Tender shredded chicken tossed in creamy herbs on toasted bread.",
-    preparationTime: 10,
-    tags: ["food", "sandwich", "chicken"],
-  }),
-  buildItem("aroma-sandwich-peri-chicken", "Peri Peri Chicken Sandwich", "food", 169, {
-    foodType: "non-veg",
-    description: "Spicy peri peri chicken grilled inside golden toasted slices.",
-    preparationTime: 10,
-    tags: ["food", "sandwich", "peri peri chicken"],
-  }),
-  buildItem("aroma-sandwich-crispy-chicken", "Crispy Chicken Sandwich", "food", 169, {
-    foodType: "non-veg",
-    description: "Crunchy fried chicken tenders with cheese & lettuce.",
-    preparationTime: 10,
-    tags: ["food", "sandwich", "crispy chicken"],
-  }),
+  // Non Veg Burgers & Hot Dogs
+  buildItem("aroma-burger-chicken", "Chicken Burger", "food", 140, { subCategory: "non-veg-burgers", foodType: "non-veg", shortCode: "A185", preparationTime: 12 }),
+  buildItem("aroma-burger-classic-chicken", "Classic Chicken Burger", "food", 160, { subCategory: "non-veg-burgers", foodType: "non-veg", shortCode: "A186", preparationTime: 12 }),
+  buildItem("aroma-burger-peri-chicken", "Peri Peri Chicken Burger", "food", 160, { subCategory: "non-veg-burgers", foodType: "non-veg", shortCode: "A187", preparationTime: 12 }),
+  buildItem("aroma-burger-crispy-chicken", "Crispy Chicken Burger", "food", 160, { subCategory: "non-veg-burgers", foodType: "non-veg", shortCode: "A188", preparationTime: 12 }),
+  buildItem("aroma-burger-bbq-chicken", "B.B.Q. Chicken Burger", "food", 180, { subCategory: "non-veg-burgers", foodType: "non-veg", shortCode: "A189", preparationTime: 12 }),
+  buildItem("aroma-burger-bbq-pineapple", "B.B.Q. Pineapple Chicken Burger", "food", 200, { subCategory: "non-veg-burgers", foodType: "non-veg", shortCode: "A190", preparationTime: 14 }),
+  buildItem("aroma-hotdog-classic", "Hot Dog", "food", 60, { subCategory: "non-veg-burgers", foodType: "non-veg", shortCode: "A415", preparationTime: 8 }),
+  buildItem("aroma-hotdog-panner-chilli", "Panner Chilli Hot Dog", "food", 70, { subCategory: "non-veg-burgers", foodType: "veg", shortCode: "A416", preparationTime: 8 }),
+  buildItem("aroma-hotdog-spice-chicken", "Spice Chicken Hot Dog", "food", 80, { subCategory: "non-veg-burgers", foodType: "non-veg", shortCode: "A417", preparationTime: 8 }),
+  buildItem("aroma-hotdog-veg-manchurian", "Veg. Manchurian Hot Dog", "food", 70, { subCategory: "non-veg-burgers", foodType: "veg", shortCode: "A418", preparationTime: 8 }),
+  buildItem("aroma-hotdog-chicken-manchurian", "Chicken Manchurian Hot Dog", "food", 80, { subCategory: "non-veg-burgers", foodType: "non-veg", shortCode: "A419", preparationTime: 8 }),
 
-  // ==========================================================
-  // FOOD - RICE BOWLS, NOODLES & TEMPTING PASTA
-  // ==========================================================
-  bowlOrNoodleItem(
-    "aroma-rice-fried",
-    "Fried Rice",
-    159,
-    169,
-    219,
-    ["food", "rice bowls", "fried rice"],
-    "Popular flavoured rice made with cooked long grain rice, chopped veggies/chicken and seasonings.",
-  ),
-  bowlOrNoodleItem(
-    "aroma-rice-schezwan",
-    "Schezwan Fried Rice",
-    199,
-    219,
-    239,
-    ["food", "rice bowls", "schezwan fried rice"],
-    "Stir fried veggies/chicken, Schezwan sauce and cooked rice in high flame wok.",
-  ),
-  bowlOrNoodleItem(
-    "aroma-rice-mexican",
-    "Mexican Fried Rice",
-    199,
-    null,
-    259,
-    ["food", "rice bowls", "mexican fried rice"],
-    "Cooked rice fried with bell peppers, chilli flakes and pepper powder.",
-  ),
-  bowlOrNoodleItem(
-    "aroma-rice-aroma-spl",
-    "Aroma Spl Fried Rice",
-    219,
-    249,
-    399,
-    ["food", "rice bowls", "aroma special", "fried rice"],
-    "Classical fusion recipe made by tossing long grain rice in buttery sauces served with fried balls dipped in tangy sauces.",
-    true,
-  ),
-  bowlOrNoodleItem(
-    "aroma-noodles-hakka",
-    "Hakka Noodles",
-    139,
-    139,
-    209,
-    ["food", "noodles", "hakka"],
-    "Wok-tossed classic street-style Hakka noodles.",
-  ),
-  bowlOrNoodleItem(
-    "aroma-noodles-soft",
-    "Soft Noodles",
-    139,
-    139,
-    209,
-    ["food", "noodles", "soft noodles"],
-    "Mild & flavourful soft tossed noodles with fresh julienne veggies.",
-  ),
-  bowlOrNoodleItem(
-    "aroma-noodles-schezwan",
-    "Schezwan Noodles",
-    169,
-    199,
-    249,
-    ["food", "noodles", "schezwan"],
-    "Fiery red Schezwan wok-tossed noodles with crisp veggies.",
-  ),
-  bowlOrNoodleItem(
-    "aroma-noodles-kungfu",
-    "Kung-Fu Noodles",
-    169,
-    199,
-    269,
-    ["food", "noodles", "kung-fu"],
-    "Chef's Kung-Fu spiced wok noodles packed with bold aromatics.",
-  ),
-  buildItem("aroma-pasta-alfredo", "Classic Alfredo Pasta", "food", 219, {
-    foodType: "veg",
-    description:
-      "Reduced cream and cheesy sauce with nice aroma of garlic and celery tossed with pasta.",
-    preparationTime: 14,
-    tags: ["food", "pasta", "alfredo"],
-    customizationGroups: [
-      singleChoiceGroup("aroma-pasta-alfredo", "Choice", [
-        { label: "Veg", addPrice: 0 },
-        { label: "Chicken", addPrice: 30 },
-      ]),
-    ],
-  }),
-  buildItem("aroma-pasta-mac-cheese", "Mac and Cheese Pasta", "food", 249, {
-    foodType: "veg",
-    description:
-      "Elbow macaroni with chef's special cheesy sauce and cheddar cheese.",
-    preparationTime: 14,
-    tags: ["food", "pasta", "mac and cheese"],
-    customizationGroups: [
-      singleChoiceGroup("aroma-pasta-mac-cheese", "Choice", [
-        { label: "Veg", addPrice: 0 },
-        { label: "Chicken", addPrice: 30 },
-      ]),
-    ],
-  }),
-  buildItem("aroma-pasta-arabbiatta", "Pasta All Arabbiatta", "food", 249, {
-    foodType: "veg",
-    description:
-      "Pasta cooked in spicy Italian tomato sauce flavoured with garlic and dried red chilli.",
-    preparationTime: 14,
-    tags: ["food", "pasta", "arabbiatta"],
-    customizationGroups: [
-      singleChoiceGroup("aroma-pasta-arabbiatta", "Choice", [
-        { label: "Veg", addPrice: 0 },
-        { label: "Chicken", addPrice: 30 },
-      ]),
-    ],
-  }),
-  buildItem("aroma-pasta-pink-sauce", "Pink Sauce Pasta", "food", 279, {
-    foodType: "veg",
-    description: "Velvety blend of creamy Alfredo and tangy Arabbiatta sauce.",
-    preparationTime: 14,
-    tags: ["food", "pasta", "pink sauce"],
-    customizationGroups: [
-      singleChoiceGroup("aroma-pasta-pink-sauce", "Choice", [
-        { label: "Veg", addPrice: 0 },
-        { label: "Chicken", addPrice: 20 },
-      ]),
-    ],
-  }),
+  // NOODLES
+  buildItem("aroma-noodles-hakka-veg", "Hakka Noodles Veg", "food", 139, { subCategory: "noodles", foodType: "veg", shortCode: "A256", preparationTime: 14 }),
+  buildItem("aroma-noodles-hakka-egg", "Hakka Noodles Egg", "food", 159, { subCategory: "noodles", foodType: "non-veg", shortCode: "A257", preparationTime: 14 }),
+  buildItem("aroma-noodles-hakka-chicken", "Hakka Noodles Chicken", "food", 209, { subCategory: "noodles", foodType: "non-veg", shortCode: "A258", preparationTime: 14 }),
+  buildItem("aroma-noodles-soft-veg", "Soft Noodles Veg", "food", 139, { subCategory: "noodles", foodType: "veg", shortCode: "A259", preparationTime: 14 }),
+  buildItem("aroma-noodles-soft-egg", "Soft Noodles Egg", "food", 159, { subCategory: "noodles", foodType: "non-veg", shortCode: "A260", preparationTime: 14 }),
+  buildItem("aroma-noodles-soft-chicken", "Soft Noodles Chicken", "food", 209, { subCategory: "noodles", foodType: "non-veg", shortCode: "A261", preparationTime: 14 }),
+  buildItem("aroma-noodles-schezwan-veg", "Schezwan Noodles Veg", "food", 169, { subCategory: "noodles", foodType: "veg", shortCode: "A262", preparationTime: 14 }),
+  buildItem("aroma-noodles-schezwan-egg", "Schezwan Noodles Egg", "food", 199, { subCategory: "noodles", foodType: "non-veg", shortCode: "A263", preparationTime: 14 }),
+  buildItem("aroma-noodles-schezwan-chicken", "Schezwan Noodles Chicken", "food", 249, { subCategory: "noodles", foodType: "non-veg", shortCode: "A264", preparationTime: 14 }),
+  buildItem("aroma-noodles-kungfu-veg", "Kung Fu Noodles Veg", "food", 169, { subCategory: "noodles", foodType: "veg", shortCode: "A265", preparationTime: 14 }),
+  buildItem("aroma-noodles-kungfu-egg", "Kung Fu Noodles Egg", "food", 199, { subCategory: "noodles", foodType: "non-veg", shortCode: "A266", preparationTime: 14 }),
+  buildItem("aroma-noodles-kungfu-chicken", "Kung Fu Noodles Chicken", "food", 269, { subCategory: "noodles", foodType: "non-veg", shortCode: "A267", preparationTime: 14 }),
 
-  // ==========================================================
-  // EXISTING COMPATIBILITY ITEMS (PRESERVED FOR LIVE ORDERS)
-  // ==========================================================
-  buildItem("drink-coke-001", "Chilled Coke", "drinks", 60, {
-    description: "Refreshing chilled soft drink.",
-    preparationTime: 2,
-    tags: ["drinks", "cold", "coke"],
-  }),
-  buildItem("drink-milkshake-001", "Chocolate Milkshake", "drinks", 129, {
-    description: "Rich and creamy chocolate milkshake served chilled.",
-    preparationTime: 5,
-    tags: ["drinks", "milkshake", "chocolate"],
-  }),
-  buildItem("dessert-icecream-001", "Chocolate Ice Cream", "desserts", 89, {
-    description: "Creamy chocolate ice cream served as a refreshing dessert.",
-    preparationTime: 2,
-    tags: ["desserts", "ice cream", "chocolate"],
-  }),
-  buildItem("food-fries-001", "Loaded French Fries", "snacks", 99, {
-    foodType: "veg",
-    description: "Crispy fries served with our special Aroma Bakery sauce.",
-    preparationTime: 7,
-    tags: ["snacks", "fries"],
-  }),
+  // Pizza (Regular & Jumbo sizes + Extra Cheese add-on, matching CSV shortCodes & exact rates)
+  pizzaItem("aroma-pizza-margherita", "Margherita Pizza", "veg", 199, 279, { shortCode: "A194" }),
+  pizzaItem("aroma-pizza-golden-veg", "Golden Veg Pizza", "veg", 199, 279, { shortCode: "A195" }),
+  pizzaItem("aroma-pizza-indi-tandoori-paneer", "Indi Tandoori Paneer Pizza", "veg", 220, 300, { shortCode: "A196" }),
+  pizzaItem("aroma-pizza-cheese", "Cheese Pizza", "veg", 229, 299, { shortCode: "A197" }),
+  pizzaItem("aroma-pizza-gold-corn", "Gold Corn Pizza", "veg", 229, 309, { shortCode: "A198" }),
+  pizzaItem("aroma-pizza-faide-paneer", "Faide Paneer Pizza", "veg", 239, 329, { shortCode: "A199" }),
+  pizzaItem("aroma-pizza-spicy-fries", "Spicy French Fries Pizza", "veg", 259, 359, { shortCode: "A200" }),
+  pizzaItem("aroma-pizza-aroma-special", "Aroma Special Pizza", "veg", 299, 360, { shortCode: "A201", isTodaysSpecial: true }),
+  buildItem("aroma-pizza-extra-cheese", "Extra Cheese", "food", 40, { subCategory: "pizza", foodType: "veg", shortCode: "A202", preparationTime: 5 }),
+  pizzaItem("aroma-pizza-bbq-chicken", "BBQ Chicken Pizza", "non-veg", 239, 299, { extraCheeseRegular: 50, extraCheeseJumbo: 70 }),
+  pizzaItem("aroma-pizza-chilly-chicken", "Chilly Chicken Pizza", "non-veg", 239, 299, { shortCode: "A204", extraCheeseRegular: 50, extraCheeseJumbo: 70 }),
+  pizzaItem("aroma-pizza-delight-chicken", "Delight Chicken Pizza", "non-veg", 239, 299, { shortCode: "A205", extraCheeseRegular: 50, extraCheeseJumbo: 70 }),
+  pizzaItem("aroma-pizza-indi-tikka", "Indi Chicken Tikka Pizza", "non-veg", 259, 319, { shortCode: "A206", extraCheeseRegular: 50, extraCheeseJumbo: 70 }),
+  pizzaItem("aroma-pizza-chicken-overload", "Chicken Overload Pizza", "non-veg", 279, 319, { shortCode: "A207", extraCheeseRegular: 50, extraCheeseJumbo: 70 }),
+  pizzaItem("aroma-pizza-aroma-spl-chicken", "Aroma Spl. Pizza", "non-veg", 299, 359, { shortCode: "A208", extraCheeseRegular: 50, extraCheeseJumbo: 70, isTodaysSpecial: true }),
+
+  // Rice Bowls
+  buildItem("aroma-rice-fried-veg", "Fried Rice Veg", "food", 159, { subCategory: "rice-bowls", foodType: "veg", shortCode: "A245", preparationTime: 14 }),
+  buildItem("aroma-rice-fried-egg", "Fried Rice Egg", "food", 169, { subCategory: "rice-bowls", foodType: "non-veg", shortCode: "A246", preparationTime: 14 }),
+  buildItem("aroma-rice-fried-chicken", "Fried Rice Chicken", "food", 219, { subCategory: "rice-bowls", foodType: "non-veg", shortCode: "A247", preparationTime: 14 }),
+  buildItem("aroma-rice-schezwan-veg", "Schezwan Fried Rice Veg", "food", 199, { subCategory: "rice-bowls", foodType: "veg", shortCode: "A248", preparationTime: 14 }),
+  buildItem("aroma-rice-schezwan-egg", "Schezwan Fried Rice Egg", "food", 219, { subCategory: "rice-bowls", foodType: "non-veg", shortCode: "A249", preparationTime: 14 }),
+  buildItem("aroma-rice-schezwan-chicken", "Schezwan Fried Rice Chicken", "food", 239, { subCategory: "rice-bowls", foodType: "non-veg", shortCode: "A250", preparationTime: 14 }),
+  buildItem("aroma-rice-mexican-veg", "Mexican Fried Rice Veg", "food", 199, { subCategory: "rice-bowls", foodType: "veg", shortCode: "A251", preparationTime: 14 }),
+  buildItem("aroma-rice-mexican-chicken", "Mexican Fried Rice Chicken", "food", 259, { subCategory: "rice-bowls", foodType: "non-veg", shortCode: "A252", preparationTime: 14 }),
+  buildItem("aroma-rice-aroma-spl-veg", "Aroma Spl Fries Rice Veg", "food", 219, { subCategory: "rice-bowls", foodType: "veg", shortCode: "A253", preparationTime: 15 }),
+  buildItem("aroma-rice-aroma-spl-egg", "Aroma Spl Fries Rice Egg", "food", 249, { subCategory: "rice-bowls", foodType: "non-veg", shortCode: "A254", preparationTime: 15 }),
+  buildItem("aroma-rice-aroma-spl-chicken", "Aroma Spl Fries Rice Chicken", "food", 299, { subCategory: "rice-bowls", foodType: "non-veg", shortCode: "A255", preparationTime: 15, isTodaysSpecial: true }),
+
+  // Sandwiches
+  buildItem("aroma-sandwich-veg-grill", "Veg Grill Sandwich", "food", 100, { subCategory: "sandwiches", foodType: "veg", shortCode: "A235", preparationTime: 10 }),
+  buildItem("aroma-sandwich-veg-club", "Veg Club Sandwich", "food", 129, { subCategory: "sandwiches", foodType: "veg", shortCode: "A236", preparationTime: 10 }),
+  buildItem("aroma-sandwich-loaded-veg", "Loaded Veg Sandwich", "food", 149, { subCategory: "sandwiches", foodType: "veg", shortCode: "A237", preparationTime: 10 }),
+  buildItem("aroma-sandwich-egg", "Egg Sandwich", "food", 149, { subCategory: "sandwiches", foodType: "non-veg", shortCode: "A238", preparationTime: 10 }),
+  buildItem("aroma-sandwich-peri-veg", "Peri Peri Veg Sandwich", "food", 149, { subCategory: "sandwiches", foodType: "veg", shortCode: "A239", preparationTime: 10 }),
+  buildItem("aroma-sandwich-paneer", "Paneer Sandwich", "food", 169, { subCategory: "sandwiches", foodType: "veg", shortCode: "A240", preparationTime: 10 }),
+  buildItem("aroma-sandwich-grill-chicken-club", "Garill Chicken Club Sandwich", "food", 169, { subCategory: "sandwiches", foodType: "non-veg", shortCode: "A241", preparationTime: 12 }),
+  buildItem("aroma-sandwich-chicken", "Chicken Sandwich", "food", 169, { subCategory: "sandwiches", foodType: "non-veg", shortCode: "A242", preparationTime: 12 }),
+  buildItem("aroma-sandwich-peri-chicken", "Peri Peri Chicken Sandwich", "food", 169, { subCategory: "sandwiches", foodType: "non-veg", shortCode: "A243", preparationTime: 12 }),
+  buildItem("aroma-sandwich-crispy-chicken", "Crispy Chicken Sandwich", "food", 169, { subCategory: "sandwiches", foodType: "non-veg", shortCode: "A244", preparationTime: 12 }),
+
+  // Sea Food Starters
+  buildItem("aroma-seafood-apollo-fish", "Apollo Fish", "food", 359, { subCategory: "sea-food-starters", foodType: "non-veg", shortCode: "A233", preparationTime: 16 }),
+  buildItem("aroma-seafood-butter-garlic-prawns", "Butter Garlic Prawns", "food", 359, { subCategory: "sea-food-starters", foodType: "non-veg", shortCode: "A234", preparationTime: 16 }),
+
+  // Sizzlers & Non Veg Sizzlers
+  buildItem("aroma-sizzler-veg-delight", "Veg Delight Sizzler", "food", 279, { subCategory: "sizzlers", foodType: "veg", shortCode: "A226", preparationTime: 18 }),
+  buildItem("aroma-sizzler-veg-shashlik", "Veg Shashlik Sizzler", "food", 279, { subCategory: "sizzlers", foodType: "veg", shortCode: "A227", preparationTime: 18 }),
+  buildItem("aroma-sizzler-cottage-cheese", "Cottage Cheese Sizzler", "food", 279, { subCategory: "sizzlers", foodType: "veg", shortCode: "A228", preparationTime: 18 }),
+  buildItem("aroma-sizzler-spicy-chicken", "Spicy Chicken Sizzler", "food", 299, { subCategory: "non-veg-sizzlers", foodType: "non-veg", shortCode: "A229", preparationTime: 18 }),
+  buildItem("aroma-sizzler-cajun-chicken", "Cajun Chicken Sizzler", "food", 299, { subCategory: "non-veg-sizzlers", foodType: "non-veg", shortCode: "A230", preparationTime: 18 }),
+  buildItem("aroma-sizzler-pink-pepper", "Pink Pepper Sizzler", "food", 299, { subCategory: "non-veg-sizzlers", foodType: "non-veg", shortCode: "A231", preparationTime: 18 }),
+
+  // Tempting Pasta
+  buildItem("aroma-pasta-alfredo-veg", "Classic Alfredo Pasta Veg", "food", 219, { subCategory: "tempting-pasta", foodType: "veg", shortCode: "A268", preparationTime: 14 }),
+  buildItem("aroma-pasta-alfredo-chicken", "Classic Alfredo Pasta Chicken", "food", 249, { subCategory: "tempting-pasta", foodType: "non-veg", shortCode: "A269", preparationTime: 15 }),
+  buildItem("aroma-pasta-mac-cheese-veg", "Mac and Cheese Pasta Veg", "food", 249, { subCategory: "tempting-pasta", foodType: "veg", shortCode: "A270", preparationTime: 14 }),
+  buildItem("aroma-pasta-mac-cheese-chicken", "Mac and Cheese Pasta Chicken", "food", 279, { subCategory: "tempting-pasta", foodType: "non-veg", shortCode: "A271", preparationTime: 15 }),
+  buildItem("aroma-pasta-arabbiatta-veg", "Pasta All Arrabbiatta Veg", "food", 249, { subCategory: "tempting-pasta", foodType: "veg", shortCode: "A272", preparationTime: 14 }),
+  buildItem("aroma-pasta-arabbiatta-chicken", "Pasta All Arrabbiatta Chicken", "food", 279, { subCategory: "tempting-pasta", foodType: "non-veg", shortCode: "A273", preparationTime: 15 }),
+  buildItem("aroma-pasta-pink-sauce-veg", "Pink Sauce Pasta Veg", "food", 249, { subCategory: "tempting-pasta", foodType: "veg", shortCode: "A274", preparationTime: 14 }),
+  buildItem("aroma-pasta-pink-sauce-chicken", "Pink Sauce Pasta Chicken", "food", 299, { subCategory: "tempting-pasta", foodType: "non-veg", shortCode: "A275", preparationTime: 15 }),
 ];

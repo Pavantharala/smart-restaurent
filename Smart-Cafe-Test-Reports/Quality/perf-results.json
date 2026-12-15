@@ -1,0 +1,42 @@
+[
+  {
+    "route": "/",
+    "httpStatus": 200,
+    "ttfbMs": 17,
+    "domContentLoadedMs": 1573,
+    "loadMs": 1577,
+    "failedRequests": 0
+  },
+  {
+    "route": "/menu",
+    "httpStatus": 200,
+    "ttfbMs": 5,
+    "domContentLoadedMs": 1705,
+    "loadMs": 1712,
+    "failedRequests": 0
+  },
+  {
+    "route": "/reserve-table",
+    "httpStatus": 200,
+    "ttfbMs": 7,
+    "domContentLoadedMs": 1626,
+    "loadMs": 1634,
+    "failedRequests": 0
+  },
+  {
+    "route": "/track",
+    "httpStatus": 200,
+    "ttfbMs": 8,
+    "domContentLoadedMs": 2102,
+    "loadMs": 2105,
+    "failedRequests": 0
+  },
+  {
+    "route": "/login",
+    "httpStatus": 200,
+    "ttfbMs": 14,
+    "domContentLoadedMs": 1201,
+    "loadMs": 1204,
+    "failedRequests": 0
+  }
+]

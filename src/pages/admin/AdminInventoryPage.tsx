@@ -19,14 +19,21 @@ import {
 import { useMenu } from "../../context/MenuContext";
 import { useInventory } from "../../context/InventoryContext";
 import { useSettings } from "../../context/SettingsContext";
-import { formatCategoryName } from "../../data/categories";
+import {
+  buildCustomCategoryInfo,
+  CUSTOM_CATEGORY_OPTION,
+  formatCategoryName,
+  getAllMenuCategories,
+  normalizeCategorySlug,
+  supportsFoodTypeCategory,
+} from "../../data/categories";
 import { formatCurrency } from "../../utils/formatCurrency";
 import type {
   InventoryItem,
   InventoryMovementType,
   InventoryUnit,
 } from "../../types/Inventory";
-import type { MenuItem } from "../../types/Menu";
+import type { FoodType, MenuItem } from "../../types/Menu";
 
 import "./AdminInventoryPage.css";
 
@@ -90,8 +97,8 @@ function formatMovementLabel(type: InventoryMovementType): string {
 }
 
 export default function AdminInventoryPage() {
-  const { menuItems } = useMenu();
-  const { settings } = useSettings();
+  const { menuItems, addMenuItem, updateMenuItem } = useMenu();
+  const { settings, updateSettings } = useSettings();
   const {
     inventoryMap,
     inventoryLogs,
@@ -110,6 +117,8 @@ export default function AdminInventoryPage() {
 
   // Configure modal state
   const [configItem, setConfigItem] = useState<MenuItem | null>(null);
+  const [configCategory, setConfigCategory] = useState("bakery");
+  const [configCustomCategory, setConfigCustomCategory] = useState("");
   const [configTrack, setConfigTrack] = useState(true);
   const [configStockQty, setConfigStockQty] = useState("20");
   const [configThreshold, setConfigThreshold] = useState("5");
@@ -118,6 +127,20 @@ export default function AdminInventoryPage() {
   const [configNotes, setConfigNotes] = useState("");
   const [configError, setConfigError] = useState("");
   const [configSaving, setConfigSaving] = useState(false);
+
+  // Quick Add Product + Stock modal state
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [newPrice, setNewPrice] = useState("");
+  const [newCategory, setNewCategory] = useState("bakery");
+  const [newCustomCategory, setNewCustomCategory] = useState("");
+  const [newFoodType, setNewFoodType] = useState<FoodType>("veg");
+  const [newStockQty, setNewStockQty] = useState("25");
+  const [newThreshold, setNewThreshold] = useState("5");
+  const [newUnit, setNewUnit] = useState<InventoryUnit>("pcs");
+  const [newCostPrice, setNewCostPrice] = useState("");
+  const [addError, setAddError] = useState("");
+  const [addSaving, setAddSaving] = useState(false);
 
   // Stock movement modal state
   const [adjustItem, setAdjustItem] = useState<MenuItem | null>(null);
@@ -129,13 +152,15 @@ export default function AdminInventoryPage() {
 
   const [bannerMessage, setBannerMessage] = useState("");
 
-  const categoriesList = useMemo(() => {
-    const seen = new Set<string>();
-    for (const item of menuItems) {
-      seen.add(item.category);
-    }
-    return Array.from(seen).sort();
-  }, [menuItems]);
+  const allCategories = useMemo(
+    () => getAllMenuCategories(settings.customCategories, menuItems),
+    [settings.customCategories, menuItems],
+  );
+
+  const categoriesList = useMemo(
+    () => allCategories.map((c) => c.id),
+    [allCategories],
+  );
 
   const unifiedRows = useMemo(() => {
     const queryLower = searchTerm.trim().toLowerCase();
@@ -261,6 +286,8 @@ export default function AdminInventoryPage() {
   function openConfigModal(item: MenuItem) {
     const existing = inventoryMap.get(item.id);
     setConfigItem(item);
+    setConfigCategory(item.category);
+    setConfigCustomCategory("");
     setConfigTrack(existing ? existing.trackInventory : true);
     setConfigStockQty(String(existing ? existing.stockQuantity : 25));
     setConfigThreshold(String(existing ? existing.lowStockThreshold : 5));
@@ -270,6 +297,107 @@ export default function AdminInventoryPage() {
     );
     setConfigNotes("");
     setConfigError("");
+  }
+
+  function openAddProductModal() {
+    setNewName("");
+    setNewPrice("");
+    setNewCategory(categoriesList[0] ?? "bakery");
+    setNewCustomCategory("");
+    setNewFoodType("veg");
+    setNewStockQty("25");
+    setNewThreshold("5");
+    setNewUnit("pcs");
+    setNewCostPrice("");
+    setAddError("");
+    setAddModalOpen(true);
+  }
+
+  async function registerCustomCategoryIfNeeded(
+    selectedCat: string,
+    customRawName: string,
+  ): Promise<string> {
+    if (selectedCat !== CUSTOM_CATEGORY_OPTION) {
+      return selectedCat.trim();
+    }
+    const catInfo = buildCustomCategoryInfo(customRawName);
+    if (!catInfo) {
+      throw new Error("Please enter a valid custom category name.");
+    }
+    if (!allCategories.some((c) => c.id === catInfo.id)) {
+      await updateSettings({
+        customCategories: [...(settings.customCategories ?? []), catInfo],
+      });
+    }
+    return catInfo.id;
+  }
+
+  async function handleSaveNewProduct(event: React.FormEvent) {
+    event.preventDefault();
+    const trimmedName = newName.trim();
+    if (!trimmedName) {
+      setAddError("Product name is required.");
+      return;
+    }
+    const priceNum = Number(newPrice);
+    if (!Number.isFinite(priceNum) || priceNum < 0) {
+      setAddError("Selling price must be ₹0 or greater.");
+      return;
+    }
+    const stockNum = Math.floor(Number(newStockQty));
+    const thresholdNum = Math.floor(Number(newThreshold));
+    const costNum = newCostPrice.trim() ? Number(newCostPrice) : undefined;
+    if (!Number.isFinite(stockNum) || stockNum < 0) {
+      setAddError("Initial stock quantity must be 0 or greater.");
+      return;
+    }
+    if (!Number.isFinite(thresholdNum) || thresholdNum < 0) {
+      setAddError("Low-stock threshold must be 0 or greater.");
+      return;
+    }
+    if (costNum !== undefined && (!Number.isFinite(costNum) || costNum < 0)) {
+      setAddError("Cost price cannot be negative.");
+      return;
+    }
+
+    try {
+      setAddSaving(true);
+      setAddError("");
+      const resolvedCategory = await registerCustomCategoryIfNeeded(
+        newCategory,
+        newCustomCategory,
+      );
+      const showFoodType = supportsFoodTypeCategory(resolvedCategory);
+      const created = await addMenuItem({
+        name: trimmedName,
+        price: Math.round(priceNum * 100) / 100,
+        category: resolvedCategory,
+        ...(showFoodType ? { foodType: newFoodType } : {}),
+        isAvailable: stockNum > 0,
+        preparationTime: 10,
+      });
+      await setItemTracking({
+        menuItem: created,
+        trackInventory: true,
+        stockQuantity: stockNum,
+        lowStockThreshold: thresholdNum,
+        unit: newUnit,
+        costPrice: costNum,
+        notes: "Initial stock created in Inventory",
+      });
+      setBannerMessage(
+        `Added "${created.name}" (${formatCategoryName(resolvedCategory, settings.customCategories)}) with ${stockNum} ${newUnit} in stock.`,
+      );
+      setAddModalOpen(false);
+    } catch (error) {
+      setAddError(
+        error instanceof Error
+          ? error.message
+          : "Could not add product to inventory.",
+      );
+    } finally {
+      setAddSaving(false);
+    }
   }
 
   function openAdjustModal(item: MenuItem, mode: AdjustMode) {
@@ -314,8 +442,19 @@ export default function AdminInventoryPage() {
     try {
       setConfigSaving(true);
       setConfigError("");
+      const resolvedCategory = await registerCustomCategoryIfNeeded(
+        configCategory,
+        configCustomCategory,
+      );
+
+      let targetItem = configItem;
+      if (resolvedCategory && resolvedCategory !== configItem.category) {
+        await updateMenuItem(configItem.id, { category: resolvedCategory });
+        targetItem = { ...configItem, category: resolvedCategory };
+      }
+
       await setItemTracking({
-        menuItem: configItem,
+        menuItem: targetItem,
         trackInventory: configTrack,
         stockQuantity: stockNum,
         lowStockThreshold: thresholdNum,
@@ -324,7 +463,7 @@ export default function AdminInventoryPage() {
         notes: configNotes,
       });
       setBannerMessage(
-        `Saved inventory configuration for "${configItem.name}".`,
+        `Saved inventory configuration for "${configItem.name}" (${formatCategoryName(resolvedCategory, settings.customCategories)}).`,
       );
       setConfigItem(null);
     } catch (error) {
@@ -487,6 +626,14 @@ export default function AdminInventoryPage() {
         </div>
 
         <div className="admin-inventory-actions-row">
+          <button
+            type="button"
+            className="inv-btn primary"
+            onClick={openAddProductModal}
+          >
+            <Plus size={15} />
+            Add Product &amp; Category
+          </button>
           <Link to="/admin/billing" className="inv-btn" style={{ textDecoration: "none" }}>
             <ReceiptText size={15} />
             Counter Billing
@@ -986,6 +1133,38 @@ export default function AdminInventoryPage() {
           <form className="inventory-modal" onSubmit={handleSaveConfig}>
             <h2>Configure Inventory: {configItem.name}</h2>
 
+            <div className="inventory-modal-field">
+              <label>Product Category *</label>
+              <select
+                value={configCategory}
+                onChange={(event) => {
+                  setConfigCategory(event.target.value);
+                  if (event.target.value !== CUSTOM_CATEGORY_OPTION) {
+                    setConfigCustomCategory("");
+                  }
+                }}
+              >
+                {allCategories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+                <option value={CUSTOM_CATEGORY_OPTION}>
+                  + Add New Category...
+                </option>
+              </select>
+              {configCategory === CUSTOM_CATEGORY_OPTION && (
+                <input
+                  type="text"
+                  required
+                  style={{ marginTop: "6px" }}
+                  placeholder="Enter new category name (e.g., Dry Fruits, Beverages)"
+                  value={configCustomCategory}
+                  onChange={(event) => setConfigCustomCategory(event.target.value)}
+                />
+              )}
+            </div>
+
             <label
               style={{
                 display: "flex",
@@ -1090,6 +1269,174 @@ export default function AdminInventoryPage() {
                 disabled={configSaving}
               >
                 {configSaving ? "Saving..." : "Save Configuration"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ADD NEW PRODUCT + CUSTOM CATEGORY MODAL */}
+      {addModalOpen && (
+        <div className="inventory-modal-backdrop" role="dialog" aria-modal="true">
+          <form className="inventory-modal" onSubmit={handleSaveNewProduct}>
+            <h2>Add New Product &amp; Category</h2>
+
+            <div className="inventory-modal-grid">
+              <div className="inventory-modal-field">
+                <label>Product Name *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g., Badam Milk Bottle"
+                  value={newName}
+                  onChange={(event) => setNewName(event.target.value)}
+                />
+              </div>
+
+              <div className="inventory-modal-field">
+                <label>Selling Price (₹) *</label>
+                <input
+                  type="number"
+                  required
+                  min={0}
+                  step="0.01"
+                  placeholder="0.00"
+                  value={newPrice}
+                  onChange={(event) => setNewPrice(event.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="inventory-modal-grid">
+              <div className="inventory-modal-field">
+                <label>Category *</label>
+                <select
+                  value={newCategory}
+                  onChange={(event) => {
+                    setNewCategory(event.target.value);
+                    if (event.target.value !== CUSTOM_CATEGORY_OPTION) {
+                      setNewCustomCategory("");
+                    }
+                  }}
+                >
+                  {allCategories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
+                  <option value={CUSTOM_CATEGORY_OPTION}>
+                    + Add New Category...
+                  </option>
+                </select>
+                {newCategory === CUSTOM_CATEGORY_OPTION && (
+                  <input
+                    type="text"
+                    required
+                    style={{ marginTop: "6px" }}
+                    placeholder="Enter new category (e.g., Juices, Packing Boxes)"
+                    value={newCustomCategory}
+                    onChange={(event) => setNewCustomCategory(event.target.value)}
+                  />
+                )}
+              </div>
+
+              {supportsFoodTypeCategory(
+                newCategory === CUSTOM_CATEGORY_OPTION
+                  ? normalizeCategorySlug(newCustomCategory)
+                  : newCategory,
+              ) && (
+                <div className="inventory-modal-field">
+                  <label>Food Type</label>
+                  <select
+                    value={newFoodType}
+                    onChange={(event) =>
+                      setNewFoodType(event.target.value as FoodType)
+                    }
+                  >
+                    <option value="veg">Veg</option>
+                    <option value="non-veg">Non-Veg</option>
+                  </select>
+                </div>
+              )}
+            </div>
+
+            <div className="inventory-modal-grid">
+              <div className="inventory-modal-field">
+                <label>Initial Stock Quantity *</label>
+                <input
+                  type="number"
+                  required
+                  min={0}
+                  step={1}
+                  value={newStockQty}
+                  onChange={(event) => setNewStockQty(event.target.value)}
+                />
+              </div>
+
+              <div className="inventory-modal-field">
+                <label>Low-Stock Warning Level *</label>
+                <input
+                  type="number"
+                  required
+                  min={0}
+                  step={1}
+                  value={newThreshold}
+                  onChange={(event) => setNewThreshold(event.target.value)}
+                />
+              </div>
+            </div>
+
+            <div className="inventory-modal-grid">
+              <div className="inventory-modal-field">
+                <label>Unit</label>
+                <select
+                  value={newUnit}
+                  onChange={(event) =>
+                    setNewUnit(event.target.value as InventoryUnit)
+                  }
+                >
+                  {UNITS.map((unit) => (
+                    <option key={unit} value={unit}>
+                      {unit}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="inventory-modal-field">
+                <label>Unit Cost Price (Optional ₹)</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="0.01"
+                  placeholder="Optional cost"
+                  value={newCostPrice}
+                  onChange={(event) => setNewCostPrice(event.target.value)}
+                />
+              </div>
+            </div>
+
+            {addError && (
+              <div className="inventory-modal-error" role="alert">
+                {addError}
+              </div>
+            )}
+
+            <div className="inventory-modal-footer">
+              <button
+                type="button"
+                className="inv-btn"
+                onClick={() => setAddModalOpen(false)}
+                disabled={addSaving}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="inv-btn primary"
+                disabled={addSaving}
+              >
+                {addSaving ? "Adding..." : "Save New Product"}
               </button>
             </div>
           </form>

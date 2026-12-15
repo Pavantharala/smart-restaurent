@@ -267,6 +267,14 @@ service cloud.firestore {
           && request.resource.data.totalAmount == resource.data.totalAmount;
       }
 
+      function unchangedOrderAmountsAndStatus() {
+        return request.resource.data.paymentStatus == resource.data.paymentStatus
+          && request.resource.data.type == resource.data.type
+          && request.resource.data.subtotal == resource.data.subtotal
+          && request.resource.data.taxAmount == resource.data.taxAmount
+          && request.resource.data.totalAmount == resource.data.totalAmount;
+      }
+
       function validNewAdditionalBatch(batch) {
         return batch.paymentMethod in ["upi", "counter"]
           && batch.totalAmount is number
@@ -362,11 +370,20 @@ service cloud.firestore {
         && request.resource.data.ownerUid == resource.data.ownerUid
         && !(resource.data.status in ["completed", "cancelled"])
         && accountNotDisabled()
-        && unchangedOrderFinancials()
+        && unchangedOrderAmountsAndStatus()
+        && (
+          request.resource.data.paymentMethod == resource.data.paymentMethod
+          || (
+            resource.data.paymentStatus == "pending"
+            && resource.data.paymentMethod == "counter"
+            && request.resource.data.paymentMethod == "upi"
+          )
+        )
         && request.resource.data.status == resource.data.status
         && request.resource.data.items == resource.data.items
-        && request.resource.data.additionalBatches == resource.data.additionalBatches
+        && request.resource.data.get("additionalBatches", []) == resource.data.get("additionalBatches", [])
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          "paymentMethod",
           "paymentReference",
           "paymentVerificationStatus",
           "paymentSubmittedAt",

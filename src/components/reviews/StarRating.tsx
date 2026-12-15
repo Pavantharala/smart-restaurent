@@ -15,7 +15,7 @@ export default function StarRating({
 }: StarRatingProps) {
   return (
     <span
-      role={interactive ? "radiogroup" : undefined}
+      role={interactive ? "radiogroup" : "img"}
       aria-label={interactive ? "Select star rating" : `${value} out of 5 stars`}
       style={{
         display: "inline-flex",

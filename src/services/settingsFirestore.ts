@@ -14,6 +14,32 @@ import type { CafeSettings } from "../types/Settings";
 const SETTINGS_COLLECTION = "settings";
 const SETTINGS_DOCUMENT = "public";
 
+/** Recursively strip `undefined` fields so Firestore setDoc never rejects optional fields. */
+function removeUndefinedFields<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value
+      .filter((entry) => entry !== undefined)
+      .map((entry) => removeUndefinedFields(entry)) as T;
+  }
+
+  if (
+    value !== null &&
+    typeof value === "object" &&
+    (Object.getPrototypeOf(value) === Object.prototype ||
+      Object.getPrototypeOf(value) === null)
+  ) {
+    const cleaned: Record<string, unknown> = {};
+    Object.entries(value as Record<string, unknown>).forEach(([key, entry]) => {
+      if (entry !== undefined) {
+        cleaned[key] = removeUndefinedFields(entry);
+      }
+    });
+    return cleaned as T;
+  }
+
+  return value;
+}
+
 export interface FirestoreSettingsDocument {
   settings: CafeSettings;
   updatedBy?: string;
@@ -81,7 +107,7 @@ export async function savePublicSettings(
   );
 
   await setDoc(settingsRef, {
-    settings,
+    settings: removeUndefinedFields(settings),
     updatedBy: adminUid,
     updatedAt: serverTimestamp(),
   });

@@ -738,10 +738,6 @@ export default function ProductDetailsPage() {
               {itemCount}{" "}
               {itemCount === 1 ? "item" : "items"} in your cart
             </strong>
-
-            <span>
-              View your cart and checkout
-            </span>
           </div>
 
           <div className="product-details-cart-bar-action">

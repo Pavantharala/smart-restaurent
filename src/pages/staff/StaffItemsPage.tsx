@@ -23,8 +23,11 @@ import StaffReasonModal, {
   type StaffReasonResult,
 } from "../../components/security/StaffReasonModal";
 import {
+  buildCustomCategoryInfo,
+  CUSTOM_CATEGORY_OPTION,
   formatCategoryName,
   getAllMenuCategories,
+  normalizeCategorySlug,
   supportsFoodTypeCategory,
 } from "../../data/categories";
 import {
@@ -65,6 +68,7 @@ interface ItemDraftForm {
   price: string;
   originalPrice: string;
   category: string;
+  customCategoryName: string;
   subCategory: string;
   foodType: FoodType;
   description: string;
@@ -85,7 +89,8 @@ const EMPTY_DRAFT: ItemDraftForm = {
   validityExpiresOn: "",
   price: "",
   originalPrice: "",
-  category: "food",
+  category: "bakery",
+  customCategoryName: "",
   subCategory: "",
   foodType: "veg",
   description: "",
@@ -208,7 +213,7 @@ export default function StaffItemsPage() {
     toggleMenuItemAvailability,
   } = useMenu();
   const { getInventoryForItem, setItemTracking, adjustStock } = useInventory();
-  const { settings } = useSettings();
+  const { settings, updateSettings } = useSettings();
 
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [availabilityFilter, setAvailabilityFilter] =
@@ -399,6 +404,7 @@ export default function StaffItemsPage() {
       originalPrice:
         item.originalPrice !== undefined ? String(item.originalPrice) : "",
       category: item.category,
+      customCategoryName: "",
       subCategory: item.subCategory ?? "",
       foodType: item.foodType === "non-veg" ? "non-veg" : "veg",
       description: item.description ?? "",
@@ -836,6 +842,15 @@ export default function StaffItemsPage() {
       }
     }
 
+    const resolvedCategory =
+      draft.category === CUSTOM_CATEGORY_OPTION
+        ? normalizeCategorySlug(draft.customCategoryName)
+        : draft.category.trim();
+    if (!resolvedCategory) {
+      setErrorMsg("Enter a new category name or choose an existing category.");
+      return;
+    }
+
     const parsedStock = Math.max(0, Math.floor(Number(draft.stockQuantity) || 0));
     const prevInvForCheck = draft.id ? getInventoryForItem(draft.id) : undefined;
     const isStaffDecreasingStock = Boolean(
@@ -853,8 +868,17 @@ export default function StaffItemsPage() {
 
       setIsSaving(true);
       try {
+        if (draft.category === CUSTOM_CATEGORY_OPTION && role === "admin") {
+          const newCat = buildCustomCategoryInfo(draft.customCategoryName);
+          if (newCat && !categories.some((c) => c.id === newCat.id)) {
+            await updateSettings({
+              customCategories: [...(settings.customCategories ?? []), newCat],
+            });
+          }
+        }
+
         let savedItem: MenuItem;
-        const showFoodType = supportsFoodTypeCategory(draft.category);
+        const showFoodType = supportsFoodTypeCategory(resolvedCategory);
 
         if (draft.id) {
           await updateMenuItem(draft.id, {
@@ -869,7 +893,7 @@ export default function StaffItemsPage() {
               parsedOriginal !== undefined
                 ? Math.round(parsedOriginal * 100) / 100
                 : undefined,
-            category: draft.category,
+            category: resolvedCategory,
             subCategory: draft.subCategory.trim() || undefined,
             ...(showFoodType ? { foodType: draft.foodType } : {}),
             description: draft.description.trim() || undefined,
@@ -885,7 +909,7 @@ export default function StaffItemsPage() {
             validityFrom: trimmedValidityFrom,
             validityExpiresOn: trimmedValidityExpiresOn,
             price: Math.round(parsedPrice * 100) / 100,
-            category: draft.category,
+            category: resolvedCategory,
             isAvailable: resolvedAvailability,
           };
         } else {
@@ -901,7 +925,7 @@ export default function StaffItemsPage() {
               parsedOriginal !== undefined
                 ? Math.round(parsedOriginal * 100) / 100
                 : undefined,
-            category: draft.category,
+            category: resolvedCategory,
             subCategory: draft.subCategory.trim() || undefined,
             ...(showFoodType ? { foodType: draft.foodType } : {}),
             description: draft.description.trim() || undefined,
@@ -1603,7 +1627,13 @@ export default function StaffItemsPage() {
                   className="spos-input"
                   value={draft.category}
                   onChange={(e) =>
-                    setDraft((prev) => ({ ...prev, category: e.target.value }))
+                    setDraft((prev) => ({
+                      ...prev,
+                      category: e.target.value,
+                      ...(e.target.value !== CUSTOM_CATEGORY_OPTION
+                        ? { customCategoryName: "" }
+                        : {}),
+                    }))
                   }
                 >
                   {categories.map((cat) => (
@@ -1611,7 +1641,26 @@ export default function StaffItemsPage() {
                       {cat.name}
                     </option>
                   ))}
+                  <option value={CUSTOM_CATEGORY_OPTION}>
+                    + Add New Category...
+                  </option>
                 </select>
+                {draft.category === CUSTOM_CATEGORY_OPTION && (
+                  <input
+                    type="text"
+                    required
+                    className="spos-input"
+                    style={{ marginTop: "6px" }}
+                    placeholder="Enter new category (e.g., Dry Fruits, Beverages)"
+                    value={draft.customCategoryName}
+                    onChange={(e) =>
+                      setDraft((prev) => ({
+                        ...prev,
+                        customCategoryName: e.target.value,
+                      }))
+                    }
+                  />
+                )}
               </label>
 
               {supportsFoodTypeCategory(draft.category) ? (

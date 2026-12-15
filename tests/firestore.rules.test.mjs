@@ -787,3 +787,113 @@ test("Public orderTrack allows exact get by ID, denies list, and blocks PII writ
     }),
   );
 });
+
+test("RBAC enforces Admin-only settings and user role isolation", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, "users", "admin-user"), {
+      role: "admin",
+      active: true,
+    });
+    await setDoc(doc(db, "users", "staff-user"), {
+      role: "staff",
+      active: true,
+    });
+    await setDoc(doc(db, "settings", "public"), {
+      settings: { restaurantName: "Aroma Bakery", restaurantOpen: true },
+    });
+  });
+
+  const customerDb = testEnv.authenticatedContext("cust-1").firestore();
+  const staffDb = testEnv.authenticatedContext("staff-user").firestore();
+  const adminDb = testEnv.authenticatedContext("admin-user").firestore();
+
+  // Customer & Staff cannot alter restaurant settings
+  await assertFails(
+    setDoc(doc(customerDb, "settings", "public"), {
+      settings: { restaurantName: "Hacked Cafe", restaurantOpen: false },
+    }),
+  );
+  await assertFails(
+    setDoc(doc(staffDb, "settings", "public"), {
+      settings: { restaurantName: "Staff Override", restaurantOpen: false },
+    }),
+  );
+  // Staff cannot escalate own or create new user role documents
+  await assertFails(
+    setDoc(doc(staffDb, "users", "staff-user"), {
+      role: "admin",
+      active: true,
+    }),
+  );
+  await assertFails(
+    setDoc(doc(customerDb, "users", "cust-1"), {
+      role: "admin",
+      active: true,
+    }),
+  );
+  // Admin CAN update public settings and manage another staff account
+  await assertSucceeds(
+    setDoc(doc(adminDb, "settings", "public"), {
+      settings: { restaurantName: "Aroma Bakery", restaurantOpen: true },
+      updatedBy: "admin-user",
+    }),
+  );
+  await assertSucceeds(
+    setDoc(doc(adminDb, "users", "kitchen-2"), {
+      role: "kitchen",
+      active: true,
+    }),
+  );
+});
+
+test("Customer can switch a pending counter order to UPI by submitting a valid UTR reference, without marking paid", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, "orders", "ARDD1526-4"), {
+      id: "ARDD1526-4",
+      ownerUid: "cust-upi",
+      customer: { name: "Dine Guest" },
+      type: "dine-in",
+      tableId: "table-1",
+      items: [
+        {
+          menuItemId: "aroma-bakery-muska-bun",
+          name: "Muska Bun",
+          unitPrice: 50,
+          quantity: 2,
+          prepStatus: "queued",
+        },
+      ],
+      subtotal: 100,
+      taxAmount: 5,
+      totalAmount: 105,
+      paymentMethod: "counter",
+      paymentStatus: "pending",
+      status: "confirmed",
+      createdAt: "2026-12-15T10:00:00.000Z",
+      updatedAt: "2026-12-15T10:00:00.000Z",
+    });
+  });
+
+  const customerDb = testEnv.authenticatedContext("cust-upi").firestore();
+  const orderRef = doc(customerDb, "orders", "ARDD1526-4");
+
+  await assertSucceeds(
+    updateDoc(orderRef, {
+      paymentMethod: "upi",
+      paymentReference: "UTR41234567890",
+      paymentVerificationStatus: "submitted-pending-verification",
+      paymentSubmittedAt: "2026-12-15T10:05:00.000Z",
+      updatedAt: "2026-12-15T10:05:00.000Z",
+    }),
+  );
+
+  // Customer must still be blocked from marking paymentStatus paid
+  await assertFails(
+    updateDoc(orderRef, {
+      paymentStatus: "paid",
+      updatedAt: "2026-12-15T10:06:00.000Z",
+    }),
+  );
+});

@@ -13,14 +13,20 @@
 // UPI payments remain pending until Staff/Admin verifies them.
 //
 
+import { useState } from "react";
 import { Link } from "react-router-dom";
-import { BedDouble, CheckCircle2, MapPin, Plus } from "lucide-react";
+import { QRCodeSVG } from "qrcode.react";
+import { BedDouble, CheckCircle2, CreditCard, MapPin, Plus } from "lucide-react";
 
 import { useOrder } from "../../context/OrderContext";
 import { useTable } from "../../context/TableContext";
 import { useSettings } from "../../context/SettingsContext";
 import { formatCurrency } from "../../utils/formatCurrency";
 import { buildOrderMoreUrl } from "../../utils/addToOrderUrl";
+import {
+  buildUpiPaymentUri,
+  canOfferUpiPayment,
+} from "../../utils/upiPayment";
 import { isItemUnavailableOrCancelled } from "../../utils/orderCancellation";
 import { useRoomQrSession } from "../../utils/roomQrSession";
 import ItemPrepBadge from "../../components/orders/ItemPrepBadge";
@@ -176,12 +182,19 @@ function OrderCard({
   getTableById,
   restaurantName,
   settings,
+  onSubmitPaymentReference,
 }: {
   order: ReturnType<typeof useOrder>["orders"][number];
   getTableById: ReturnType<typeof useTable>["getTableById"];
   restaurantName: string;
   settings: ReturnType<typeof useSettings>["settings"];
+  onSubmitPaymentReference: ReturnType<typeof useOrder>["submitPaymentReference"];
 }) {
+  const [showUpiBox, setShowUpiBox] = useState(false);
+  const [upiRefInput, setUpiRefInput] = useState("");
+  const [submittingRef, setSubmittingRef] = useState(false);
+  const [refFeedback, setRefFeedback] = useState("");
+
   // Find the table associated with this order.
   const table = order.tableId
     ? getTableById(order.tableId)
@@ -196,14 +209,6 @@ function OrderCard({
 
   const paymentText = getPaymentLabel(order.paymentStatus);
 
-  // UPI PAYMENT CONFIGURATION
-  // Check that the restaurant has enabled UPI
-  // and entered a valid UPI ID.
-  const validUpiId =
-    /^[A-Za-z0-9._-]{2,100}@[A-Za-z0-9.-]{2,64}$/.test(
-      settings.upiId.trim(),
-    );
-
   const activeBatches = (order.additionalBatches ?? []).filter(
     (b) => b.status !== "cancelled",
   );
@@ -217,28 +222,46 @@ function OrderCard({
   const combinedPendingDue =
     Math.round((originalPendingDue + batchesPendingDue) * 100) / 100;
 
-  // Only allow payment for valid, pending,
-  // non-cancelled orders with a positive combined balance.
-  const canPayByUpi =
-    settings.upiPaymentsEnabled &&
-    validUpiId &&
-    order.status !== "cancelled" &&
-    combinedPendingDue > 0 &&
-    (order.paymentMethod === "upi" ||
-      activeBatches.some(
-        (b) => b.paymentStatus !== "paid" && b.paymentMethod === "upi",
-      ));
+  // Allow Pay via UPI on any pending, non-cancelled order whenever UPI is enabled.
+  const canPayByUpi = canOfferUpiPayment({
+    pendingAmount: combinedPendingDue,
+    orderStatus: order.status,
+    settings,
+  });
 
   // Generate ONE combined UPI payment link covering original + unpaid batches.
   const upiPaymentUri = canPayByUpi
-    ? `upi://pay?${new URLSearchParams({
-        pa: settings.upiId.trim(),
-        pn: settings.upiPayeeName.trim(),
-        am: combinedPendingDue.toFixed(2),
-        cu: "INR",
-        tn: `Order ${order.id}`,
-      }).toString()}`
+    ? buildUpiPaymentUri({
+        upiId: settings.upiId,
+        payeeName: settings.upiPayeeName.trim() || restaurantName,
+        amount: combinedPendingDue,
+        note: `Order ${order.id}`,
+      })
     : "";
+
+  async function handleCardUpiRefSubmit() {
+    const trimmed = upiRefInput.trim();
+    if (trimmed.length < 4) {
+      setRefFeedback("Enter a valid 4+ character UPI UTR / reference.");
+      return;
+    }
+    setSubmittingRef(true);
+    setRefFeedback("");
+    try {
+      await onSubmitPaymentReference({
+        orderId: order.id,
+        reference: trimmed,
+        targetType: activeBatches.length > 0 ? "combined" : "original",
+      });
+      setRefFeedback("UTR submitted for staff verification.");
+    } catch (err) {
+      setRefFeedback(
+        err instanceof Error ? err.message : "Could not submit UTR right now.",
+      );
+    } finally {
+      setSubmittingRef(false);
+    }
+  }
 
   const { date, time } = formatOrderDate(order.createdAt);
 
@@ -489,10 +512,28 @@ function OrderCard({
         )}
 
         {/* UPI PAYMENT */}
-        {canPayByUpi && upiPaymentUri && (
-          <a href={upiPaymentUri}>
-            Pay Now / Open UPI App
-          </a>
+        {canPayByUpi && (
+          <button
+            type="button"
+            onClick={() => setShowUpiBox((current) => !current)}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "10px 16px",
+              borderRadius: "999px",
+              border: "1px solid #d1c4be",
+              background: showUpiBox ? "#231a15" : "#fdf1eb",
+              color: showUpiBox ? "#ffffff" : "#231a15",
+              font: "inherit",
+              fontSize: "13px",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            <CreditCard size={15} />
+            {showUpiBox ? "Hide UPI QR" : `Pay via UPI (${formatCurrency(combinedPendingDue)})`}
+          </button>
         )}
 
         {/* ORDER DETAILS */}
@@ -505,6 +546,127 @@ function OrderCard({
 
       </div>
 
+      {canPayByUpi && showUpiBox && (
+        <div
+          style={{
+            marginTop: "14px",
+            padding: "14px",
+            borderRadius: "14px",
+            border: "1px solid #e2d5ce",
+            background: "#fff8f5",
+            display: "grid",
+            gap: "10px",
+          }}
+        >
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "14px", alignItems: "center" }}>
+            {settings.upiQrImage ? (
+              <img
+                src={settings.upiQrImage}
+                alt="Restaurant UPI QR"
+                style={{
+                  width: "110px",
+                  height: "110px",
+                  borderRadius: "10px",
+                  border: "1px solid #cbd5e1",
+                  objectFit: "contain",
+                  background: "#ffffff",
+                }}
+              />
+            ) : upiPaymentUri ? (
+              <div
+                style={{
+                  padding: "6px",
+                  borderRadius: "10px",
+                  background: "#ffffff",
+                  border: "1px solid #cbd5e1",
+                }}
+              >
+                <QRCodeSVG value={upiPaymentUri} size={104} level="M" />
+              </div>
+            ) : null}
+
+            <div style={{ fontSize: "13px", color: "#201b17", display: "grid", gap: "4px" }}>
+              <strong>{settings.upiPayeeName || restaurantName}</strong>
+              {settings.upiId && (
+                <span>
+                  UPI ID: <code>{settings.upiId}</code>
+                </span>
+              )}
+              <span>
+                Payable Due: <strong>{formatCurrency(combinedPendingDue)}</strong>
+              </span>
+              {upiPaymentUri && (
+                <a
+                  href={upiPaymentUri}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    width: "fit-content",
+                    marginTop: "4px",
+                    padding: "7px 14px",
+                    borderRadius: "999px",
+                    background: "#231a15",
+                    color: "#ffffff",
+                    fontSize: "12px",
+                    fontWeight: 700,
+                    textDecoration: "none",
+                  }}
+                >
+                  <CreditCard size={14} />
+                  Open UPI App
+                </a>
+              )}
+            </div>
+          </div>
+
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <input
+              type="text"
+              value={upiRefInput || order.paymentReference || ""}
+              onChange={(event) => {
+                setUpiRefInput(event.target.value);
+                setRefFeedback("");
+              }}
+              placeholder="Enter UPI UTR / Reference"
+              maxLength={80}
+              style={{
+                flex: "1 1 180px",
+                padding: "8px 10px",
+                borderRadius: "8px",
+                border: "1px solid #cbd5e1",
+                font: "inherit",
+                fontSize: "13px",
+                background: "#ffffff",
+              }}
+            />
+            <button
+              type="button"
+              disabled={submittingRef}
+              onClick={() => void handleCardUpiRefSubmit()}
+              style={{
+                padding: "8px 14px",
+                borderRadius: "8px",
+                border: "1px solid #231a15",
+                background: "#231a15",
+                color: "#ffffff",
+                font: "inherit",
+                fontSize: "12px",
+                fontWeight: 700,
+                cursor: "pointer",
+              }}
+            >
+              {submittingRef ? "Submitting..." : "Submit UTR"}
+            </button>
+          </div>
+          {refFeedback && (
+            <p style={{ margin: 0, fontSize: "12px", fontWeight: 600, color: "#92400e" }}>
+              {refFeedback}
+            </p>
+          )}
+        </div>
+      )}
+
     </article>
   );
 }
@@ -512,7 +674,7 @@ function OrderCard({
 // CUSTOMER ORDERS PAGE
 export default function OrdersPage() {
   // Read the existing orders.
-  const { orders } = useOrder();
+  const { orders, submitPaymentReference } = useOrder();
 
   // Read the current restaurant branding and payment settings.
   const { settings } = useSettings();
@@ -670,6 +832,7 @@ export default function OrdersPage() {
                 getTableById={getTableById}
                 restaurantName={settings.restaurantName}
                 settings={settings}
+                onSubmitPaymentReference={submitPaymentReference}
               />
             ))}
           </div>
@@ -703,6 +866,7 @@ export default function OrdersPage() {
                 getTableById={getTableById}
                 restaurantName={settings.restaurantName}
                 settings={settings}
+                onSubmitPaymentReference={submitPaymentReference}
               />
             ))}
           </div>

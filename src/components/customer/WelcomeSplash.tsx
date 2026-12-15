@@ -101,12 +101,12 @@ export default function WelcomeSplash({ skip = false }: WelcomeSplashProps) {
           <Sparkles size={13} />
         </div>
 
-        <h1 className="welcome-splash-title">Aroma Bakers</h1>
+        <h1 className="welcome-splash-title">Aroma Sweets &amp; Bakery</h1>
 
         <div className="welcome-splash-divider" aria-hidden="true" />
 
         <p className="welcome-splash-tagline">
-          Aroma Sweets &amp; Bakery &bull; Fresh Food &bull; Delight
+          Artisan Bakery &bull; Handcrafted Sweets &bull; Fresh Kitchen
         </p>
 
         <div className="welcome-splash-loader" aria-hidden="true">

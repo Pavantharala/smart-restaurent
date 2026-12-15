@@ -15,6 +15,11 @@ export type PromoBannerLayoutStyle =
   | "full-bleed"
   | "compact-strip";
 
+export type PromoBannerTransitionStyle =
+  | "slide"
+  | "fade"
+  | "zoom";
+
 export interface PromoBanner {
   id: string;
   badge?: string;
@@ -25,6 +30,7 @@ export interface PromoBanner {
   ctaLink?: string;
   imageUrl?: string;
   theme?: PromoBannerTheme;
+  textColor?: string;
   layoutStyle?: PromoBannerLayoutStyle;
   active: boolean;
   sortOrder?: number;
@@ -140,5 +146,6 @@ export interface CafeSettings {
   promoBannerAutoSlide?: boolean;
   promoBannerIntervalSeconds?: number;
   promoBannerDefaultStyle?: PromoBannerLayoutStyle;
+  promoBannerTransition?: PromoBannerTransitionStyle;
   promoBanners?: PromoBanner[];
 }

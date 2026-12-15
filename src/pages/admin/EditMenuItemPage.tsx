@@ -299,10 +299,9 @@ function EditMenuItemForm({
     setForm((previous) => ({
       ...previous,
       category,
-      foodType:
-        category === "drinks" || category === "desserts"
-          ? undefined
-          : previous.foodType ?? "veg",
+      foodType: !supportsFoodTypeCategory(category)
+        ? undefined
+        : previous.foodType ?? "veg",
     }));
   };
 

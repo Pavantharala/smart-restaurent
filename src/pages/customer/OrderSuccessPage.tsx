@@ -26,6 +26,10 @@ import { useTable } from "../../context/TableContext";
 import { useSettings } from "../../context/SettingsContext";
 import { formatCurrency } from "../../utils/formatCurrency";
 import { buildOrderMoreUrl } from "../../utils/addToOrderUrl";
+import {
+  buildUpiPaymentUri,
+  canOfferUpiPayment,
+} from "../../utils/upiPayment";
 import OrderStatusTracker from "../../components/orders/OrderStatusTracker";
 import ItemPrepBadge from "../../components/orders/ItemPrepBadge";
 
@@ -36,8 +40,11 @@ export default function OrderSuccessPage() {
 
   const [showPayment, setShowPayment] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
+  const [upiRefInput, setUpiRefInput] = useState("");
+  const [submittingUpiRef, setSubmittingUpiRef] = useState(false);
+  const [upiRefMessage, setUpiRefMessage] = useState("");
 
-  const { getOrderById } = useOrder();
+  const { getOrderById, submitPaymentReference } = useOrder();
   const { getTableById } = useTable();
   const { settings } = useSettings();
 
@@ -68,42 +75,58 @@ export default function OrderSuccessPage() {
 
   const upiOrderId = order?.id ?? "";
 
-  const upiPaymentUri = useMemo(() => {
-    if (!upiOrderId) {
-      return "";
-    }
-
-    const validUpiId =
-      /^[A-Za-z0-9._-]{2,100}@[A-Za-z0-9.-]{2,64}$/.test(
-        settings.upiId.trim(),
-      );
-
-    if (
-      !settings.upiPaymentsEnabled ||
-      !validUpiId ||
-      !Number.isFinite(combinedPendingDue) ||
-      combinedPendingDue <= 0
-    ) {
-      return "";
-    }
-
-    const parameters = new URLSearchParams({
-      pa: settings.upiId.trim(),
-      pn: settings.upiPayeeName.trim() || settings.restaurantName,
-      am: combinedPendingDue.toFixed(2),
-      cu: "INR",
-      tn: `Smart Cafe ${upiOrderId}`,
+  const canPayWithUpi =
+    Boolean(order) &&
+    canOfferUpiPayment({
+      pendingAmount: combinedPendingDue,
+      orderStatus: order?.status ?? "",
+      settings,
     });
 
-    return `upi://pay?${parameters.toString()}`;
+  const upiPaymentUri = useMemo(() => {
+    if (!upiOrderId || !canPayWithUpi) {
+      return "";
+    }
+
+    return buildUpiPaymentUri({
+      upiId: settings.upiId,
+      payeeName: settings.upiPayeeName.trim() || settings.restaurantName,
+      amount: combinedPendingDue,
+      note: `Smart Cafe ${upiOrderId}`,
+    });
   }, [
     upiOrderId,
+    canPayWithUpi,
     combinedPendingDue,
-    settings.upiPaymentsEnabled,
     settings.upiId,
     settings.upiPayeeName,
     settings.restaurantName,
   ]);
+
+  async function handleSubmitSuccessUpiRef() {
+    if (!order) return;
+    const trimmed = upiRefInput.trim();
+    if (trimmed.length < 4) {
+      setUpiRefMessage("Please enter a valid 4+ character UPI UTR / reference.");
+      return;
+    }
+    setSubmittingUpiRef(true);
+    setUpiRefMessage("");
+    try {
+      await submitPaymentReference({
+        orderId: order.id,
+        reference: trimmed,
+        targetType: activeBatches.length > 0 ? "combined" : "original",
+      });
+      setUpiRefMessage("UTR submitted for staff verification.");
+    } catch (err) {
+      setUpiRefMessage(
+        err instanceof Error ? err.message : "Could not submit UTR right now.",
+      );
+    } finally {
+      setSubmittingUpiRef(false);
+    }
+  }
 
   const handleCopyOrderId = async (id: string) => {
     try {
@@ -162,16 +185,8 @@ export default function OrderSuccessPage() {
 
   const table = order.tableId ? getTableById(order.tableId) : undefined;
 
-  const canPayWithUpi =
-    combinedPendingDue > 0 &&
-    (order.paymentMethod === "upi" ||
-      activeBatches.some(
-        (b) => b.paymentStatus !== "paid" && b.paymentMethod === "upi",
-      )) &&
-    settings.upiPaymentsEnabled;
-
   const needsCounterPayment =
-    combinedPendingDue > 0 && !canPayWithUpi && order.paymentMethod === "counter";
+    combinedPendingDue > 0 && order.paymentMethod === "counter";
 
   const canOrderMore =
     order.status !== "completed" &&
@@ -362,10 +377,11 @@ export default function OrderSuccessPage() {
             {/* UPI PAYMENT */}
             {canPayWithUpi && (
               <section className="order-success-payment-box">
-                <h3>Complete UPI Payment</h3>
+                <h3>Pay via UPI</h3>
                 <p>
-                  Pay directly using UPI and show the confirmation to cafe
-                  staff.
+                  Pay {formatCurrency(combinedPendingDue)} directly via any UPI
+                  app and submit your transaction reference (UTR) for staff
+                  verification.
                 </p>
 
                 <div>
@@ -416,6 +432,49 @@ export default function OrderSuccessPage() {
                           <ArrowRight size={15} />
                         </a>
                       </div>
+                    )}
+
+                    <div
+                      style={{
+                        display: "flex",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                        width: "100%",
+                        marginTop: "6px",
+                      }}
+                    >
+                      <input
+                        type="text"
+                        value={upiRefInput || order.paymentReference || ""}
+                        onChange={(event) => {
+                          setUpiRefInput(event.target.value);
+                          setUpiRefMessage("");
+                        }}
+                        placeholder="Enter UPI UTR / Reference"
+                        maxLength={80}
+                        style={{
+                          flex: "1 1 180px",
+                          padding: "8px 10px",
+                          borderRadius: "8px",
+                          border: "1px solid #cbd5e1",
+                          font: "inherit",
+                          fontSize: "13px",
+                          background: "#ffffff",
+                        }}
+                      />
+                      <button
+                        type="button"
+                        className="success-btn-secondary"
+                        disabled={submittingUpiRef}
+                        onClick={() => void handleSubmitSuccessUpiRef()}
+                      >
+                        {submittingUpiRef ? "Submitting..." : "Submit UTR"}
+                      </button>
+                    </div>
+                    {upiRefMessage && (
+                      <p style={{ margin: "4px 0 0", fontSize: "12px", fontWeight: 600 }}>
+                        {upiRefMessage}
+                      </p>
                     )}
                   </div>
                 )}

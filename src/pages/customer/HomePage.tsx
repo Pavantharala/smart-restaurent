@@ -45,7 +45,7 @@ export default function HomePage() {
   const { menuItems } = useMenu();
   const { isItemOrderable } = useInventory();
   const { settings } = useSettings();
-  const { winner, prizes } = useLuckyDraw();
+  const { winner, prizes, config } = useLuckyDraw();
   const { orders } = useOrder();
   const roomSession = useRoomQrSession();
   const storeAvailability = getStoreAvailabilityStatus(settings);
@@ -167,9 +167,9 @@ export default function HomePage() {
           </h1>
 
           <p className="home-v2-hero-description">
-            Freshly baked sweets, sizzling starters, milkshakes, pizzas and
-            exciting games. Everything you love at Aroma Sweets &amp; Bakery,
-            brought together in one place.
+            Freshly baked breads, pastries, custom cakes, handcrafted sweets,
+            sizzling starters, and table games. Everything you love at Aroma
+            Sweets &amp; Bakery, brought together in one place.
           </p>
 
           <div className="home-v2-hero-actions">
@@ -252,15 +252,16 @@ export default function HomePage() {
               autoSlide={settings.promoBannerAutoSlide ?? true}
               intervalSeconds={settings.promoBannerIntervalSeconds ?? 5}
               defaultLayoutStyle={settings.promoBannerDefaultStyle}
+              transitionStyle={settings.promoBannerTransition}
             />
           </section>
         )}
 
       {/* =====================================================
-          LUCKY DRAW WINNER ANNOUNCEMENT
+          LUCKY DRAW ANNOUNCEMENT & WINNER SHOWCASE
       ===================================================== */}
 
-      {showWinnerBanner && winner && (
+      {showWinnerBanner && winner ? (
         <section
           className="home-v2-winner-section"
           aria-label="Official Lucky Draw Winner"
@@ -337,7 +338,73 @@ export default function HomePage() {
             </Link>
           </div>
         </section>
-      )}
+      ) : settings.luckyDrawEnabled ? (
+        <section
+          className="home-v2-winner-section"
+          aria-label="Lucky Draw Announcement"
+        >
+          <div className="home-v2-winner-card">
+            <div className="home-v2-winner-glow" aria-hidden="true" />
+
+            <div className="home-v2-winner-medallion" aria-hidden="true">
+              <Trophy size={30} strokeWidth={1.8} />
+            </div>
+
+            <div className="home-v2-winner-body">
+              <div className="home-v2-winner-eyebrow">
+                <Sparkles size={13} />
+                <span>
+                  LUCKY DRAW ANNOUNCEMENT •{" "}
+                  {settings.restaurantName.toUpperCase()}
+                </span>
+                <span className="home-v2-winner-yours-tag">Live Now</span>
+              </div>
+
+              <h2>
+                {settings.luckyDrawAnnouncementTitle?.trim() ||
+                  (featuredPrize
+                    ? `Win ${featuredPrize.name} in Our Lucky Draw!`
+                    : `Join the ${settings.restaurantName} Lucky Draw!`)}
+              </h2>
+
+              <p style={{ margin: "6px 0 0", opacity: 0.92 }}>
+                {settings.luckyDrawAnnouncementMessage?.trim() ||
+                  `Place an eligible ₹${config.minimumSubtotal.toLocaleString("en-IN")}+ order and enter your Order ID after completion for a chance to win exciting prizes.`}
+              </p>
+
+              <div className="home-v2-winner-meta">
+                <div className="home-v2-winner-ticket">
+                  <span>Minimum Order</span>
+                  <strong>
+                    ₹{config.minimumSubtotal.toLocaleString("en-IN")}+
+                  </strong>
+                </div>
+
+                {featuredPrize && (
+                  <div className="home-v2-winner-detail">
+                    <span>Grand Prize</span>
+                    <strong>{featuredPrize.name}</strong>
+                  </div>
+                )}
+
+                <div className="home-v2-winner-detail">
+                  <span>Entries</span>
+                  <strong>
+                    {config.endDate
+                      ? `Open till ${config.endDate}`
+                      : "Open Now"}
+                  </strong>
+                </div>
+              </div>
+            </div>
+
+            <Link to="/lucky-draw" className="home-v2-winner-cta">
+              Enter Lucky Draw
+              <ArrowRight size={17} />
+            </Link>
+          </div>
+        </section>
+      ) : null}
 
       {/* =====================================================
           TODAY'S SPECIAL (ADMIN-MANAGED)

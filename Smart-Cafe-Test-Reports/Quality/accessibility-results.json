@@ -1,0 +1,14 @@
+[
+  {
+    "route": "/",
+    "violations": 0,
+    "criticalOrSerious": 0,
+    "details": []
+  },
+  {
+    "route": "/track",
+    "violations": 0,
+    "criticalOrSerious": 0,
+    "details": []
+  }
+]

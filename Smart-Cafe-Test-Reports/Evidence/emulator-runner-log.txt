@@ -1,0 +1,229 @@
+i  emulators: Starting emulators: auth, firestore
+i  emulators: Detected demo project ID "demo-smart-cafe", emulated services will use a demo configuration and attempts to access non-emulated services for this project will fail.
+i  firestore: Firestore Emulator logging to firestore-debug.log
++  firestore: Firestore Emulator was started in standard edition.
++  firestore: Firestore Emulator UI websocket is running on 9150.
+i  Running script: node scripts/run-emulator-suites.mjs
+
+[QA Emulator Runner] 1/2 Running Firestore Rules Unit Tests...
+✔ Legacy gaming rooms cannot be read (13288.6424ms)
+✔ Legacy gaming game state cannot be read (296.5ms)
+[2026-12-15T18:23:24.000Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c557428 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+false for 'create' @ L1497, false for 'update' @ L1497
+✔ New gaming rooms cannot be created (183.5683ms)
+[2026-12-15T18:23:24.214Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c55742a error. Code: 7 Message: 7 PERMISSION_DENIED: 
+false for 'update' @ L1497
+✔ Legacy gaming rooms cannot be updated (211.6703ms)
+✔ Customer can enter their own completed paid order (516.1346ms)
+[2026-12-15T18:23:24.962Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c55742f error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L769:24 for 'create' @ L769, false for 'create' @ L1497, false for 'update' @ L771, false for 'update' @ L1497, false for 'create' @ L769, false for 'create' @ L1497
+✔ Customer cannot enter another customer's order (232.8083ms)
+[2026-12-15T18:23:25.448Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c557431 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L769:24 for 'create' @ L769, false for 'create' @ L1497, false for 'update' @ L771, false for 'update' @ L1497, false for 'update' @ L771, false for 'update' @ L1497
+✔ Duplicate Lucky Draw entries cannot be created (493.5724ms)
+[2026-12-15T18:23:25.811Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c557433 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+false for 'update' @ L771, false for 'update' @ L1497
+✔ Customer cannot change an existing Lucky Draw entry (353.5635ms)
+[2026-12-15T18:23:26.168Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c557435 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+false for 'delete' @ L771, false for 'delete' @ L1497
+✔ Customer cannot delete a Lucky Draw entry (357.6488ms)
+✔ Customer can read the active Lucky Draw campaign (205.2712ms)
+[2026-12-15T18:23:26.578Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c557439 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L685:32 for 'create' @ L685, false for 'create' @ L1497, evaluation error at L685:32 for 'update' @ L685, false for 'update' @ L1497, false for 'update' @ L685, false for 'update' @ L1497
+✔ Customer cannot create or change a Lucky Draw campaign (203.5624ms)
+✔ Admin can update the active Lucky Draw campaign (262.8385ms)
+[2026-12-15T18:23:27.109Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c55743e error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L769:24 for 'create' @ L769, false for 'create' @ L1497, false for 'update' @ L771, false for 'update' @ L1497, false for 'create' @ L769, false for 'create' @ L1497
+✔ Customer cannot submit an incorrect ticket count (267.749ms)
+[2026-12-15T18:23:27.360Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c557440 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L769:24 for 'create' @ L769, false for 'create' @ L1497, false for 'update' @ L771, false for 'update' @ L1497, false for 'create' @ L769, false for 'create' @ L1497
+✔ Customer cannot submit an incorrect eligible subtotal (252.075ms)
+✔ Customer can read the official Lucky Draw winner (620.0817ms)
+[2026-12-15T18:23:28.353Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c557447 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L550:32 for 'create' @ L550, false for 'create' @ L1497, evaluation error at L550:32 for 'update' @ L550, false for 'update' @ L1497, false for 'create' @ L550, false for 'create' @ L1497
+✔ Customer cannot create the official winner (371.7753ms)
+✔ Admin can create the official winner once (633.9501ms)
+[2026-12-15T18:23:29.395Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c55744d error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L550:32 for 'update' @ L550, false for 'update' @ L1497, false for 'update' @ L550, false for 'update' @ L1497
+[2026-12-15T18:23:29.418Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c557450 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L577:24 for 'delete' @ L577, false for 'delete' @ L1497, false for 'delete' @ L577, false for 'delete' @ L1497
+[2026-12-15T18:23:29.444Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c55744f error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L550:32 for 'update' @ L550, false for 'update' @ L1497, false for 'update' @ L550, false for 'update' @ L1497
+✔ Customer cannot replace or delete official winner; Admin can replace or clear it (489.2316ms)
+✔ Customer can add additional items (Order More) to their own active dine-in order (345.4349ms)
+[2026-12-15T18:23:30.138Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c557456 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L550:32 for 'create' @ L550, false for 'create' @ L1497, evaluation error at L550:32 for 'update' @ L550, false for 'update' @ L1497, false for 'create' @ L550, false for 'create' @ L1497
+✔ Admin cannot announce an order without a Lucky Draw entry (314.7243ms)
+[2026-12-15T18:23:30.466Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c557458 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L310:24 for 'update' @ L310, evaluation error at L314:24 for 'update' @ L314, evaluation error at L368:24 for 'update' @ L368, evaluation error at L406:24 for 'update' @ L406, Unable to evaluate the expression as the maximum of 1000 expressions to evaluate has been reached. for 'update' @ L425, Unable to evaluate the expression as the maximum of 1000 expressions to evaluate has been reached. for 'update' @ L1497, false for 'update' @ L310, false for 'update' @ L314, false for 'update' @ L368, false for 'update' @ L406, false for 'update' @ L425, false for 'update' @ L1497
+✔ Kitchen overall status update can sync items & batches prepStatus (328.5705ms)
+[2026-12-15T18:23:30.694Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c55745a error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L310:24 for 'update' @ L310, evaluation error at L314:24 for 'update' @ L314, evaluation error at L368:24 for 'update' @ L368, evaluation error at L406:24 for 'update' @ L406, Unable to evaluate the expression as the maximum of 1000 expressions to evaluate has been reached. for 'update' @ L425, Unable to evaluate the expression as the maximum of 1000 expressions to evaluate has been reached. for 'update' @ L1497, false for 'update' @ L310, false for 'update' @ L314, false for 'update' @ L368, false for 'update' @ L406, false for 'update' @ L425, false for 'update' @ L1497
+✔ Kitchen individual item prep update can advance overall order status by one valid step (227.3145ms)
+[2026-12-15T18:23:31.086Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c55745e error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L1459:32 for 'create' @ L1459, false for 'create' @ L1497, evaluation error at L1459:32 for 'update' @ L1459, false for 'update' @ L1497, false for 'update' @ L1459, false for 'update' @ L1497
+[2026-12-15T18:23:31.193Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c55745f error. Code: 7 Message: 7 PERMISSION_DENIED: 
+false for 'create' @ L1459, false for 'create' @ L1497, false for 'update' @ L1459, false for 'update' @ L1497
+✔ Public orderTrack allows exact get by ID, denies list, and blocks PII writes (499.1411ms)
+[2026-12-15T18:23:31.374Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c557461 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L799:32 for 'create' @ L799, false for 'create' @ L1497, evaluation error at L799:32 for 'update' @ L799, false for 'update' @ L1497, false for 'update' @ L799, false for 'update' @ L1497
+[2026-12-15T18:23:31.469Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c557462 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L799:32 for 'create' @ L799, false for 'create' @ L1497, evaluation error at L799:32 for 'update' @ L799, false for 'update' @ L1497, false for 'update' @ L799, false for 'update' @ L1497
+[2026-12-15T18:23:31.511Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c557463 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+false for 'create' @ L188, false for 'create' @ L1497, false for 'update' @ L188, false for 'update' @ L1497
+[2026-12-15T18:23:31.539Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c557464 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+false for 'create' @ L188, false for 'create' @ L1497, false for 'update' @ L188, false for 'update' @ L1497
+✔ RBAC enforces Admin-only settings and user role isolation (487.947ms)
+[2026-12-15T18:23:31.940Z]  @firebase/firestore: Firestore (13.0.0): GrpcConnection RPC 'Write' stream 0x5c557467 error. Code: 7 Message: 7 PERMISSION_DENIED: 
+evaluation error at L310:24 for 'update' @ L310, evaluation error at L314:24 for 'update' @ L314, evaluation error at L368:24 for 'update' @ L368, evaluation error at L406:24 for 'update' @ L406, Unable to evaluate the expression as the maximum of 1000 expressions to evaluate has been reached. for 'update' @ L425, Unable to evaluate the expression as the maximum of 1000 expressions to evaluate has been reached. for 'update' @ L1497, false for 'update' @ L310, false for 'update' @ L314, false for 'update' @ L368, false for 'update' @ L406, false for 'update' @ L425, false for 'update' @ L1497
+✔ Customer can switch a pending counter order to UPI by submitting a valid UTR reference, without marking paid (258.8636ms)
+ℹ tests 25
+ℹ suites 0
+ℹ pass 25
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 23139.4945
+
+[QA Emulator Runner] 2/2 Running Playwright Full-Stack E2E & Accessibility Bots...
+
+Running 8 tests using 1 worker
+
+  ok 1 [chromium] › tests\e2e\customer-flows.spec.ts:37:3 › Customer End-to-End & Accessibility Flows › Customer completes full Menu -> Cart -> Takeaway Checkout -> Order Success -> Public /track flow (23.5s)
+  ok 2 [chromium] › tests\e2e\customer-flows.spec.ts:213:3 › Customer End-to-End & Accessibility Flows › Customer auxiliary routes & Mobile viewport render without horizontal overflow (19.3s)
+  ok 3 [chromium] › tests\e2e\ops-and-security.spec.ts:21:3 › Role Auth Guards, Admin, Staff POS, Kitchen & Notifications E2E › Unauthenticated users are blocked from Admin, Staff, and Kitchen routes (5.5s)
+  ok 4 [chromium] › tests\e2e\ops-and-security.spec.ts:30:3 › Role Auth Guards, Admin, Staff POS, Kitchen & Notifications E2E › Admin logs in via Auth Emulator, inspects Operations Alerts and core Admin routes (10.1s)
+  ok 5 [chromium] › tests\e2e\ops-and-security.spec.ts:67:3 › Role Auth Guards, Admin, Staff POS, Kitchen & Notifications E2E › Staff settles Quick Bill POS order and gets WhatsApp link with /track (9.1s)
+  ok 6 [chromium] › tests\e2e\ops-and-security.spec.ts:110:3 › Role Auth Guards, Admin, Staff POS, Kitchen & Notifications E2E › Kitchen staff logs in and accesses live KDS and Kitchen Notifications (5.7s)
+  ok 7 [chromium] › tests\e2e\server-and-performance.spec.ts:38:3 › Server Health, Asset Integrity & Performance › Routes respond 200 OK with clean load timings and zero broken assets (17.3s)
+  ok 8 [chromium] › tests\e2e\server-and-performance.spec.ts:92:3 › Server Health, Asset Integrity & Performance › Customer cart survives page refresh cleanly (9.8s)
+
+  8 passed (1.9m)
++  Script exited successfully (code 0)
+i  emulators: Shutting down emulators.
+i  firestore: Stopping Firestore Emulator
+!  Firestore Emulator has exited upon receiving signal: SIGINT
+i  auth: Stopping Authentication Emulator
+i  hub: Stopping emulator hub
+i  logging: Stopping Logging Emulator
+
+npm notice run restaurent@0.0.0 npx
+npm notice run firebase emulators:exec --project demo-smart-cafe --only auth,firestore node scripts/run-emulator-suites.mjs
+npm notice run restaurent@0.0.0 npx
+npm notice run playwright test
+[WebServer] npm notice run restaurent@0.0.0 npx
+[WebServer] npm notice run vite --host 127.0.0.1 --port 4173 --strictPort
+[WebServer] 11:53:55 pm [vite] (client) [console.warn] Couldn't load preload assets:  
+[WebServer] 11:53:57 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:53:57 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:53:57 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:53:57 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:02 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:02 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:02 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:02 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:07 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:07 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:07 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:07 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:09 pm [vite] (client) [console.warn] Couldn't load preload assets:  
+[WebServer] 11:54:17 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:17 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:17 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:17 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:19 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:19 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:19 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:19 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:21 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:21 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:21 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:21 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:23 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:23 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:23 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:23 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:24 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:24 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:24 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:24 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:25 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:25 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:25 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:25 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:27 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:27 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:27 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:27 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:28 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:28 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:28 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:28 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:32 pm [vite] (client) [console.warn] [2026-12-15T18:24:32.993Z]  @firebase/firestore: Firestore (13.0.0): WebChannelConnection RPC 'Listen' stream 0x658e83a9 transport errored. Name: undefined Message: undefined
+[WebServer] 11:54:32 pm [vite] (client) [console.error] [2026-12-15T18:24:32.999Z]  @firebase/firestore: Firestore (13.0.0): Could not reach Cloud Firestore backend. Connection failed 1 times. Most recent error: FirebaseError: [code=unavailable]: The operation could not be completed
+[WebServer] This typically indicates that your device does not have a healthy Internet connection at the moment. The client will operate in offline mode until it is able to successfully connect to the backend.
+[WebServer] 11:54:33 pm [vite] (client) [console.warn] [2026-12-15T18:24:33.908Z]  @firebase/firestore: Firestore (13.0.0): WebChannelConnection RPC 'Listen' stream 0x48d7fbe4 transport errored. Name: undefined Message: undefined
+[WebServer] 11:54:33 pm [vite] (client) [console.error] [2026-12-15T18:24:33.911Z]  @firebase/firestore: Firestore (13.0.0): Could not reach Cloud Firestore backend. Connection failed 1 times. Most recent error: FirebaseError: [code=unavailable]: The operation could not be completed
+[WebServer] This typically indicates that your device does not have a healthy Internet connection at the moment. The client will operate in offline mode until it is able to successfully connect to the backend.
+[WebServer] 11:54:33 pm [vite] (client) [console.error] [Smart Cafe] Customer authentication failed: FirebaseError: Firebase: Error (auth/network-request-failed).
+[WebServer]     at createErrorInternal (http://127.0.0.1:4173/node_modules/.vite/deps/firebase_auth.js?v=abd4d929:435:35)
+[WebServer]     at _fail (http://127.0.0.1:4173/node_modules/.vite/deps/firebase_auth.js?v=abd4d929:408:8)
+[WebServer]     at _performFetchWithErrorHandling (http://127.0.0.1:4173/node_modules/.vite/deps/firebase_auth.js?v=abd4d929:765:3)
+[WebServer]     at async _performSignInRequest (http://127.0.0.1:4173/node_modules/.vite/deps/firebase_auth.js?v=abd4d929:769:25)
+[WebServer]     at async signInAnonymously (http://127.0.0.1:4173/node_modules/.vite/deps/firebase_auth.js?v=abd4d929:4605:19)
+[WebServer]     at async http://127.0.0.1:4173/src/context/AuthContext.tsx:243:24
+[WebServer] 11:54:33 pm [vite] (client) [console.error] Smart Cafe: Guest table auth failed: FirebaseError: Firebase: Error (auth/network-request-failed).
+[WebServer]     at createErrorInternal (http://127.0.0.1:4173/node_modules/.vite/deps/firebase_auth.js?v=abd4d929:435:35)
+[WebServer]     at _fail (http://127.0.0.1:4173/node_modules/.vite/deps/firebase_auth.js?v=abd4d929:408:8)
+[WebServer]     at _performFetchWithErrorHandling (http://127.0.0.1:4173/node_modules/.vite/deps/firebase_auth.js?v=abd4d929:765:3)
+[WebServer]     at async _performSignInRequest (http://127.0.0.1:4173/node_modules/.vite/deps/firebase_auth.js?v=abd4d929:769:25)
+[WebServer]     at async signInAnonymously (http://127.0.0.1:4173/node_modules/.vite/deps/firebase_auth.js?v=abd4d929:4605:19)
+[WebServer]     at async http://127.0.0.1:4173/src/context/AuthContext.tsx:243:24
+[WebServer] 11:54:33 pm [vite] (client) [console.error] [Smart Cafe] Customer settings guest auth failed: FirebaseError: Firebase: Error (auth/network-request-failed).
+[WebServer]     at createErrorInternal (http://127.0.0.1:4173/node_modules/.vite/deps/firebase_auth.js?v=abd4d929:435:35)
+[WebServer]     at _fail (http://127.0.0.1:4173/node_modules/.vite/deps/firebase_auth.js?v=abd4d929:408:8)
+[WebServer]     at _performFetchWithErrorHandling (http://127.0.0.1:4173/node_modules/.vite/deps/firebase_auth.js?v=abd4d929:765:3)
+[WebServer]     at async _performSignInRequest (http://127.0.0.1:4173/node_modules/.vite/deps/firebase_auth.js?v=abd4d929:769:25)
+[WebServer]     at async signInAnonymously (http://127.0.0.1:4173/node_modules/.vite/deps/firebase_auth.js?v=abd4d929:4605:19)
+[WebServer]     at async http://127.0.0.1:4173/src/context/AuthContext.tsx:243:24
+[WebServer] 11:54:43 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:43 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:43 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:43 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:43 pm [vite] (client) [console.warn] [2026-12-15T18:24:43.441Z]  @firebase/firestore: Firestore (13.0.0): WebChannelConnection RPC 'Listen' stream 0x51af95cf transport errored. Name: undefined Message: undefined
+[WebServer] 11:54:43 pm [vite] (client) [console.warn] [2026-12-15T18:24:43.446Z]  @firebase/firestore: Firestore (13.0.0): WebChannelConnection RPC 'Listen' stream 0x51af95d0 transport errored. Name: undefined Message: undefined
+[WebServer] 11:54:43 pm [vite] (client) [console.error] [2026-12-15T18:24:43.448Z]  @firebase/firestore: Firestore (13.0.0): Could not reach Cloud Firestore backend. Connection failed 1 times. Most recent error: FirebaseError: [code=unavailable]: The operation could not be completed
+[WebServer] This typically indicates that your device does not have a healthy Internet connection at the moment. The client will operate in offline mode until it is able to successfully connect to the backend.
+[WebServer] 11:54:43 pm [vite] (client) [console.error] [2026-12-15T18:24:43.449Z]  @firebase/firestore: Firestore (13.0.0): Could not reach Cloud Firestore backend. Connection failed 1 times. Most recent error: FirebaseError: [code=unavailable]: The operation could not be completed
+[WebServer] This typically indicates that your device does not have a healthy Internet connection at the moment. The client will operate in offline mode until it is able to successfully connect to the backend.
+[WebServer] 11:54:44 pm [vite] (client) [console.warn] [2026-12-15T18:24:44.750Z]  @firebase/firestore: Firestore (13.0.0): WebChannelConnection RPC 'Listen' stream 0x8b03099f transport errored. Name: undefined Message: undefined
+[WebServer] 11:54:44 pm [vite] (client) [console.warn] [2026-12-15T18:24:44.751Z]  @firebase/firestore: Firestore (13.0.0): WebChannelConnection RPC 'Listen' stream 0x8b0309a0 transport errored. Name: undefined Message: undefined
+[WebServer] 11:54:44 pm [vite] (client) [console.error] [2026-12-15T18:24:44.751Z]  @firebase/firestore: Firestore (13.0.0): Could not reach Cloud Firestore backend. Connection failed 1 times. Most recent error: FirebaseError: [code=unavailable]: The operation could not be completed
+[WebServer] This typically indicates that your device does not have a healthy Internet connection at the moment. The client will operate in offline mode until it is able to successfully connect to the backend.
+[WebServer] 11:54:44 pm [vite] (client) [console.error] [2026-12-15T18:24:44.752Z]  @firebase/firestore: Firestore (13.0.0): Could not reach Cloud Firestore backend. Connection failed 1 times. Most recent error: FirebaseError: [code=unavailable]: The operation could not be completed
+[WebServer] This typically indicates that your device does not have a healthy Internet connection at the moment. The client will operate in offline mode until it is able to successfully connect to the backend.
+[WebServer] 11:54:51 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:51 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:54:51 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:54:51 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:55:06 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:55:06 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:55:06 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:55:06 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:55:09 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:55:09 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:55:09 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:55:09 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:55:12 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:55:12 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:55:12 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:55:12 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:55:25 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:55:25 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:55:25 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:55:25 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:55:27 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:55:27 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}
+[WebServer] 11:55:27 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-1","number":1,"capacity":2,"status":"available","qrToken":"qa-table-1-token","isEnabled":true}
+[WebServer] 11:55:27 pm [vite] (client) [console.warn] Smart Cafe: Skipping duplicate saved table: {"id":"table-2","number":2,"capacity":4,"status":"available","qrToken":"qa-table-2-token","isEnabled":true}

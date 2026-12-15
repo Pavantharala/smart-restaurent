@@ -23,6 +23,7 @@ import type {
   PromoBanner,
   PromoBannerLayoutStyle,
   PromoBannerTheme,
+  PromoBannerTransitionStyle,
 } from "../types/Settings";
 import {
   DEFAULT_GALLERY_CONFIG,
@@ -127,6 +128,7 @@ const DEFAULT_SETTINGS: CafeSettings = {
   promoBannerAutoSlide: true,
   promoBannerIntervalSeconds: 5,
   promoBannerDefaultStyle: "editorial-split",
+  promoBannerTransition: "slide",
   promoBanners: [
     {
       id: "promo-fresh-bakes",
@@ -148,7 +150,7 @@ const DEFAULT_SETTINGS: CafeSettings = {
       subtitle:
         "Skip the wait, play mini-games while we bake, and enter our Lucky Draw on eligible bills.",
       ctaLabel: "Book a Table",
-      ctaLink: "/reserve",
+      ctaLink: "/reserve-table",
       theme: "terracotta",
       layoutStyle: "editorial-split",
       active: true,
@@ -382,6 +384,12 @@ const VALID_BANNER_LAYOUTS: ReadonlySet<PromoBannerLayoutStyle> = new Set([
   "compact-strip",
 ]);
 
+const VALID_BANNER_TRANSITIONS: ReadonlySet<PromoBannerTransitionStyle> = new Set([
+  "slide",
+  "fade",
+  "zoom",
+]);
+
 function normalizePromoBannerLayout(
   value: unknown,
   fallback: PromoBannerLayoutStyle = "editorial-split",
@@ -389,6 +397,16 @@ function normalizePromoBannerLayout(
   return typeof value === "string" &&
     VALID_BANNER_LAYOUTS.has(value as PromoBannerLayoutStyle)
     ? (value as PromoBannerLayoutStyle)
+    : fallback;
+}
+
+function normalizePromoBannerTransition(
+  value: unknown,
+  fallback: PromoBannerTransitionStyle = "slide",
+): PromoBannerTransitionStyle {
+  return typeof value === "string" &&
+    VALID_BANNER_TRANSITIONS.has(value as PromoBannerTransitionStyle)
+    ? (value as PromoBannerTransitionStyle)
     : fallback;
 }
 
@@ -419,28 +437,33 @@ function normalizePromoBanners(raw: unknown): PromoBanner[] {
     const imageUrlRaw =
       typeof item.imageUrl === "string" ? item.imageUrl.trim() : "";
 
+    const badge =
+      typeof item.badge === "string" ? item.badge.trim().slice(0, 48) : "";
+    const subtitle =
+      typeof item.subtitle === "string" ? item.subtitle.trim().slice(0, 220) : "";
+    const promoCode =
+      typeof item.promoCode === "string"
+        ? item.promoCode.trim().toUpperCase().slice(0, 28)
+        : "";
+    const ctaLabel =
+      typeof item.ctaLabel === "string" ? item.ctaLabel.trim().slice(0, 40) : "";
+    const rawTextColor =
+      typeof item.textColor === "string" &&
+      /^#[0-9a-fA-F]{6}$/.test(item.textColor.trim())
+        ? item.textColor.trim().toLowerCase()
+        : "";
+
     normalized.push({
       id,
-      badge:
-        typeof item.badge === "string"
-          ? item.badge.trim().slice(0, 48)
-          : undefined,
+      ...(badge ? { badge } : {}),
       title,
-      subtitle:
-        typeof item.subtitle === "string"
-          ? item.subtitle.trim().slice(0, 220)
-          : undefined,
-      promoCode:
-        typeof item.promoCode === "string"
-          ? item.promoCode.trim().toUpperCase().slice(0, 28)
-          : undefined,
-      ctaLabel:
-        typeof item.ctaLabel === "string"
-          ? item.ctaLabel.trim().slice(0, 40)
-          : undefined,
-      ctaLink: ctaLinkRaw || undefined,
-      imageUrl: imageUrlRaw || undefined,
+      ...(subtitle ? { subtitle } : {}),
+      ...(promoCode ? { promoCode } : {}),
+      ...(ctaLabel ? { ctaLabel } : {}),
+      ...(ctaLinkRaw ? { ctaLink: ctaLinkRaw } : {}),
+      ...(imageUrlRaw ? { imageUrl: imageUrlRaw } : {}),
       theme: rawTheme,
+      ...(rawTextColor ? { textColor: rawTextColor } : {}),
       layoutStyle: normalizePromoBannerLayout(item.layoutStyle, "editorial-split"),
       active: typeof item.active === "boolean" ? item.active : true,
       sortOrder: Number.isFinite(Number(item.sortOrder))
@@ -838,6 +861,11 @@ function normalizeSettings(
     promoBannerDefaultStyle: normalizePromoBannerLayout(
       merged.promoBannerDefaultStyle,
       "editorial-split",
+    ),
+
+    promoBannerTransition: normalizePromoBannerTransition(
+      merged.promoBannerTransition,
+      "slide",
     ),
 
     promoBanners: normalizePromoBanners(merged.promoBanners),

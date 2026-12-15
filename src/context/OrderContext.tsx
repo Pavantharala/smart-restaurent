@@ -3059,15 +3059,13 @@ try {
         }
 
         if (targetType === "combined") {
-          const canSubmitOriginal =
-            latestOrder.paymentStatus === "pending" &&
-            latestOrder.paymentMethod === "upi";
+          const canSubmitOriginal = latestOrder.paymentStatus === "pending";
           const pendingBatches = (latestOrder.additionalBatches ?? []).filter(
             (b) => b.status !== "cancelled" && b.paymentStatus === "pending",
           );
           if (!canSubmitOriginal && pendingBatches.length === 0) {
             throw new Error(
-              "No pending UPI balance found for this order.",
+              "No pending payment balance found for this order.",
             );
           }
 
@@ -3084,8 +3082,9 @@ try {
             ...latestOrder,
             ...(canSubmitOriginal
               ? {
+                  paymentMethod: "upi" as const,
                   paymentReference: trimmedRef,
-                  paymentVerificationStatus: "submitted-pending-verification",
+                  paymentVerificationStatus: "submitted-pending-verification" as const,
                   paymentSubmittedAt: now,
                 }
               : {}),
@@ -3123,18 +3122,16 @@ try {
           };
         }
 
-        if (
-          latestOrder.paymentMethod !== "upi" ||
-          latestOrder.paymentStatus !== "pending"
-        ) {
+        if (latestOrder.paymentStatus !== "pending") {
           throw new Error(
-            "UPI reference submission is only available for pending UPI orders.",
+            "UPI reference submission is only available while order payment is pending.",
           );
         }
 
         // Security rule invariant: NEVER mark paymentStatus as paid here.
         return {
           ...latestOrder,
+          paymentMethod: "upi" as const,
           paymentReference: trimmedRef,
           paymentVerificationStatus: "submitted-pending-verification",
           paymentSubmittedAt: now,

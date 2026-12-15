@@ -4,13 +4,20 @@
 // Shared header, navigation, page content and footer.
 //
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import {
   ArrowRight,
   BedDouble,
+  CalendarDays,
   ChevronDown,
-  ShoppingBag,
+  Clock,
+  Gamepad2,
+  Gift,
+  Images,
+  PackageSearch,
+  ShoppingCart,
+  Sparkles,
   UtensilsCrossed,
 } from "lucide-react";
 
@@ -53,14 +60,60 @@ export default function CustomerLayout() {
   const [moreOpen, setMoreOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const isMoreRouteActive =
-    pathname === "/gallery" ||
-    pathname === "/track" ||
-    pathname === "/reserve-table" ||
-    pathname === "/reservations" ||
-    pathname === "/lucky-draw" ||
-    pathname === "/waiting-lounge" ||
-    pathname === "/games";
+  const moreMenuItems = useMemo(
+    () =>
+      [
+        {
+          to: "/track",
+          label: "Track Order",
+          icon: PackageSearch,
+          visible: true,
+        },
+        {
+          to: "/gallery",
+          label: "Gallery & Guide",
+          icon: Images,
+          visible: true,
+        },
+        {
+          to: "/reserve-table",
+          label: "Reserve Table",
+          icon: CalendarDays,
+          visible: settings.reservationsEnabled !== false,
+        },
+        {
+          to: "/reservations",
+          label: "My Reservations",
+          icon: Sparkles,
+          visible: settings.reservationsEnabled !== false,
+        },
+        {
+          to: "/waiting-lounge",
+          label: "Waiting Lounge",
+          icon: Clock,
+          visible: settings.waitingLoungeEnabled !== false,
+        },
+        {
+          to: "/games",
+          label: "Gaming Zone",
+          icon: Gamepad2,
+          visible: true,
+        },
+        {
+          to: "/lucky-draw",
+          label: "Lucky Draw",
+          icon: Gift,
+          visible: Boolean(settings.luckyDrawEnabled),
+        },
+      ].filter((item) => item.visible),
+    [
+      settings.reservationsEnabled,
+      settings.waitingLoungeEnabled,
+      settings.luckyDrawEnabled,
+    ],
+  );
+
+  const isMoreRouteActive = moreMenuItems.some((item) => pathname === item.to);
 
   const latestActiveOrder = orders.find(
     (order) =>
@@ -81,6 +134,14 @@ export default function CustomerLayout() {
       (order.pendingItemActionCount ?? 0) > 0,
   );
 
+  const [lastPathname, setLastPathname] = useState(pathname);
+  if (lastPathname !== pathname) {
+    setLastPathname(pathname);
+    if (moreOpen) {
+      setMoreOpen(false);
+    }
+  }
+
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
@@ -88,11 +149,9 @@ export default function CustomerLayout() {
   useEffect(() => {
     if (!moreOpen) return;
 
-    const handlePointerDown = (event: MouseEvent) => {
-      if (
-        moreMenuRef.current &&
-        !moreMenuRef.current.contains(event.target as Node)
-      ) {
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (moreMenuRef.current && !moreMenuRef.current.contains(target)) {
         setMoreOpen(false);
       }
     };
@@ -103,10 +162,10 @@ export default function CustomerLayout() {
       }
     };
 
-    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("pointerdown", handlePointerDown);
     document.addEventListener("keydown", handleKeyDown);
     return () => {
-      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("pointerdown", handlePointerDown);
       document.removeEventListener("keydown", handleKeyDown);
     };
   }, [moreOpen]);
@@ -167,15 +226,6 @@ export default function CustomerLayout() {
               <small>Sweets &amp; Bakery · Fresh Kitchen</small>
             </div>
           </Link>
-
-          <Link
-            to="/cart"
-            className="customer-header-bag"
-            aria-label={`View Cart (${itemCount} items)`}
-          >
-            <ShoppingBag size={17} />
-            <span className="customer-header-bag-count">{itemCount}</span>
-          </Link>
         </div>
 
         <nav className="customer-nav" aria-label="Customer navigation">
@@ -194,16 +244,6 @@ export default function CustomerLayout() {
             Menu
           </Link>
           <Link
-            to="/cart"
-            className={`customer-nav-cart${pathname === "/cart" || pathname === "/checkout" ? " is-active" : ""}`}
-            onClick={() => setMoreOpen(false)}
-          >
-            <span>Cart</span>
-            {itemCount > 0 && (
-              <span className="customer-nav-badge">{itemCount}</span>
-            )}
-          </Link>
-          <Link
             to="/orders"
             className={
               pathname.startsWith("/orders") || pathname.startsWith("/order-success")
@@ -213,6 +253,18 @@ export default function CustomerLayout() {
             onClick={() => setMoreOpen(false)}
           >
             Orders
+          </Link>
+          <Link
+            to="/cart"
+            aria-label={itemCount > 0 ? `Cart (${itemCount})` : "Cart"}
+            title="View Cart"
+            className={`customer-nav-cart${pathname === "/cart" || pathname === "/checkout" ? " is-active" : ""}`}
+            onClick={() => setMoreOpen(false)}
+          >
+            <ShoppingCart size={17} strokeWidth={2.1} aria-hidden="true" />
+            {itemCount > 0 && (
+              <span className="customer-nav-badge">{itemCount}</span>
+            )}
           </Link>
 
           <div className="customer-nav-more" ref={moreMenuRef}>
@@ -231,51 +283,31 @@ export default function CustomerLayout() {
             </button>
 
             {moreOpen && (
-              <div className="customer-nav-dropdown" role="menu">
-                <Link
-                  to="/track"
-                  role="menuitem"
-                  onClick={() => setMoreOpen(false)}
-                >
-                  Track Order
-                </Link>
-                <Link
-                  to="/gallery"
-                  role="menuitem"
-                  onClick={() => setMoreOpen(false)}
-                >
-                  Gallery
-                </Link>
-                <Link
-                  to="/reserve-table"
-                  role="menuitem"
-                  onClick={() => setMoreOpen(false)}
-                >
-                  Reserve
-                </Link>
-                <Link
-                  to="/reservations"
-                  role="menuitem"
-                  onClick={() => setMoreOpen(false)}
-                >
-                  My Reservations
-                </Link>
-                <Link
-                  to="/waiting-lounge"
-                  role="menuitem"
-                  onClick={() => setMoreOpen(false)}
-                >
-                  Waiting Lounge
-                </Link>
-                {settings.luckyDrawEnabled && (
-                  <Link
-                    to="/lucky-draw"
-                    role="menuitem"
-                    onClick={() => setMoreOpen(false)}
-                  >
-                    Lucky Draw
-                  </Link>
-                )}
+              <div
+                className="customer-nav-dropdown"
+                role="menu"
+                aria-label="More customer services"
+              >
+                <div className="customer-nav-dropdown-header">
+                  <span>Explore {restaurantName}</span>
+                </div>
+                {moreMenuItems.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <Link
+                      key={item.to}
+                      to={item.to}
+                      role="menuitem"
+                      className={`customer-nav-dropdown-item${
+                        pathname === item.to ? " is-active-item" : ""
+                      }`}
+                      onClick={() => setMoreOpen(false)}
+                    >
+                      <Icon size={17} strokeWidth={1.9} aria-hidden="true" />
+                      <span>{item.label}</span>
+                    </Link>
+                  );
+                })}
               </div>
             )}
           </div>

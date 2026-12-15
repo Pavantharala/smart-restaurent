@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="UTF-8"><title>Smart Cafe — Quality, Accessibility & Performance</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #fff8f5; color: #201b17; margin: 0; padding: 32px; }
+  .wrap { max-width: 960px; margin: 0 auto; display: grid; gap: 20px; }
+  .card { background: #fff; border: 1px solid #d1c4be; border-radius: 16px; padding: 22px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 14px; }
+  th, td { text-align: left; padding: 10px; border-bottom: 1px solid #f1e6e0; }
+  th { color: #6f5f56; font-size: 12px; text-transform: uppercase; }
+</style></head>
+<body><div class="wrap">
+  <div class="card">
+    <h1>Accessibility Audit (axe-core WCAG 2.0 A/AA)</h1>
+    <table>
+      <thead><tr><th>Route</th><th>Total Violations</th><th>Critical / Serious</th><th>Findings</th></tr></thead>
+      <tbody>
+        
+          <tr>
+            <td><strong>/</strong></td>
+            <td>0</td>
+            <td>0</td>
+            <td>None</td>
+          </tr>
+        
+          <tr>
+            <td><strong>/track</strong></td>
+            <td>0</td>
+            <td>0</td>
+            <td>None</td>
+          </tr>
+        
+      </tbody>
+    </table>
+  </div>
+  <div class="card">
+    <h1>Server Response &amp; Browser Load Timings</h1>
+    <table>
+      <thead><tr><th>Route</th><th>HTTP</th><th>TTFB (ms)</th><th>DOM Ready (ms)</th><th>Full Load (ms)</th><th>Failed Assets</th></tr></thead>
+      <tbody>
+        
+          <tr>
+            <td><strong>/</strong></td>
+            <td>200</td>
+            <td>17 ms</td>
+            <td>1573 ms</td>
+            <td>1577 ms</td>
+            <td>0</td>
+          </tr>
+        
+          <tr>
+            <td><strong>/menu</strong></td>
+            <td>200</td>
+            <td>5 ms</td>
+            <td>1705 ms</td>
+            <td>1712 ms</td>
+            <td>0</td>
+          </tr>
+        
+          <tr>
+            <td><strong>/reserve-table</strong></td>
+            <td>200</td>
+            <td>7 ms</td>
+            <td>1626 ms</td>
+            <td>1634 ms</td>
+            <td>0</td>
+          </tr>
+        
+          <tr>
+            <td><strong>/track</strong></td>
+            <td>200</td>
+            <td>8 ms</td>
+            <td>2102 ms</td>
+            <td>2105 ms</td>
+            <td>0</td>
+          </tr>
+        
+          <tr>
+            <td><strong>/login</strong></td>
+            <td>200</td>
+            <td>14 ms</td>
+            <td>1201 ms</td>
+            <td>1204 ms</td>
+            <td>0</td>
+          </tr>
+        
+      </tbody>
+    </table>
+  </div>
+</div></body></html>

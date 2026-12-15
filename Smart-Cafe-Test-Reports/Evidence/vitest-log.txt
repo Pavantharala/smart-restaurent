@@ -1,0 +1,4 @@
+JSON report written to C:/Users/Inno/Desktop/Smart-Restaurent/restaurent/Smart-Cafe-Test-Reports/Evidence/vitest-results.json
+
+npm notice run restaurent@0.0.0 npx
+npm notice run vitest run --reporter=json --outputFile=C:\Users\Inno\Desktop\Smart-Restaurent\restaurent\Smart-Cafe-Test-Reports\Evidence\vitest-results.json

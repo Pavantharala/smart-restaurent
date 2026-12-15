@@ -4,44 +4,128 @@
 
 .promo-carousel-section {
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  box-sizing: border-box;
 }
 
 .promo-carousel-viewport {
   position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   overflow: hidden;
+  touch-action: pan-y;
   border-radius: 22px;
   border: 1px solid #d1c4be;
   box-shadow: 0 14px 32px rgba(35, 26, 21, 0.08);
+  box-sizing: border-box;
 }
 
 .promo-carousel-track {
   display: flex;
-  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  width: 100%;
+  min-width: 0;
+  align-items: stretch;
+  transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: transform;
 }
 
 .promo-carousel-slide {
+  flex: 0 0 100%;
+  width: 100%;
   min-width: 100%;
-  flex-shrink: 0;
+  max-width: 100%;
+  display: flex;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.promo-carousel-track.transition-fade,
+.promo-carousel-track.transition-zoom {
+  display: grid;
+  grid-template-columns: 100%;
+  transition: none;
+}
+
+.promo-carousel-track.transition-fade .promo-carousel-slide,
+.promo-carousel-track.transition-zoom .promo-carousel-slide {
+  grid-area: 1 / 1;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 0.55s ease, transform 0.65s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.promo-carousel-track.transition-zoom .promo-carousel-slide {
+  transform: scale(1.03);
+}
+
+.promo-carousel-track.transition-fade .promo-carousel-slide.is-current,
+.promo-carousel-track.transition-zoom .promo-carousel-slide.is-current {
+  opacity: 1;
+  pointer-events: auto;
+  z-index: 2;
+  transform: scale(1);
+}
+
+.promo-carousel-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.18);
+  z-index: 6;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.promo-carousel-progress-bar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, #fd934c 0%, #ffe6d5 100%);
+  transform-origin: left center;
+  animation-name: promoProgressFill;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+
+.promo-carousel-progress-bar.is-paused {
+  animation-play-state: paused;
+}
+
+@keyframes promoProgressFill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
 }
 
 .promo-banner-card {
   position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   display: flex;
   align-items: stretch;
   justify-content: space-between;
   gap: 20px;
   min-height: 210px;
-  padding: 26px 54px 26px 28px;
+  padding: 26px 58px;
   overflow: hidden;
+  box-sizing: border-box;
 }
 
 .promo-banner-card.style-compact-strip {
   min-height: 112px;
-  padding: 16px 52px 16px 22px;
+  padding: 16px 58px;
   align-items: center;
 }
 
@@ -108,12 +192,14 @@
 .promo-banner-copy {
   position: relative;
   z-index: 2;
-  flex: 1;
+  flex: 1 1 0%;
+  min-width: 0;
+  max-width: 640px;
   display: flex;
   flex-direction: column;
   justify-content: center;
   gap: 10px;
-  max-width: 640px;
+  box-sizing: border-box;
 }
 
 .promo-banner-card.style-compact-strip .promo-banner-copy {
@@ -166,29 +252,31 @@
   border-color: #c96a22;
 }
 
-.promo-banner-title {
+.promo-carousel-section .promo-banner-card .promo-banner-title {
   margin: 0;
-  font-family: "Playfair Display", Georgia, serif;
+  font-family: "Fraunces", Georgia, serif;
   font-size: clamp(1.3rem, 2.5vw, 1.95rem);
   font-weight: 700;
   line-height: 1.18;
   letter-spacing: -0.015em;
+  color: var(--promo-text-color, inherit);
 }
 
-.promo-banner-card.style-compact-strip .promo-banner-title {
+.promo-carousel-section .promo-banner-card.style-compact-strip .promo-banner-title {
   font-size: clamp(1.05rem, 1.8vw, 1.32rem);
 }
 
-.promo-banner-subtitle {
+.promo-carousel-section .promo-banner-card .promo-banner-subtitle {
   margin: 0;
   font-size: 13.5px;
   line-height: 1.55;
   opacity: 0.92;
   max-width: 56ch;
+  color: var(--promo-text-color, inherit);
 }
 
-.promo-banner-card.theme-amber .promo-banner-subtitle {
-  color: #4e4541;
+.promo-carousel-section .promo-banner-card.theme-amber .promo-banner-subtitle {
+  color: var(--promo-text-color, #4e4541);
 }
 
 .promo-banner-subtitle.is-compact {
@@ -286,6 +374,32 @@
   right: 12px;
 }
 
+.promo-carousel-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.promo-carousel-mobile-arrow {
+  display: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid #d1c4be;
+  background: #ffffff;
+  color: #231a15;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 3px 10px rgba(35, 26, 21, 0.08);
+  transition: background 0.15s ease, transform 0.15s ease;
+}
+
+.promo-carousel-mobile-arrow:hover {
+  background: #fdf1eb;
+}
+
 .promo-carousel-dots {
   display: flex;
   justify-content: center;
@@ -310,36 +424,108 @@
 }
 
 @media (max-width: 760px) {
+  .promo-carousel-viewport {
+    border-radius: 18px;
+  }
+
   .promo-banner-card {
     flex-direction: column-reverse;
-    padding: 18px 18px 20px;
-    gap: 14px;
-    min-height: 180px;
+    align-items: stretch;
+    justify-content: flex-end;
+    padding: 16px 16px 18px;
+    gap: 12px;
+    min-height: 0;
   }
 
   .promo-banner-card.style-compact-strip {
-    padding: 14px 44px 14px 16px;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    min-height: 0;
+    padding: 14px 16px;
+    gap: 8px;
+  }
+
+  .promo-banner-card.style-full-bleed {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-end;
+    min-height: 215px;
+    padding: 20px 16px 18px;
+  }
+
+  .promo-banner-bleed-scrim {
+    background: linear-gradient(
+      180deg,
+      rgba(35, 26, 21, 0.25) 0%,
+      rgba(35, 26, 21, 0.72) 48%,
+      rgba(35, 26, 21, 0.94) 100%
+    );
+  }
+
+  .promo-banner-copy {
+    flex: 1 1 auto;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    gap: 8px;
+  }
+
+  .promo-carousel-section .promo-banner-card .promo-banner-title {
+    font-size: clamp(1.14rem, 5vw, 1.45rem);
+    overflow-wrap: break-word;
+    word-break: normal;
+  }
+
+  .promo-carousel-section .promo-banner-card.style-compact-strip .promo-banner-title {
+    font-size: clamp(1.02rem, 4.3vw, 1.22rem);
+  }
+
+  .promo-carousel-section .promo-banner-card .promo-banner-subtitle {
+    font-size: 13px;
+    line-height: 1.5;
+    max-width: 100%;
+    overflow-wrap: break-word;
+  }
+
+  .promo-banner-badge,
+  .promo-banner-code {
+    font-size: 10.5px;
+    padding: 4px 9px;
+  }
+
+  .promo-banner-actions {
+    margin-top: 4px;
+  }
+
+  .promo-banner-cta {
+    min-height: 40px;
+    padding: 9px 16px;
+    font-size: 12.5px;
   }
 
   .promo-banner-media {
     width: 100%;
-    height: 150px;
+    height: 155px;
+    border-radius: 13px;
   }
 
   .promo-banner-media img {
-    min-height: 150px;
+    min-height: 155px;
+    max-height: 155px;
   }
 
+  /* Move slide controls cleanly under the banner on mobile so copy & CTA are never obscured */
   .promo-carousel-arrow {
-    width: 30px;
-    height: 30px;
+    display: none;
   }
 
-  .promo-carousel-arrow.prev {
-    left: 8px;
+  .promo-carousel-mobile-arrow {
+    display: grid;
   }
 
-  .promo-carousel-arrow.next {
-    right: 8px;
+  .promo-carousel-controls {
+    justify-content: space-between;
+    padding: 0 2px;
   }
 }

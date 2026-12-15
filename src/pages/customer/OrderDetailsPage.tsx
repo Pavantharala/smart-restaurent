@@ -21,6 +21,11 @@ import ItemPrepBadge from "../../components/orders/ItemPrepBadge";
 import { formatCurrency } from "../../utils/formatCurrency";
 import { buildOrderMoreUrl } from "../../utils/addToOrderUrl";
 import {
+  buildUpiPaymentUri,
+  canOfferUpiPayment,
+  isValidUpiVpa,
+} from "../../utils/upiPayment";
+import {
   isItemPendingCustomerDecision,
   isItemUnavailableOrCancelled,
 } from "../../utils/orderCancellation";
@@ -34,6 +39,7 @@ import "./OrderDetailsPage.css";
 export default function OrderDetailsPage() {
   const { settings } = useSettings();
   const [copiedId, setCopiedId] = useState(false);
+  const [showManualUpi, setShowManualUpi] = useState(false);
   const [upiRefInputs, setUpiRefInputs] = useState<Record<string, string>>({});
   const [submittingRefKey, setSubmittingRefKey] = useState<string | null>(null);
   const [refFeedback, setRefFeedback] = useState<Record<string, string>>({});
@@ -240,10 +246,7 @@ export default function OrderDetailsPage() {
   const orderMoreUrl = buildOrderMoreUrl("/menu", { addToOrderId: order.id });
 
   // Check whether the configured UPI ID is valid.
-  const isValidUpiId =
-    /^[A-Za-z0-9._-]{2,100}@[A-Za-z0-9.-]{2,64}$/.test(
-      settings.upiId?.trim() || "",
-    );
+  const isValidUpiId = isValidUpiVpa(settings.upiId);
 
   const totalItemCount = order.items.reduce(
     (sum, item) => sum + item.quantity,
@@ -309,23 +312,24 @@ export default function OrderDetailsPage() {
     (order.paymentMethod === "upi" ||
       unpaidAdditionalBatches.some((batch) => batch.paymentMethod === "upi"));
 
-  // Pay Now generates ONE combined UPI link covering original + all unpaid batches (e.g. 100 + 129 = 229).
-  const canPayByUpi =
-    settings.upiPaymentsEnabled &&
-    isValidUpiId &&
-    order.status !== "cancelled" &&
-    combinedPendingDue > 0 &&
-    hasUpiPending;
+  const canPayByUpi = canOfferUpiPayment({
+    pendingAmount: combinedPendingDue,
+    orderStatus: order.status,
+    settings,
+  });
 
-  const upiPaymentUri = canPayByUpi
-    ? `upi://pay?${new URLSearchParams({
-        pa: settings.upiId.trim(),
-        pn: settings.upiPayeeName?.trim() || settings.restaurantName,
-        am: combinedPendingDue.toFixed(2),
-        cu: "INR",
-        tn: `Order ${order.id}`,
-      }).toString()}`
-    : "";
+  const showUpiPanel = canPayByUpi && (hasUpiPending || showManualUpi);
+
+  // Pay Now generates ONE combined UPI link covering original + all unpaid batches (e.g. 100 + 129 = 229).
+  const upiPaymentUri =
+    canPayByUpi && isValidUpiId
+      ? buildUpiPaymentUri({
+          upiId: settings.upiId,
+          payeeName: settings.upiPayeeName?.trim() || settings.restaurantName,
+          amount: combinedPendingDue,
+          note: `Order ${order.id}`,
+        })
+      : "";
 
   const latestSubmittedUpiRef =
     order.paymentReference ||
@@ -1162,15 +1166,35 @@ export default function OrderDetailsPage() {
                     gap: "12px",
                   }}
                 >
-                  <p className="order-payment-note" style={{ margin: 0 }}>
-                    {hasUpiPending
-                      ? `Scan the cafe UPI QR below or tap Pay Combined Bill (${formatCurrency(combinedPendingDue)}), then enter your transaction reference (UTR). Staff will verify receipt for the combined bill.`
-                      : `Combined counter balance due: ${formatCurrency(combinedPendingDue)}. Please pay at the cafe counter — staff will confirm receipt once collected.`}
-                  </p>
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      flexWrap: "wrap",
+                      gap: "10px",
+                    }}
+                  >
+                    <p className="order-payment-note" style={{ margin: 0, flex: "1 1 240px" }}>
+                      {showUpiPanel
+                        ? `Scan the cafe UPI QR below or tap Pay via UPI (${formatCurrency(combinedPendingDue)}), then enter your transaction reference (UTR). Staff will verify receipt for the combined bill.`
+                        : `Combined counter balance due: ${formatCurrency(combinedPendingDue)}. Pay at the cafe counter or switch to Pay via UPI right now.`}
+                    </p>
 
-                  {hasUpiPending &&
-                    settings.upiPaymentsEnabled &&
-                    combinedPendingDue > 0 && (
+                    {canPayByUpi && !hasUpiPending && (
+                      <button
+                        type="button"
+                        className="primary-button"
+                        onClick={() => setShowManualUpi((current) => !current)}
+                        style={{ width: "fit-content" }}
+                      >
+                        <CreditCard size={15} />
+                        {showManualUpi ? "Hide UPI Option" : "Pay via UPI"}
+                      </button>
+                    )}
+                  </div>
+
+                  {showUpiPanel && (
                       <>
                         <div
                           style={{

@@ -17,6 +17,7 @@ import type {
   PromoBanner,
   PromoBannerLayoutStyle,
   PromoBannerTheme,
+  PromoBannerTransitionStyle,
 } from "../../types/Settings";
 
 interface AdminPromoBannersCardProps {
@@ -97,6 +98,8 @@ export default function AdminPromoBannersCard({
   const autoSlide = settings.promoBannerAutoSlide ?? true;
   const intervalSeconds = settings.promoBannerIntervalSeconds ?? 5;
   const defaultStyle = settings.promoBannerDefaultStyle ?? "editorial-split";
+  const transitionStyle: PromoBannerTransitionStyle =
+    settings.promoBannerTransition ?? "slide";
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [badge, setBadge] = useState("");
@@ -107,6 +110,7 @@ export default function AdminPromoBannersCard({
   const [ctaLink, setCtaLink] = useState("/menu");
   const [imageUrl, setImageUrl] = useState("");
   const [theme, setTheme] = useState<PromoBannerTheme>("espresso");
+  const [textColor, setTextColor] = useState("");
   const [layoutStyle, setLayoutStyle] =
     useState<PromoBannerLayoutStyle>("editorial-split");
   const [active, setActive] = useState(true);
@@ -124,6 +128,7 @@ export default function AdminPromoBannersCard({
     setCtaLink("/menu");
     setImageUrl("");
     setTheme("espresso");
+    setTextColor("");
     setLayoutStyle(defaultStyle);
     setActive(true);
   }
@@ -138,13 +143,14 @@ export default function AdminPromoBannersCard({
     setCtaLink(banner.ctaLink ?? "/menu");
     setImageUrl(banner.imageUrl ?? "");
     setTheme(banner.theme ?? "espresso");
+    setTextColor(banner.textColor ?? "");
     setLayoutStyle(banner.layoutStyle ?? defaultStyle);
     setActive(banner.active);
     setErrorMsg("");
     setStatusMsg("");
   }
 
-  async function persistBanners(nextList: PromoBanner[], message: string) {
+  async function persistBanners(nextList: PromoBanner[], message: string): Promise<boolean> {
     setSaving(true);
     setErrorMsg("");
     setStatusMsg("");
@@ -156,9 +162,17 @@ export default function AdminPromoBannersCard({
       const ok = await onSavePromoSettings({ promoBanners: normalizedOrder });
       if (ok) {
         setStatusMsg(message);
-      } else {
-        setErrorMsg("Could not save promotional banners right now.");
+        return true;
       }
+      setErrorMsg(
+        "Could not save promotional banners right now. Ensure you are signed in as Admin and the image size is compact.",
+      );
+      return false;
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : "Could not save promotional banners right now.",
+      );
+      return false;
     } finally {
       setSaving(false);
     }
@@ -186,18 +200,29 @@ export default function AdminPromoBannersCard({
       return;
     }
 
+    const cleanedBadge = badge.trim();
+    const cleanedSubtitle = subtitle.trim();
+    const cleanedPromoCode = promoCode.trim().toUpperCase();
+    const cleanedCtaLabel = ctaLabel.trim();
+    const cleanedCtaLink = ctaLink.trim() || "/menu";
+    const cleanedImage = imageUrl.trim();
+    const cleanedTextColor = /^#[0-9a-fA-F]{6}$/.test(textColor.trim())
+      ? textColor.trim().toLowerCase()
+      : "";
+
     const nextBanner: PromoBanner = {
       id:
         editingId ??
         `promo-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-      badge: badge.trim() || undefined,
+      ...(cleanedBadge ? { badge: cleanedBadge } : {}),
       title: cleanedTitle,
-      subtitle: subtitle.trim() || undefined,
-      promoCode: promoCode.trim().toUpperCase() || undefined,
-      ctaLabel: ctaLabel.trim() || undefined,
-      ctaLink: ctaLink.trim() || "/menu",
-      imageUrl: imageUrl.trim() || undefined,
+      ...(cleanedSubtitle ? { subtitle: cleanedSubtitle } : {}),
+      ...(cleanedPromoCode ? { promoCode: cleanedPromoCode } : {}),
+      ...(cleanedCtaLabel ? { ctaLabel: cleanedCtaLabel } : {}),
+      ctaLink: cleanedCtaLink,
+      ...(cleanedImage ? { imageUrl: cleanedImage } : {}),
       theme,
+      ...(cleanedTextColor ? { textColor: cleanedTextColor } : {}),
       layoutStyle,
       active,
       sortOrder: editingId
@@ -209,13 +234,15 @@ export default function AdminPromoBannersCard({
       ? banners.map((b) => (b.id === editingId ? nextBanner : b))
       : [...banners, nextBanner];
 
-    await persistBanners(
+    const saved = await persistBanners(
       nextList,
       editingId
         ? "Promotional banner updated!"
         : "New promotional banner published!",
     );
-    resetForm();
+    if (saved) {
+      resetForm();
+    }
   }
 
   async function handleMove(index: number, direction: -1 | 1) {
@@ -333,6 +360,28 @@ export default function AdminPromoBannersCard({
             ))}
           </select>
         </label>
+
+        <label style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "12px", fontWeight: 600 }}>
+          Transition Effect
+          <select
+            value={transitionStyle}
+            onChange={(e) =>
+              void onSavePromoSettings({
+                promoBannerTransition: e.target.value as PromoBannerTransitionStyle,
+              })
+            }
+            style={{
+              padding: "7px 10px",
+              borderRadius: "8px",
+              border: "1px solid #cbd5e1",
+              background: "#fff",
+            }}
+          >
+            <option value="slide">Smooth Horizontal Slide</option>
+            <option value="fade">Soft Crossfade</option>
+            <option value="zoom">Zoom Reveal</option>
+          </select>
+        </label>
       </div>
 
       {/* Live Customer Preview */}
@@ -360,6 +409,7 @@ export default function AdminPromoBannersCard({
             autoSlide={autoSlide}
             intervalSeconds={intervalSeconds}
             defaultLayoutStyle={defaultStyle}
+            transitionStyle={transitionStyle}
           />
         </div>
       )}
@@ -605,6 +655,69 @@ export default function AdminPromoBannersCard({
               ))}
             </select>
           </label>
+
+          <div className="admin-settings-field" style={{ margin: 0 }}>
+            <span>Text Color (Optional)</span>
+            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap", paddingTop: "4px" }}>
+              {[
+                { label: "Auto", value: "" },
+                { label: "White", value: "#ffffff" },
+                { label: "Cream", value: "#ffede6" },
+                { label: "Gold", value: "#fd934c" },
+                { label: "Espresso", value: "#231a15" },
+              ].map((preset) => (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => setTextColor(preset.value)}
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    padding: "5px 9px",
+                    borderRadius: "999px",
+                    border:
+                      textColor === preset.value
+                        ? "2px solid #0f172a"
+                        : "1px solid #cbd5e1",
+                    background: "#ffffff",
+                    color: "#0f172a",
+                    fontSize: "11px",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  {preset.value && (
+                    <span
+                      style={{
+                        width: "10px",
+                        height: "10px",
+                        borderRadius: "50%",
+                        background: preset.value,
+                        border: "1px solid #94a3b8",
+                      }}
+                    />
+                  )}
+                  {preset.label}
+                </button>
+              ))}
+              <input
+                type="color"
+                aria-label="Custom banner text color"
+                value={textColor || (theme === "amber" ? "#231a15" : "#ffffff")}
+                onChange={(e) => setTextColor(e.target.value)}
+                style={{
+                  width: "34px",
+                  height: "28px",
+                  padding: "2px",
+                  borderRadius: "6px",
+                  border: "1px solid #cbd5e1",
+                  background: "#ffffff",
+                  cursor: "pointer",
+                }}
+              />
+            </div>
+          </div>
 
           <label className="admin-settings-field" style={{ margin: 0 }}>
             <span>Button Label</span>

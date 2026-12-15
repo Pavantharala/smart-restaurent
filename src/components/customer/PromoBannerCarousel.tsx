@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import {
   ArrowRight,
@@ -8,7 +8,11 @@ import {
   Tag,
 } from "lucide-react";
 
-import type { PromoBanner, PromoBannerLayoutStyle } from "../../types/Settings";
+import type {
+  PromoBanner,
+  PromoBannerLayoutStyle,
+  PromoBannerTransitionStyle,
+} from "../../types/Settings";
 import "./PromoBannerCarousel.css";
 
 interface PromoBannerCarouselProps {
@@ -17,6 +21,7 @@ interface PromoBannerCarouselProps {
   autoSlide?: boolean;
   intervalSeconds?: number;
   defaultLayoutStyle?: PromoBannerLayoutStyle;
+  transitionStyle?: PromoBannerTransitionStyle;
   compactMode?: boolean;
 }
 
@@ -30,6 +35,7 @@ export default function PromoBannerCarousel({
   autoSlide = true,
   intervalSeconds = 5,
   defaultLayoutStyle = "editorial-split",
+  transitionStyle = "slide",
   compactMode = false,
 }: PromoBannerCarouselProps) {
   const activeBanners = useMemo(
@@ -46,19 +52,19 @@ export default function PromoBannerCarousel({
 
   const count = activeBanners.length;
   const safeIndex = count > 0 ? activeIndex % count : 0;
+  const delayMs = Math.max(2000, Math.min(30000, (intervalSeconds || 5) * 1000));
 
   useEffect(() => {
     if (!enabled || !autoSlide || paused || count <= 1) {
       return undefined;
     }
 
-    const delayMs = Math.max(2000, Math.min(30000, (intervalSeconds || 5) * 1000));
     const timer = window.setInterval(() => {
       setActiveIndex((prev) => (prev + 1) % count);
     }, delayMs);
 
     return () => window.clearInterval(timer);
-  }, [enabled, autoSlide, paused, count, intervalSeconds]);
+  }, [enabled, autoSlide, paused, count, delayMs]);
 
   if (!enabled || count === 0) {
     return null;
@@ -89,21 +95,39 @@ export default function PromoBannerCarousel({
     setPaused(false);
   }
 
+  function handleTouchCancel() {
+    touchStartX.current = null;
+    setPaused(false);
+  }
+
+  const resolvedTransition = transitionStyle || "slide";
+  const isLayeredTransition =
+    resolvedTransition === "fade" || resolvedTransition === "zoom";
+
   return (
     <section
       className={`promo-carousel-section ${compactMode ? "is-compact-wrapper" : ""}`}
       aria-label="Promotional Offers"
-      onMouseEnter={() => setPaused(true)}
-      onMouseLeave={() => setPaused(false)}
+      onPointerEnter={(e) => {
+        if (e.pointerType === "mouse") setPaused(true);
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType === "mouse") setPaused(false);
+      }}
       onTouchStart={(e) => handleTouchStart(e.touches[0].clientX)}
       onTouchEnd={(e) => handleTouchEnd(e.changedTouches[0].clientX)}
+      onTouchCancel={handleTouchCancel}
     >
       <div className="promo-carousel-viewport">
         <div
-          className="promo-carousel-track"
-          style={{ transform: `translate3d(-${safeIndex * 100}%, 0, 0)` }}
+          className={`promo-carousel-track transition-${resolvedTransition}`}
+          style={
+            isLayeredTransition
+              ? undefined
+              : { transform: `translate3d(-${safeIndex * 100}%, 0, 0)` }
+          }
         >
-          {activeBanners.map((banner) => {
+          {activeBanners.map((banner, index) => {
             const theme = banner.theme ?? "espresso";
             const layoutStyle = compactMode
               ? "compact-strip"
@@ -111,13 +135,26 @@ export default function PromoBannerCarousel({
             const hasImage = Boolean(banner.imageUrl?.trim());
             const ctaHref = banner.ctaLink?.trim() || "/menu";
             const ctaLabel = banner.ctaLabel?.trim() || "Explore Now";
+            const isCurrent = index === safeIndex;
 
             return (
-              <div key={banner.id} className="promo-carousel-slide">
+              <div
+                key={banner.id}
+                aria-hidden={!isCurrent}
+                className={`promo-carousel-slide${isCurrent ? " is-current" : ""}`}
+              >
                 <article
                   className={`promo-banner-card theme-${theme} style-${layoutStyle} ${
                     hasImage ? "has-image" : "no-image"
                   }`}
+                  style={
+                    banner.textColor
+                      ? ({
+                          "--promo-text-color": banner.textColor,
+                          color: banner.textColor,
+                        } as CSSProperties)
+                      : undefined
+                  }
                 >
                   {hasImage && layoutStyle === "full-bleed" && (
                     <div className="promo-banner-bleed-bg">
@@ -161,13 +198,18 @@ export default function PromoBannerCarousel({
                           href={ctaHref}
                           target="_blank"
                           rel="noopener noreferrer"
+                          tabIndex={isCurrent ? undefined : -1}
                           className="promo-banner-cta"
                         >
                           {ctaLabel}
                           <ArrowRight size={15} />
                         </a>
                       ) : (
-                        <Link to={ctaHref} className="promo-banner-cta">
+                        <Link
+                          to={ctaHref}
+                          tabIndex={isCurrent ? undefined : -1}
+                          className="promo-banner-cta"
+                        >
                           {ctaLabel}
                           <ArrowRight size={15} />
                         </Link>
@@ -207,21 +249,50 @@ export default function PromoBannerCarousel({
             </button>
           </>
         )}
+        {count > 1 && autoSlide && (
+          <div className="promo-carousel-progress" aria-hidden="true">
+            <span
+              key={`${safeIndex}-${delayMs}-${paused ? "paused" : "play"}`}
+              className={`promo-carousel-progress-bar${paused ? " is-paused" : ""}`}
+              style={{ animationDuration: `${delayMs}ms` }}
+            />
+          </div>
+        )}
       </div>
 
       {count > 1 && (
-        <div className="promo-carousel-dots" role="tablist" aria-label="Banner slides">
-          {activeBanners.map((banner, index) => (
-            <button
-              key={`dot-${banner.id}`}
-              type="button"
-              role="tab"
-              aria-selected={index === safeIndex}
-              aria-label={`Slide ${index + 1}: ${banner.title}`}
-              className={`promo-carousel-dot ${index === safeIndex ? "is-active" : ""}`}
-              onClick={() => setActiveIndex(index)}
-            />
-          ))}
+        <div className="promo-carousel-controls">
+          <button
+            type="button"
+            className="promo-carousel-mobile-arrow"
+            onClick={goPrev}
+            aria-label="Previous promotional slide"
+          >
+            <ChevronLeft size={16} />
+          </button>
+
+          <div className="promo-carousel-dots" role="tablist" aria-label="Banner slides">
+            {activeBanners.map((banner, index) => (
+              <button
+                key={`dot-${banner.id}`}
+                type="button"
+                role="tab"
+                aria-selected={index === safeIndex}
+                aria-label={`Slide ${index + 1}: ${banner.title}`}
+                className={`promo-carousel-dot ${index === safeIndex ? "is-active" : ""}`}
+                onClick={() => setActiveIndex(index)}
+              />
+            ))}
+          </div>
+
+          <button
+            type="button"
+            className="promo-carousel-mobile-arrow"
+            onClick={goNext}
+            aria-label="Next promotional slide"
+          >
+            <ChevronRight size={16} />
+          </button>
         </div>
       )}
     </section>

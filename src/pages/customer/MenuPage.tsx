@@ -227,7 +227,8 @@ export default function MenuPage() {
   ];
 
   const subCategories = useMemo(() => {
-    if (selectedCategory === "all") return [];
+    // Kitchen & Food uses only All / Veg / Non-Veg pills without dense subcategory pills
+    if (selectedCategory === "all" || selectedCategory === "food") return [];
     const list = getSubCategoriesForCategory(
       selectedCategory,
       availableMenuItems,
@@ -384,6 +385,8 @@ export default function MenuPage() {
               enabled={settings.promoBannersEnabled ?? true}
               autoSlide={settings.promoBannerAutoSlide ?? true}
               intervalSeconds={settings.promoBannerIntervalSeconds ?? 5}
+              defaultLayoutStyle={settings.promoBannerDefaultStyle}
+              transitionStyle={settings.promoBannerTransition}
               compactMode
             />
           </div>
@@ -619,7 +622,6 @@ export default function MenuPage() {
             <strong>
               {itemCount} {itemCount === 1 ? "item" : "items"} in your cart
             </strong>
-            <span>View your cart and checkout</span>
           </div>
 
           <div className="menu-sticky-cart-total">

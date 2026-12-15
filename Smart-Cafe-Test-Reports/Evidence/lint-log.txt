@@ -1,0 +1,297 @@
+! react(only-export-components): Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components.
+      ,-[src/context/TableContext.tsx:2213:17]
+ 2212 | 
+ 2213 | export function useTable(): TableContextType {
+      :                 ^^^^^^^^
+ 2214 |   const context = useContext(TableContext);
+      `----
+
+  ! react(only-export-components): Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components.
+      ,-[src/context/SettingsContext.tsx:1194:17]
+ 1193 | 
+ 1194 | export function useSettings() {
+      :                 ^^^^^^^^^^^
+ 1195 |   const context = useContext(SettingsContext);
+      `----
+
+  ! react(only-export-components): Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components.
+      ,-[src/context/ReservationContext.tsx:2249:17]
+ 2248 | 
+ 2249 | export function useReservation() {
+      :                 ^^^^^^^^^^^^^^
+ 2250 |   const context = useContext(ReservationContext);
+      `----
+
+  ! react(set-state-in-effect): Calling setState synchronously within an effect can trigger cascading renders
+     ,-[src/context/ReservationContext.tsx:615:5]
+ 606 | 
+ 607 |   useEffect(() => {
+     :   ^^^^|^^^^
+     :       `-- This is the containing effect
+ 608 |   let unsubscribeReservations: (() => void) | undefined;
+ 609 | 
+ 610 |   if (
+ 611 |     (role === "admin" || role === "staff") &&
+ 612 |     user &&
+ 613 |     !user.uid.startsWith("local-")
+ 614 |   ) {
+ 615 |     setReservationsLoaded(false);
+     :     ^^^^^^^^^^|^^^^^^^^^^
+     :               `-- Avoid calling setState() directly within an effect
+ 616 |     unsubscribeReservations = subscribeToStaffReservations(
+     `----
+  help: Effects should synchronize React with external systems. Calling setState synchronously inside an effect starts another render and is usually unnecessary. Derive the value during render, initialize state directly, or update it from the event that caused the change. Use an effect only when synchronizing with an external system.
+  note: React Compiler skipped optimizing this component or hook. Additional guidance: https://react.dev/reference/eslint-plugin-react-hooks/lints/set-state-in-effect
+
+  ! react(only-export-components): Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components.
+      ,-[src/context/QueueContext.tsx:2012:17]
+ 2011 | 
+ 2012 | export function useQueue() {
+      :                 ^^^^^^^^
+ 2013 |   const context = useContext(QueueContext);
+      `----
+
+  ! react(set-state-in-effect): Calling setState synchronously within an effect can trigger cascading renders
+     ,-[src/context/QueueContext.tsx:321:7]
+ 314 |   // Subscribe to shared Firestore queue entries.
+ 315 |   useEffect(() => {
+     :   ^^^^|^^^^
+     :       `-- This is the containing effect
+ 316 |     if (authLoading || user?.uid.startsWith("local-")) {
+ 317 |       return;
+ 318 |     }
+ 319 | 
+ 320 |     if ((role === "admin" || role === "staff") && user?.uid) {
+ 321 |       setQueueLoaded(false);
+     :       ^^^^^^^|^^^^^^
+     :              `-- Avoid calling setState() directly within an effect
+ 322 |       return subscribeToStaffQueue(
+     `----
+  help: Effects should synchronize React with external systems. Calling setState synchronously inside an effect starts another render and is usually unnecessary. Derive the value during render, initialize state directly, or update it from the event that caused the change. Use an effect only when synchronizing with an external system.
+  note: React Compiler skipped optimizing this component or hook. Additional guidance: https://react.dev/reference/eslint-plugin-react-hooks/lints/set-state-in-effect
+
+  ! react(only-export-components): Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components.
+    ,-[src/context/PosContext.tsx:89:17]
+ 88 | 
+ 89 | export function usePos() {
+    :                 ^^^^^^
+ 90 |   const context = useContext(PosContext);
+    `----
+
+  ! react(only-export-components): Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components.
+      ,-[phase3-sync-backup-2026-12-02/TableContext.tsx:1688:17]
+ 1687 | 
+ 1688 | export function useTable(): TableContextType {
+      :                 ^^^^^^^^
+ 1689 |   const context = useContext(TableContext);
+      `----
+
+  ! react-hooks(exhaustive-deps): React Hook useEffect has a missing dependency: 'authRole'
+     ,-[phase3-sync-backup-2026-12-02/TableContext.tsx:476:6]
+ 471 |       },
+ 472 |       authRole === "admin" || authRole === "staff",
+     :       ^^^^|^^^
+     :           `-- useEffect uses `authRole` here
+ 473 |     );
+ 474 | 
+ 475 |     return unsubscribe;
+ 476 |   }, [authLoading, authUser?.uid]);
+     :      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ 477 | 
+     `----
+  help: Either include it or remove the dependency array.
+
+  ! react(only-export-components): Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components.
+      ,-[phase3-sync-backup-2026-12-02/ReservationContext.tsx:1893:17]
+ 1892 | 
+ 1893 | export function useReservation() {
+      :                 ^^^^^^^^^^^^^^
+ 1894 |   const context = useContext(ReservationContext);
+      `----
+
+  ! react(only-export-components): Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components.
+      ,-[phase3-sync-backup-2026-12-02/QueueContext.tsx:1840:17]
+ 1839 | 
+ 1840 | export function useQueue() {
+      :                 ^^^^^^^^
+ 1841 |   const context = useContext(QueueContext);
+      `----
+
+  ! react(set-state-in-effect): Calling setState synchronously within an effect can trigger cascading renders
+    ,-[src/layouts/StaffLayout.tsx:74:5]
+ 72 | 
+ 73 |   useEffect(() => {
+    :   ^^^^|^^^^
+    :       `-- This is the containing effect
+ 74 |     setMobileMenuOpen(false);
+    :     ^^^^^^^^|^^^^^^^^
+    :             `-- Avoid calling setState() directly within an effect
+ 75 |   }, [location.pathname]);
+    `----
+  help: Effects should synchronize React with external systems. Calling setState synchronously inside an effect starts another render and is usually unnecessary. Derive the value during render, initialize state directly, or update it from the event that caused the change. Use an effect only when synchronizing with an external system.
+  note: React Compiler skipped optimizing this component or hook. Additional guidance: https://react.dev/reference/eslint-plugin-react-hooks/lints/set-state-in-effect
+
+  ! react(only-export-components): Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components.
+    ,-[src/components/orders/OrderSlipModal.tsx:31:17]
+ 30 | 
+ 31 | export function buildOrderSlipText(
+    :                 ^^^^^^^^^^^^^^^^^^
+ 32 |   order: Order,
+    `----
+
+  ! react(only-export-components): Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components.
+     ,-[src/components/orders/OrderSlipModal.tsx:163:17]
+ 162 |  */
+ 163 | export function buildKitchenKotText(
+     :                 ^^^^^^^^^^^^^^^^^^^
+ 164 |   order: Order,
+     `----
+
+  ! react(only-export-components): Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components.
+      ,-[src/context/OrderContext.tsx:5667:17]
+ 5666 | 
+ 5667 | export function useOrder(): OrderContextType {
+      :                 ^^^^^^^^
+ 5668 |   const context = useContext(OrderContext);
+      `----
+
+  ! react(set-state-in-effect): Calling setState synchronously within an effect can trigger cascading renders
+      ,-[src/context/OrderContext.tsx:1018:5]
+ 1011 | 
+ 1012 | useEffect(() => {
+      : ^^^^|^^^^
+      :     `-- This is the containing effect
+ 1013 |   if (
+ 1014 |     authLoading ||
+ 1015 |     !firebaseUid ||
+ 1016 |     !["admin", "staff", "kitchen"].includes(role ?? "")
+ 1017 |   ) {
+ 1018 |     setFirestoreOrders([]);
+      :     ^^^^^^^^^|^^^^^^^^
+      :              `-- Avoid calling setState() directly within an effect
+ 1019 |     setOrdersLoaded(false);
+      `----
+  help: Effects should synchronize React with external systems. Calling setState synchronously inside an effect starts another render and is usually unnecessary. Derive the value during render, initialize state directly, or update it from the event that caused the change. Use an effect only when synchronizing with an external system.
+  note: React Compiler skipped optimizing this component or hook. Additional guidance: https://react.dev/reference/eslint-plugin-react-hooks/lints/set-state-in-effect
+
+  ! react(set-state-in-effect): Calling setState synchronously within an effect can trigger cascading renders
+      ,-[src/context/OrderContext.tsx:1081:5]
+ 1072 | 
+ 1073 | useEffect(() => {
+      : ^^^^|^^^^
+      :     `-- This is the containing effect
+ 1074 |   if (
+ 1075 |     !customerOrdersEnabled ||
+ 1076 |     !customerUid ||
+ 1077 |     role === "admin" ||
+ 1078 |     role === "staff" ||
+ 1079 |     role === "kitchen"
+ 1080 |   ) {
+ 1081 |     setCustomerFirestoreOrders([]);
+      :     ^^^^^^^^^^^^^|^^^^^^^^^^^^
+      :                  `-- Avoid calling setState() directly within an effect
+ 1082 |     return;
+      `----
+  help: Effects should synchronize React with external systems. Calling setState synchronously inside an effect starts another render and is usually unnecessary. Derive the value during render, initialize state directly, or update it from the event that caused the change. Use an effect only when synchronizing with an external system.
+  note: React Compiler skipped optimizing this component or hook. Additional guidance: https://react.dev/reference/eslint-plugin-react-hooks/lints/set-state-in-effect
+
+  ! react(only-export-components): Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components.
+      ,-[src/context/MenuContext.tsx:1377:17]
+ 1376 | 
+ 1377 | export function useMenu() {
+      :                 ^^^^^^^
+ 1378 |   const context = useContext(MenuContext);
+      `----
+
+  ! react(preserve-manual-memoization): Existing memoization could not be preserved
+    ,-[src/pages/customer/OrderSuccessPage.tsx:98:5]
+ 97 |   }, [
+ 98 |     upiOrderId,
+    :     ^^^^^|^^^^
+    :          `-- This dependency may be modified later
+ 99 |     canPayWithUpi,
+    `----
+  help: React Compiler has skipped optimizing this component because the existing manual memoization could not be preserved. This dependency may be mutated later, which could cause the value to change unexpectedly
+  note: React Compiler skipped optimizing this component or hook. Additional guidance: https://react.dev/reference/eslint-plugin-react-hooks/lints/preserve-manual-memoization
+
+  ! react(preserve-manual-memoization): Existing memoization could not be preserved
+     ,-[src/pages/customer/OrderSuccessPage.tsx:99:5]
+  98 |     upiOrderId,
+  99 |     canPayWithUpi,
+     :     ^^^^^^|^^^^^^
+     :           `-- This dependency may be modified later
+ 100 |     combinedPendingDue,
+     `----
+  help: React Compiler has skipped optimizing this component because the existing manual memoization could not be preserved. This dependency may be mutated later, which could cause the value to change unexpectedly
+  note: React Compiler skipped optimizing this component or hook. Additional guidance: https://react.dev/reference/eslint-plugin-react-hooks/lints/preserve-manual-memoization
+
+  ! react(only-export-components): Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components.
+    ,-[src/context/LuckyDrawContext.tsx:78:14]
+ 77 | 
+ 78 | export const DEFAULT_LUCKY_DRAW_CONFIG: LuckyDrawConfig = {
+    :              ^^^^^^^^^^^^^^^^^^^^^^^^^
+ 79 |   ticketsPerEntry: 1,
+    `----
+
+  ! react(only-export-components): Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components.
+      ,-[src/context/LuckyDrawContext.tsx:1137:17]
+ 1136 | 
+ 1137 | export function useLuckyDraw(): LuckyDrawContextType {
+      :                 ^^^^^^^^^^^^
+ 1138 |   const context = useContext(LuckyDrawContext);
+      `----
+
+  ! react-hooks(exhaustive-deps): React Hook useCallback has unnecessary dependency: config.roundStartedAt
+      ,-[src/context/LuckyDrawContext.tsx:1080:3]
+ 1079 |   },
+ 1080 |   [role, user, config.roundStartedAt],
+      :   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ 1081 | );
+      `----
+  help: Either include it or remove the dependency array.
+
+  ! react(only-export-components): Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components.
+     ,-[src/context/InventoryContext.tsx:261:17]
+ 260 | 
+ 261 | export function useInventory() {
+     :                 ^^^^^^^^^^^^
+ 262 |   const context = useContext(InventoryContext);
+     `----
+
+  ! react(only-export-components): Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components.
+     ,-[src/context/GamingContext.tsx:923:17]
+ 922 | 
+ 923 | export function useGaming(): GamingContextType {
+     :                 ^^^^^^^^^
+ 924 |   const context = useContext(GamingContext);
+     `----
+
+  ! react(only-export-components): Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components.
+     ,-[src/context/CustomerContext.tsx:202:17]
+ 201 | 
+ 202 | export function useCustomer() {
+     :                 ^^^^^^^^^^^
+ 203 |   const context = useContext(CustomerContext);
+     `----
+
+  ! react(only-export-components): Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components.
+     ,-[src/context/CartContext.tsx:493:17]
+ 492 | 
+ 493 | export function useCart() {
+     :                 ^^^^^^^
+ 494 |   const context = useContext(CartContext);
+     `----
+
+  ! react(only-export-components): Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components.
+     ,-[src/context/AuthContext.tsx:541:17]
+ 540 | 
+ 541 | export function useAuth() {
+     :                 ^^^^^^^
+ 542 |   const context = useContext(AuthContext);
+     `----
+
+Found 28 warnings and 0 errors.
+Finished in 4.2s on 187 files with 116 rules using 4 threads.
+
+npm notice run restaurent@0.0.0 lint
+npm notice run oxlint

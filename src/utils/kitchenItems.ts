@@ -14,6 +14,10 @@ type CategoryLookup = (id: string) => MenuItem | undefined;
 const STAFF_COUNTER_CATEGORIES: ReadonlySet<MenuCategory> = new Set([
   "drinks",
   "desserts",
+  "bakery",
+  "pastries",
+  "sweets",
+  "cakes",
 ]);
 
 /**
