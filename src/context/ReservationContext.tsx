@@ -146,6 +146,7 @@ export interface CreateReservationInput {
 
 interface ReservationContextValue {
   reservations: TableReservation[];
+  reservationsLoaded: boolean;
 
   createReservation: (
   input: CreateReservationInput,
@@ -591,6 +592,7 @@ export function ReservationProvider({
   const [reservations, setReservations] = useState<TableReservation[]>(
     loadRecentCustomerReservations,
   );
+  const [reservationsLoaded, setReservationsLoaded] = useState<boolean>(false);
 
   // =======================================================
   // SYNCHRONOUS RESERVATION PROTECTION
@@ -610,12 +612,15 @@ export function ReservationProvider({
     user &&
     !user.uid.startsWith("local-")
   ) {
+    setReservationsLoaded(false);
     unsubscribeReservations = subscribeToStaffReservations(
       (nextReservations) => {
         reservationsRef.current = nextReservations;
         setReservations(nextReservations);
+        setReservationsLoaded(true);
       },
       (error) => {
+        setReservationsLoaded(true);
         console.error(
           "Failed to sync staff reservations:",
           error,
@@ -628,6 +633,8 @@ export function ReservationProvider({
       unsubscribeReservations?.();
     };
   }
+
+  setReservationsLoaded(false);
 
   const unsubscribeAuth = onAuthStateChanged(
     customerAuth,
@@ -2206,6 +2213,7 @@ persistReservations(
 
   const value: ReservationContextValue = {
     reservations,
+    reservationsLoaded,
     createReservation,
     cancelReservation,
     confirmReservation,

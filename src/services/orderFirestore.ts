@@ -3,7 +3,9 @@ import {
   collection,
   doc,
   getDoc,
+  limit,
   onSnapshot,
+  orderBy,
   query,
   runTransaction,
   updateDoc,
@@ -25,6 +27,7 @@ import type {
   OrderItem,
   OrderStatus,
 } from "../types/Order";
+import { syncOrderTrackInFirestore } from "./orderTrackFirestore";
 
 const ORDERS_COLLECTION = "orders";
 
@@ -159,6 +162,10 @@ export async function createFirestoreOrder(
       commitInventory(inventoryDeduction.metadata);
     }
   });
+
+  void syncOrderTrackInFirestore(prepared, firestore).catch(() => {
+    // Non-blocking public tracking projection sync
+  });
 }
 
 // ============================================================
@@ -198,6 +205,10 @@ export async function updateFirestoreOrder(
   }
 
   await updateDoc(orderRef, orderFields);
+
+  void syncOrderTrackInFirestore(prepared, firestore).catch(() => {
+    // Non-blocking public tracking projection sync
+  });
 }
 
 // ============================================================
@@ -222,7 +233,7 @@ export async function updateFirestoreOrderTransaction(
     orderId,
   );
 
-  return runTransaction(firestore, async (transaction) => {
+  const updatedOrder = await runTransaction(firestore, async (transaction) => {
     const snapshot = await transaction.get(orderRef);
 
     if (!snapshot.exists()) {
@@ -247,13 +258,13 @@ export async function updateFirestoreOrderTransaction(
         )
       : null;
 
-    const updatedOrder = prepareOrder(
+    const nextOrder = prepareOrder(
       updateOrder(currentOrder),
     );
 
     if (
-      updatedOrder.id !== orderId ||
-      updatedOrder.ownerUid !== ownerUid
+      nextOrder.id !== orderId ||
+      nextOrder.ownerUid !== ownerUid
     ) {
       throw new Error(
         "An order update cannot change its ID or owner.",
@@ -264,7 +275,7 @@ export async function updateFirestoreOrderTransaction(
       id: _id,
       ownerUid: _savedOwnerUid,
       ...orderFields
-    } = updatedOrder;
+    } = nextOrder;
 
     transaction.update(orderRef, orderFields);
 
@@ -272,8 +283,14 @@ export async function updateFirestoreOrderTransaction(
       commitInventory(inventoryDeduction.metadata);
     }
 
-    return updatedOrder;
+    return nextOrder;
   });
+
+  void syncOrderTrackInFirestore(updatedOrder, firestore).catch(() => {
+    // Non-blocking public tracking projection sync
+  });
+
+  return updatedOrder;
 }
 
 // ============================================================
@@ -335,6 +352,23 @@ export async function updateFirestoreOrderStatus(
   }
 
   await updateDoc(orderRef, updateFields);
+
+  const existingData = existingOrder.data() as FirestoreOrder;
+  void syncOrderTrackInFirestore(
+    {
+      ...existingData,
+      id: orderId,
+      status,
+      updatedAt,
+      ...(syncedPayload?.items ? { items: syncedPayload.items } : {}),
+      ...(syncedPayload?.additionalBatches
+        ? { additionalBatches: syncedPayload.additionalBatches }
+        : {}),
+    },
+    firestore,
+  ).catch(() => {
+    // Non-blocking public tracking projection sync
+  });
 }
 
 // ============================================================
@@ -379,9 +413,16 @@ export function subscribeToStaffOrders(
   onOrders: (orders: FirestoreOrder[]) => void,
   onError: (error: Error) => void,
   firestore: Firestore = db,
+  maxRecords = 2000,
 ): Unsubscribe {
-  return onSnapshot(
+  const ordersQuery = query(
     collection(firestore, ORDERS_COLLECTION),
+    orderBy("createdAt", "desc"),
+    limit(maxRecords),
+  );
+
+  return onSnapshot(
+    ordersQuery,
     (snapshot) => {
       onOrders(
         snapshot.docs.map(

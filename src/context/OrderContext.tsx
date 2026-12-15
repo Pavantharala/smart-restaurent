@@ -323,6 +323,7 @@ export interface ProcessOrderReturnResult {
 
 interface OrderContextType {
   orders: Order[];
+  ordersLoaded: boolean;
 
   createOrder: (
     input: CreateOrderInput,
@@ -853,6 +854,7 @@ export function OrderProvider({
   // Primary database: Staff, Admin and Kitchen orders.
   const [firestoreOrders, setFirestoreOrders] =
     useState<FirestoreOrder[]>([]);
+  const [ordersLoaded, setOrdersLoaded] = useState<boolean>(false);
 
   // Customer database: customer-owned orders only.
   const [customerFirestoreOrders, setCustomerFirestoreOrders] =
@@ -1014,14 +1016,19 @@ useEffect(() => {
     !["admin", "staff", "kitchen"].includes(role ?? "")
   ) {
     setFirestoreOrders([]);
+    setOrdersLoaded(false);
     return;
   }
 
+  setOrdersLoaded(false);
+
   const handleOrders = (loadedOrders: FirestoreOrder[]) => {
     setFirestoreOrders(loadedOrders);
+    setOrdersLoaded(true);
   };
 
   const handleError = (error: Error) => {
+    setOrdersLoaded(true);
     console.error(
       "Smart Cafe: Staff Firestore order subscription failed:",
       error,
@@ -5625,6 +5632,7 @@ try {
 
   const value: OrderContextType = {
     orders,
+    ordersLoaded,
     createOrder,
     addItemsToOrder,
     getOrderById,

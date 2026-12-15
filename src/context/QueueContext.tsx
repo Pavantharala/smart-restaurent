@@ -72,6 +72,7 @@ interface StoredOrderOwnershipReference {
 
 interface QueueContextType {
   queue: QueueEntry[];
+  queueLoaded: boolean;
   addToQueue: (input: {
     customerId: string;
     orderId?: string;
@@ -294,6 +295,7 @@ export function QueueProvider({ children }: { children: ReactNode }) {
 
   // Keep the latest queue available immediately, even before React rerenders.
   const queueRef = useRef<QueueEntry[]>(queue);
+  const [queueLoaded, setQueueLoaded] = useState<boolean>(false);
 
   const saveQueue = useCallback((updatedQueue: QueueEntry[]): boolean => {
     try {
@@ -316,19 +318,23 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     }
 
     if ((role === "admin" || role === "staff") && user?.uid) {
+      setQueueLoaded(false);
       return subscribeToStaffQueue(
         (sharedQueue) => {
+          setQueueLoaded(true);
           if (sharedQueue.length === 0) return;
           saveQueue(sharedQueue);
           queueRef.current = sharedQueue;
           setQueue(sharedQueue);
         },
         (error) => {
+          setQueueLoaded(true);
           console.error("Smart Cafe: Staff queue sync failed:", error);
         },
         db,
       );
     }
+    setQueueLoaded(false);
 
     let unsubscribeQueue: (() => void) | undefined;
 
@@ -1983,6 +1989,7 @@ if (!reservationCommitted) {
 
   const value: QueueContextType = {
     queue,
+    queueLoaded,
     addToQueue,
     getQueueEntryById,
     getQueueEntryByOrderId,

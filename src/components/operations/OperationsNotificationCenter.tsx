@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   AlertTriangle,
+  Ban,
   Bell,
   BellRing,
   CalendarClock,
@@ -22,9 +23,11 @@ import { useReservation } from "../../context/ReservationContext";
 import { useQueue } from "../../context/QueueContext";
 import { useInventory } from "../../context/InventoryContext";
 import { useMenu } from "../../context/MenuContext";
+import { useTable } from "../../context/TableContext";
 import { formatCurrency } from "../../utils/formatCurrency";
 import { orderRequiresKitchen } from "../../utils/kitchenItems";
 import {
+  ensureAudioUnlocked,
   loadOpsSoundEnabled,
   playOperationsChime,
   saveOpsSoundEnabled,
@@ -37,11 +40,20 @@ import "./OperationsNotificationCenter.css";
 export type NotificationSurface = "admin" | "staff" | "kitchen";
 type NotificationCategory = "orders" | "payments" | "floor";
 type NotificationSeverity = "order" | "urgent" | "ready";
+type NotificationKind =
+  | "order"
+  | "payment"
+  | "cancel"
+  | "stock"
+  | "queue"
+  | "reservation"
+  | "ready";
 type FilterTab = "all" | NotificationCategory;
 
 interface OpsNotificationItem {
   id: string;
   category: NotificationCategory;
+  kind: NotificationKind;
   severity: NotificationSeverity;
   title: string;
   description: string;
@@ -56,6 +68,36 @@ interface LiveToastItem extends OpsNotificationItem {
 
 interface OperationsNotificationCenterProps {
   surface: NotificationSurface;
+}
+
+const NOTIF_CHANNEL_NAME = "smart-cafe-ops-alerts";
+
+function getStorageKey(surface: NotificationSurface): string {
+  return `smart-cafe-ops-notif-${surface}`;
+}
+
+function loadStoredNotifications(
+  surface: NotificationSurface,
+): OpsNotificationItem[] {
+  try {
+    const raw = sessionStorage.getItem(getStorageKey(surface));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as OpsNotificationItem[]).slice(0, 60) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveStoredNotifications(
+  surface: NotificationSurface,
+  items: OpsNotificationItem[],
+): void {
+  try {
+    sessionStorage.setItem(getStorageKey(surface), JSON.stringify(items.slice(0, 60)));
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 function formatRelativeTime(createdAtMs: number, nowMs: number): string {
@@ -74,32 +116,16 @@ function getOrderTargetRoute(surface: NotificationSurface, orderId: string): str
   return `/staff/orders/${encodeURIComponent(orderId)}`;
 }
 
-function getOrderContextLabel(order: {
-  type: string;
-  tableId?: string;
-  roomServiceName?: string;
-}): string {
-  if (order.type === "dine-in") {
-    return order.tableId ? `Table ${order.tableId}` : "Dine-In";
-  }
-  if (order.type === "room-service") {
-    return order.roomServiceName || "Room Service";
-  }
-  if (order.type === "waiting-lounge") {
-    return "Waiting Lounge";
-  }
-  return "Takeaway";
-}
-
 export default function OperationsNotificationCenter({
   surface,
 }: OperationsNotificationCenterProps) {
   const navigate = useNavigate();
-  const { orders } = useOrder();
-  const { reservations } = useReservation();
-  const { queue } = useQueue();
-  const { lowStockItems, outOfStockItems } = useInventory();
+  const { orders, ordersLoaded } = useOrder();
+  const { reservations, reservationsLoaded } = useReservation();
+  const { queue, queueLoaded } = useQueue();
+  const { lowStockItems, outOfStockItems, isLoading: inventoryLoading } = useInventory();
   const { getItemById } = useMenu();
+  const { getTableById } = useTable();
 
   const [open, setOpen] = useState(false);
   const [activeFilter, setActiveFilter] = useState<FilterTab>("all");
@@ -109,13 +135,18 @@ export default function OperationsNotificationCenter({
       ? Notification.permission
       : "denied",
   );
-  const [notifications, setNotifications] = useState<OpsNotificationItem[]>([]);
+  const [notifications, setNotifications] = useState<OpsNotificationItem[]>(() =>
+    loadStoredNotifications(surface),
+  );
   const [liveToasts, setLiveToasts] = useState<LiveToastItem[]>([]);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const toastTimersRef = useRef<number[]>([]);
+  const toastSeqRef = useRef(0);
+  const channelRef = useRef<BroadcastChannel | null>(null);
 
-  // Snapshots for diffing live Firestore updates cleanly (no spam on initial load)
+  // Snapshots for diffing live Firestore updates only AFTER initial hydration completes
   const ordersSnapshotRef = useRef<Map<
     string,
     {
@@ -129,6 +160,72 @@ export default function OperationsNotificationCenter({
   const reservationsSetRef = useRef<Set<string> | null>(null);
   const queueSetRef = useRef<Set<string> | null>(null);
   const stockSetRef = useRef<Set<string> | null>(null);
+
+  function getOrderContextLabel(order: {
+    type: string;
+    tableId?: string;
+    roomServiceName?: string;
+  }): string {
+    if (order.type === "dine-in") {
+      if (!order.tableId) return "Dine-In";
+      const tableNum = getTableById(order.tableId)?.number;
+      return `Table ${tableNum ?? order.tableId}`;
+    }
+    if (order.type === "room-service") {
+      return order.roomServiceName || "Room Service";
+    }
+    if (order.type === "waiting-lounge") {
+      return "Waiting Lounge";
+    }
+    return "Takeaway";
+  }
+
+  // Unlock shared Web Audio context on first user interaction anywhere in app
+  useEffect(() => {
+    ensureAudioUnlocked();
+
+    return () => {
+      toastTimersRef.current.forEach((timerId) => window.clearTimeout(timerId));
+      toastTimersRef.current = [];
+    };
+  }, []);
+
+  // Sync notifications read/clear state across open tabs on same surface
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    try {
+      const channel = new BroadcastChannel(NOTIF_CHANNEL_NAME);
+      channelRef.current = channel;
+      channel.onmessage = (event: MessageEvent<{ surface?: string; type?: string; id?: string }>) => {
+        const msg = event.data;
+        if (!msg || msg.surface !== surface) return;
+        if (msg.type === "mark-all-read") {
+          setNotifications((prev) => {
+            const next = prev.map((entry) => ({ ...entry, read: true }));
+            saveStoredNotifications(surface, next);
+            return next;
+          });
+        } else if (msg.type === "clear") {
+          setNotifications([]);
+          saveStoredNotifications(surface, []);
+        } else if (msg.type === "mark-one" && msg.id) {
+          setNotifications((prev) => {
+            const next = prev.map((entry) =>
+              entry.id === msg.id ? { ...entry, read: true } : entry,
+            );
+            saveStoredNotifications(surface, next);
+            return next;
+          });
+        }
+      };
+      return () => {
+        channel.close();
+        channelRef.current = null;
+      };
+    } catch {
+      return undefined;
+    }
+  }, [surface]);
 
   // Sync sound preference across components (e.g., KitchenPage button)
   useEffect(() => {
@@ -172,21 +269,32 @@ export default function OperationsNotificationCenter({
   function pushLiveEvents(newItems: OpsNotificationItem[], chimeKind: NotificationChimeKind) {
     if (newItems.length === 0) return;
 
-    setNotifications((prev) => [...newItems, ...prev].slice(0, 60));
+    setNotifications((prev) => {
+      const existingIds = new Set(prev.map((entry) => entry.id));
+      const deduped = newItems.filter((item) => !existingIds.has(item.id));
+      const next = [...deduped, ...prev].slice(0, 60);
+      saveStoredNotifications(surface, next);
+      return next;
+    });
 
-    const toastsToAdd: LiveToastItem[] = newItems.slice(0, 3).map((item) => ({
-      ...item,
-      toastKey: `${item.id}-${Date.now()}`,
-    }));
+    const toastsToAdd: LiveToastItem[] = newItems.slice(0, 3).map((item) => {
+      toastSeqRef.current += 1;
+      return {
+        ...item,
+        toastKey: `${item.id}-${toastSeqRef.current}`,
+      };
+    });
 
     setLiveToasts((prev) => [...toastsToAdd, ...prev].slice(0, 3));
 
     toastsToAdd.forEach((t) => {
-      window.setTimeout(() => {
+      const timerId = window.setTimeout(() => {
         setLiveToasts((current) =>
           current.filter((entry) => entry.toastKey !== t.toastKey),
         );
+        toastTimersRef.current = toastTimersRef.current.filter((id) => id !== timerId);
       }, 6500);
+      toastTimersRef.current.push(timerId);
     });
 
     if (soundEnabled) {
@@ -201,8 +309,10 @@ export default function OperationsNotificationCenter({
     );
   }
 
-  // Watch live Orders stream for Admin, Staff, and Kitchen
+  // Watch live Orders stream for Admin, Staff, and Kitchen (ONLY after Firestore snapshot hydrates)
   useEffect(() => {
+    if (!ordersLoaded) return;
+
     const nextMap = new Map<
       string,
       {
@@ -269,6 +379,7 @@ export default function OperationsNotificationCenter({
           detected.push({
             id: `kds-new-${order.id}-${stamp}`,
             category: "orders",
+            kind: "order",
             severity: isRush ? "urgent" : "order",
             title: `New Kitchen Ticket #${order.id}`,
             description: `${locationLabel} · ${order.items.length} item(s)${
@@ -285,6 +396,7 @@ export default function OperationsNotificationCenter({
           detected.push({
             id: `order-new-${order.id}-${stamp}`,
             category: "orders",
+            kind: "order",
             severity: isRoomCallPending ? "urgent" : "order",
             title: isRoomCallPending
               ? `Verify Room Service #${order.id}`
@@ -300,13 +412,35 @@ export default function OperationsNotificationCenter({
         continue;
       }
 
-      // 2. Additional / replacement items added to an existing order
+      // 2. Active order was cancelled -> alert Kitchen & Operations immediately so cooking stops
+      if (prev.status !== "cancelled" && curr.status === "cancelled") {
+        if (surface !== "kitchen" || needsKitchen) {
+          bestChime = "urgent";
+          detected.push({
+            id: `cancel-${order.id}-${stamp}`,
+            category: "orders",
+            kind: "cancel",
+            severity: "urgent",
+            title: `Order Cancelled #${order.id}`,
+            description:
+              surface === "kitchen"
+                ? `${locationLabel} · Stop preparation immediately.`
+                : `${locationLabel} · Order #${order.id} has been cancelled.`,
+            to: route,
+            createdAtMs: stamp,
+            read: false,
+          });
+        }
+      }
+
+      // 3. Additional / replacement items added to an existing order
       if (curr.batchCount > prev.batchCount) {
         if (surface !== "kitchen" || needsKitchen) {
           bestChime = "urgent";
           detected.push({
             id: `batch-${order.id}-${curr.batchCount}-${stamp}`,
             category: "orders",
+            kind: "order",
             severity: "urgent",
             title: `Added Items on #${order.id}`,
             description: `${locationLabel} · Customer added additional/replacement items.`,
@@ -317,7 +451,27 @@ export default function OperationsNotificationCenter({
         }
       }
 
-      // 3. Kitchen priority escalation
+      // 4. Customer acknowledged unavailable item / resolved pending action
+      if (
+        surface !== "kitchen" &&
+        prev.pendingActionCount > 0 &&
+        curr.pendingActionCount < prev.pendingActionCount &&
+        curr.status !== "cancelled"
+      ) {
+        detected.push({
+          id: `item-ack-${order.id}-${curr.pendingActionCount}-${stamp}`,
+          category: "orders",
+          kind: "order",
+          severity: "ready",
+          title: `Unavailable Item Resolved #${order.id}`,
+          description: `${locationLabel} · Customer acknowledged unavailable item change.`,
+          to: route,
+          createdAtMs: stamp,
+          read: false,
+        });
+      }
+
+      // 5. Kitchen priority escalation
       if (
         surface === "kitchen" &&
         curr.priority !== prev.priority &&
@@ -327,6 +481,7 @@ export default function OperationsNotificationCenter({
         detected.push({
           id: `prio-${order.id}-${curr.priority}-${stamp}`,
           category: "orders",
+          kind: "order",
           severity: "urgent",
           title: `${curr.priority.toUpperCase()} Priority: #${order.id}`,
           description: `${locationLabel} escalated by floor staff.`,
@@ -336,7 +491,7 @@ export default function OperationsNotificationCenter({
         });
       }
 
-      // 4. Kitchen marked order Ready -> alert Staff & Admin to serve
+      // 6. Kitchen marked order Ready -> alert Staff & Admin to serve
       if (
         surface !== "kitchen" &&
         prev.status !== "ready" &&
@@ -346,6 +501,7 @@ export default function OperationsNotificationCenter({
         detected.push({
           id: `ready-${order.id}-${stamp}`,
           category: "orders",
+          kind: "ready",
           severity: "ready",
           title: `Order #${order.id} Ready to Serve`,
           description: `${locationLabel} · Kitchen finished preparing items.`,
@@ -355,7 +511,7 @@ export default function OperationsNotificationCenter({
         });
       }
 
-      // 5. UPI UTR verification reference submitted -> alert Staff & Admin
+      // 7. UPI UTR verification reference submitted -> alert Staff & Admin
       if (
         surface !== "kitchen" &&
         curr.utrStatus !== prev.utrStatus &&
@@ -368,6 +524,7 @@ export default function OperationsNotificationCenter({
         detected.push({
           id: `utr-${order.id}-${curr.utrStatus}-${stamp}`,
           category: "payments",
+          kind: "payment",
           severity: "urgent",
           title: `UPI Reference Submitted #${order.id}`,
           description: `${locationLabel} · Verify payment UTR in ${
@@ -384,11 +541,11 @@ export default function OperationsNotificationCenter({
       pushLiveEvents(detected, bestChime);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [orders, surface, getItemById]);
+  }, [orders, ordersLoaded, surface, getItemById]);
 
-  // Watch Reservations, Waiting Queue, and Low-Stock Inventory (Staff & Admin only)
+  // Watch Reservations, Waiting Queue, and Low-Stock Inventory (Staff & Admin only, AFTER hydration)
   useEffect(() => {
-    if (surface === "kitchen") return;
+    if (surface === "kitchen" || !reservationsLoaded) return;
 
     const nextRes = new Set(
       reservations
@@ -409,6 +566,7 @@ export default function OperationsNotificationCenter({
           newReservations.map((r) => ({
             id: `res-${r.id}-${stamp}`,
             category: "floor",
+            kind: "reservation",
             severity: "order",
             title: `New Table Reservation`,
             description: `${r.customerName} · ${r.partySize} guests on ${r.slot.date} at ${r.slot.startTime}`,
@@ -421,10 +579,10 @@ export default function OperationsNotificationCenter({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reservations, surface]);
+  }, [reservations, reservationsLoaded, surface]);
 
   useEffect(() => {
-    if (surface === "kitchen") return;
+    if (surface === "kitchen" || !queueLoaded) return;
 
     const nextQueue = new Set(
       queue.filter((q) => q.status === "waiting").map((q) => q.id),
@@ -443,6 +601,7 @@ export default function OperationsNotificationCenter({
           newGuests.map((q) => ({
             id: `queue-${q.id}-${stamp}`,
             category: "floor",
+            kind: "queue",
             severity: "order",
             title: `Waiting Lounge: ${q.queueToken}`,
             description: `Party of ${q.partySize} joined the waiting queue.`,
@@ -455,10 +614,10 @@ export default function OperationsNotificationCenter({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [queue, surface]);
+  }, [queue, queueLoaded, surface]);
 
   useEffect(() => {
-    if (surface === "kitchen") return;
+    if (surface === "kitchen" || inventoryLoading) return;
 
     const alertedStock = [...outOfStockItems, ...lowStockItems];
     const nextStock = new Set(alertedStock.map((item) => item.id));
@@ -475,6 +634,7 @@ export default function OperationsNotificationCenter({
           newlyLow.map((item) => ({
             id: `stock-${item.id}-${stamp}`,
             category: "floor",
+            kind: "stock",
             severity: item.stockQuantity <= 0 ? "urgent" : "order",
             title:
               item.stockQuantity <= 0
@@ -490,7 +650,7 @@ export default function OperationsNotificationCenter({
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lowStockItems, outOfStockItems, surface]);
+  }, [lowStockItems, outOfStockItems, inventoryLoading, surface]);
 
   // Live Actionable Queue Counts ("Needs Attention Now")
   const pendingSummary = useMemo(() => {
@@ -608,21 +768,50 @@ export default function OperationsNotificationCenter({
   }
 
   function handleItemClick(item: OpsNotificationItem) {
-    setNotifications((prev) =>
-      prev.map((entry) =>
+    setNotifications((prev) => {
+      const next = prev.map((entry) =>
         entry.id === item.id ? { ...entry, read: true } : entry,
-      ),
-    );
+      );
+      saveStoredNotifications(surface, next);
+      return next;
+    });
+    channelRef.current?.postMessage({ surface, type: "mark-one", id: item.id });
     setOpen(false);
     navigate(item.to);
   }
 
   function handleMarkAllRead() {
-    setNotifications((prev) => prev.map((entry) => ({ ...entry, read: true })));
+    setNotifications((prev) => {
+      const next = prev.map((entry) => ({ ...entry, read: true }));
+      saveStoredNotifications(surface, next);
+      return next;
+    });
+    channelRef.current?.postMessage({ surface, type: "mark-all-read" });
   }
 
   function handleClearNotifications() {
     setNotifications([]);
+    saveStoredNotifications(surface, []);
+    channelRef.current?.postMessage({ surface, type: "clear" });
+  }
+
+  function renderItemIcon(item: OpsNotificationItem) {
+    switch (item.kind) {
+      case "payment":
+        return <CreditCard size={16} />;
+      case "cancel":
+        return <Ban size={16} />;
+      case "stock":
+        return <Package size={16} />;
+      case "queue":
+        return <Clock3 size={16} />;
+      case "reservation":
+        return <CalendarClock size={16} />;
+      case "ready":
+        return <ChefHat size={16} />;
+      default:
+        return item.severity === "urgent" ? <Flame size={16} /> : <ShoppingBag size={16} />;
+    }
   }
 
   return (
@@ -787,8 +976,8 @@ export default function OperationsNotificationCenter({
             <div className="ops-notif-list">
               {visibleNotifications.length === 0 ? (
                 <div className="ops-notif-empty">
-                  No recent events in this view. New orders, payments, reservations,
-                  queue arrivals, and stock warnings appear here live with an alert chime.
+                  No recent events in this view. New orders, cancellations, payments,
+                  reservations, queue arrivals, and stock warnings appear here live with an alert chime.
                 </div>
               ) : (
                 visibleNotifications.map((item) => (
@@ -800,23 +989,7 @@ export default function OperationsNotificationCenter({
                     style={{ textAlign: "left", borderRight: "none", borderLeft: "none", borderTop: "none" }}
                   >
                     <div className={`ops-notif-item-icon severity-${item.severity}`}>
-                      {item.category === "payments" ? (
-                        <CreditCard size={16} />
-                      ) : item.category === "floor" ? (
-                        item.title.includes("Stock") ? (
-                          <Package size={16} />
-                        ) : item.title.includes("Queue") ? (
-                          <Clock3 size={16} />
-                        ) : (
-                          <CalendarClock size={16} />
-                        )
-                      ) : item.severity === "ready" ? (
-                        <ChefHat size={16} />
-                      ) : item.severity === "urgent" ? (
-                        <Flame size={16} />
-                      ) : (
-                        <ShoppingBag size={16} />
-                      )}
+                      {renderItemIcon(item)}
                     </div>
 
                     <div className="ops-notif-item-body">

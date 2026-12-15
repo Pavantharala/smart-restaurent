@@ -385,6 +385,7 @@ export function formatPosReceiptText(
     }
   }
   lines.push("----------------------------------------");
-  lines.push("Thank you for visiting Smart Cafe!");
+  lines.push(`Thank you for visiting ${cafe.restaurantName || "Aroma Bakery"}!`);
+  lines.push("Order & Track: https://smart-restaurent-6837a.web.app");
   return lines.join("\n");
 }

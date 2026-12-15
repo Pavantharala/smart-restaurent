@@ -11,6 +11,7 @@ import {
   FileText,
   Grid,
   Lock,
+  MessageCircle,
   Minus,
   Package,
   PauseCircle,
@@ -56,6 +57,7 @@ import {
 import { db } from "../../firebase";
 import { formatCurrency } from "../../utils/formatCurrency";
 import { findMenuItemByBarcodeOrCode } from "../../utils/barcode";
+import { buildPosWhatsAppUrl } from "../../utils/whatsappOrderShare";
 import OrderSlipModal from "../../components/orders/OrderSlipModal";
 import StaffReasonModal, {
   type StaffReasonResult,
@@ -4960,6 +4962,16 @@ function StaffPosTerminalInner({
                 <Share2 size={15} />
                 Share
               </button>
+              <a
+                href={buildPosWhatsAppUrl(activeReceipt, settings.restaurantName)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="spos-btn-primary is-green"
+                style={{ textDecoration: "none" }}
+              >
+                <MessageCircle size={15} />
+                WhatsApp
+              </a>
             </div>
           </div>
         </div>

@@ -62,6 +62,7 @@ const ProductDetailsPage = lazy(() => import("./pages/customer/ProductDetailsPag
 const CheckoutPage = lazy(() => import("./pages/customer/CheckoutPage"));
 const OrderSuccessPage = lazy(() => import("./pages/customer/OrderSuccessPage"));
 const OrderDetailsPage = lazy(() => import("./pages/customer/OrderDetailsPage"));
+const TrackOrderPage = lazy(() => import("./pages/customer/TrackOrderPage"));
 const WaitingLoungePage = lazy(() => import("./pages/customer/WaitingLoungePage"));
 const GamingPage = lazy(() => import("./pages/customer/GamingPage"));
 const LuckyDrawPage = lazy(() => import("./pages/customer/LuckyDrawPage"));
@@ -391,6 +392,7 @@ function App() {
               path="/orders/:orderId"
               element={<OrderDetailsPage />}
             />
+            <Route path="/track" element={<TrackOrderPage />} />
             <Route path="/checkout" element={<CheckoutPage />} />
             <Route
               path="/order-success/:orderId"

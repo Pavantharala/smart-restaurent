@@ -15,9 +15,11 @@ import {
 } from "@firebase/rules-unit-testing";
 
 import {
+  collection,
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -696,6 +698,92 @@ test("Kitchen individual item prep update can advance overall order status by on
         { menuItemId: "i1", name: "Chicken Manchuria", prepStatus: "served" },
       ],
       updatedAt: "2026-12-15T10:04:00.000Z",
+    }),
+  );
+});
+
+test("Public orderTrack allows exact get by ID, denies list, and blocks PII writes", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await setDoc(doc(db, "users", "staff-user"), {
+      role: "staff",
+      active: true,
+    });
+    await setDoc(doc(db, "orders", "ARDT1526-9"), {
+      id: "ARDT1526-9",
+      ownerUid: "customer-user",
+      type: "takeaway",
+      status: "preparing",
+      paymentStatus: "pending",
+      paymentMethod: "counter",
+      subtotal: 300,
+      taxAmount: 15,
+      totalAmount: 315,
+    });
+    await setDoc(doc(db, "orderTrack", "ARDT1526-9"), {
+      id: "ARDT1526-9",
+      type: "takeaway",
+      status: "preparing",
+      paymentStatus: "pending",
+      paymentMethod: "counter",
+      subtotal: 300,
+      taxAmount: 15,
+      totalAmount: 315,
+      itemCount: 2,
+      itemsSummary: [{ name: "Brownie", quantity: 2, prepStatus: "preparing" }],
+      createdAt: "2026-12-15T10:00:00.000Z",
+      updatedAt: "2026-12-15T10:02:00.000Z",
+    });
+  });
+
+  const anonDb = testEnv.unauthenticatedContext().firestore();
+  const otherDb = testEnv.authenticatedContext("other-customer").firestore();
+  const staffDb = testEnv.authenticatedContext("staff-user").firestore();
+
+  // Anyone with exact Order ID can view sanitized tracking
+  await assertSucceeds(getDoc(doc(anonDb, "orderTrack", "ARDT1526-9")));
+  // Listing all orderTrack docs is blocked for non-staff
+  await assertFails(getDocs(collection(anonDb, "orderTrack")));
+  await assertFails(getDocs(collection(otherDb, "orderTrack")));
+  // Unrelated customer cannot forge/overwrite tracking
+  await assertFails(
+    setDoc(doc(otherDb, "orderTrack", "ARDT1526-9"), {
+      id: "ARDT1526-9",
+      status: "completed",
+    }),
+  );
+  // Staff can update sanitized tracking, but PII keys are rejected
+  await assertSucceeds(
+    setDoc(doc(staffDb, "orderTrack", "ARDT1526-9"), {
+      id: "ARDT1526-9",
+      type: "takeaway",
+      status: "ready",
+      paymentStatus: "paid",
+      paymentMethod: "counter",
+      subtotal: 300,
+      taxAmount: 15,
+      totalAmount: 315,
+      itemCount: 2,
+      itemsSummary: [{ name: "Brownie", quantity: 2, prepStatus: "ready" }],
+      createdAt: "2026-12-15T10:00:00.000Z",
+      updatedAt: "2026-12-15T10:05:00.000Z",
+    }),
+  );
+  await assertFails(
+    setDoc(doc(staffDb, "orderTrack", "ARDT1526-9"), {
+      id: "ARDT1526-9",
+      type: "takeaway",
+      status: "ready",
+      paymentStatus: "paid",
+      paymentMethod: "counter",
+      subtotal: 300,
+      taxAmount: 15,
+      totalAmount: 315,
+      itemCount: 2,
+      itemsSummary: [],
+      createdAt: "2026-12-15T10:00:00.000Z",
+      updatedAt: "2026-12-15T10:05:00.000Z",
+      customerPhone: "9999999999",
     }),
   );
 });

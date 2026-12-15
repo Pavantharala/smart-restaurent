@@ -2,6 +2,57 @@ export type NotificationChimeKind = "order" | "urgent" | "ready";
 
 export const OPS_SOUND_STORAGE_KEY = "smart-cafe-ops-sound-enabled";
 
+let sharedAudioCtx: AudioContext | null = null;
+let audioUnlockBound = false;
+
+function getAudioContextConstructor(): typeof AudioContext | undefined {
+  if (typeof window === "undefined") return undefined;
+  return (
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext })
+      .webkitAudioContext
+  );
+}
+
+function getOrCreateSharedAudioContext(): AudioContext | null {
+  const AudioCtx = getAudioContextConstructor();
+  if (!AudioCtx) return null;
+
+  if (!sharedAudioCtx || sharedAudioCtx.state === "closed") {
+    sharedAudioCtx = new AudioCtx();
+  }
+  return sharedAudioCtx;
+}
+
+/**
+ * Registers one-time passive user-gesture listeners so Chrome/Safari/Android
+ * unlock the shared AudioContext before the first hands-free live alert arrives.
+ */
+export function ensureAudioUnlocked(): void {
+  if (typeof window === "undefined" || audioUnlockBound) return;
+  audioUnlockBound = true;
+
+  const unlockHandler = () => {
+    try {
+      const ctx = getOrCreateSharedAudioContext();
+      if (ctx && ctx.state === "suspended") {
+        void ctx.resume().catch(() => {});
+      }
+      if (!ctx || ctx.state === "running") {
+        window.removeEventListener("pointerdown", unlockHandler);
+        window.removeEventListener("keydown", unlockHandler);
+        window.removeEventListener("touchstart", unlockHandler);
+      }
+    } catch {
+      // ignore unlock errors
+    }
+  };
+
+  window.addEventListener("pointerdown", unlockHandler, { passive: true });
+  window.addEventListener("keydown", unlockHandler, { passive: true });
+  window.addEventListener("touchstart", unlockHandler, { passive: true });
+}
+
 export function loadOpsSoundEnabled(): boolean {
   try {
     const saved = localStorage.getItem(OPS_SOUND_STORAGE_KEY);
@@ -24,16 +75,21 @@ export function saveOpsSoundEnabled(enabled: boolean): void {
 
 export function playOperationsChime(kind: NotificationChimeKind = "order"): void {
   try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtx) return;
+    const ctx = getOrCreateSharedAudioContext();
+    if (!ctx) return;
 
-    const ctx = new AudioCtx();
+    if (ctx.state === "suspended") {
+      void ctx.resume().catch(() => {});
+    }
+
     const now = ctx.currentTime;
 
-    const pattern: { freq: number; delay: number; duration: number; type: OscillatorType }[] =
+    const pattern: {
+      freq: number;
+      delay: number;
+      duration: number;
+      type: OscillatorType;
+    }[] =
       kind === "urgent"
         ? [
             { freq: 987.77, delay: 0, duration: 0.22, type: "triangle" },
@@ -60,13 +116,17 @@ export function playOperationsChime(kind: NotificationChimeKind = "order"): void
       gain.gain.exponentialRampToValueAtTime(0.001, now + delay + duration);
       osc.connect(gain);
       gain.connect(ctx.destination);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          gain.disconnect();
+        } catch {
+          // ignore node cleanup
+        }
+      };
       osc.start(now + delay);
       osc.stop(now + delay + duration + 0.02);
     });
-
-    window.setTimeout(() => {
-      void ctx.close().catch(() => {});
-    }, 1000);
   } catch {
     // Ignore browser autoplay restrictions
   }

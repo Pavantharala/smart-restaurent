@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Download,
   History,
+  MessageCircle,
   Minus,
   Plus,
   Printer,
@@ -24,6 +25,7 @@ import {
   formatPosReceiptText,
 } from "../../services/posFirestore";
 import { formatCurrency } from "../../utils/formatCurrency";
+import { buildPosWhatsAppUrl } from "../../utils/whatsappOrderShare";
 import type {
   PosCartLine,
   PosDiscountType,
@@ -1022,6 +1024,21 @@ export default function AdminPosPage() {
               >
                 <Share2 size={14} /> Share / Copy
               </button>
+
+              <a
+                href={buildPosWhatsAppUrl(activeReceipt, settings.restaurantName)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="pos-cat-chip"
+                style={{
+                  background: "#15803d",
+                  color: "#ffffff",
+                  borderColor: "#15803d",
+                  textDecoration: "none",
+                }}
+              >
+                <MessageCircle size={14} /> WhatsApp
+              </a>
 
               <button
                 type="button"

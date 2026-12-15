@@ -1432,6 +1432,47 @@ service cloud.firestore {
     }
 
     // =====================================================
+    // PUBLIC SANITIZED ORDER TRACKING (ZERO PII)
+    // =====================================================
+
+    match /orderTrack/{orderId} {
+      allow get: if true;
+      allow list: if isStaffOrAdmin();
+
+      allow create, update: if request.resource.data.id == orderId
+        && request.resource.data.keys().hasOnly([
+          "id",
+          "type",
+          "status",
+          "paymentStatus",
+          "paymentMethod",
+          "subtotal",
+          "taxAmount",
+          "totalAmount",
+          "itemCount",
+          "tableId",
+          "tableLabel",
+          "roomServiceName",
+          "itemsSummary",
+          "createdAt",
+          "updatedAt"
+        ])
+        && (
+          isStaffOrAdmin()
+          || isKitchen()
+          || (
+            accountNotDisabled()
+            && exists(/databases/$(database)/documents/orders/$(orderId))
+            && isOrderOwnerOrReservationOwner(
+              get(/databases/$(database)/documents/orders/$(orderId)).data
+            )
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // =====================================================
     // DEFAULT DENY
     // =====================================================
 

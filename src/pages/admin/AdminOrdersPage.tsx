@@ -33,6 +33,12 @@ import { partitionAllOrderItems } from "../../utils/kitchenItems";
 import OrderItemThumbnail from "../../components/orders/OrderItemThumbnail";
 import OrderSlipModal from "../../components/orders/OrderSlipModal";
 import RoomCallVerifyBanner from "../../components/orders/RoomCallVerifyBanner";
+import { db } from "../../firebase";
+import { syncOrderTrackInFirestore } from "../../services/orderTrackFirestore";
+import {
+  buildWhatsAppOrderPickerUrl,
+  buildWhatsAppOrderUrl,
+} from "../../utils/whatsappOrderShare";
 
 import "./AdminOrdersPage.css";
 
@@ -175,33 +181,6 @@ function formatDateTime(value: string) {
   }
 
   return date.toLocaleString();
-}
-
-function buildWhatsAppOrderUrl(
-  order: Order,
-  restaurantName: string,
-  tableLabel?: number | string,
-): string | null {
-  const digits = (order.customer?.phone || "").replace(/\D/g, "");
-  if (digits.length < 7) return null;
-  const intlDigits = digits.length === 10 ? `91${digits}` : digits;
-  const serviceLine =
-    order.type === "dine-in"
-      ? `Dine-In${tableLabel ? ` (Table ${tableLabel})` : ""}`
-      : order.type === "room-service"
-        ? `Room Service${order.roomServiceName ? ` (${order.roomServiceName})` : ""}`
-        : order.type === "waiting-lounge"
-          ? "Waiting Lounge"
-          : "Takeaway";
-  const text = [
-    `*${restaurantName || "Aroma Bakery"}*`,
-    `Order: *#${order.id}*`,
-    `Service: ${serviceLine}`,
-    `Status: ${order.status.toUpperCase()}`,
-    `Total: ₹${Number(order.totalAmount || 0).toFixed(2)} (${order.paymentStatus.toUpperCase()})`,
-    `Thank you for ordering with us!`,
-  ].join("\n");
-  return `https://wa.me/${intlDigits}?text=${encodeURIComponent(text)}`;
 }
 
 // =========================================================
@@ -938,11 +917,18 @@ export default function AdminOrdersPage() {
           );
 
           const tableObj = order.tableId ? getTableById(order.tableId) : undefined;
-          const whatsappUrl = buildWhatsAppOrderUrl(
-            order,
-            settings.restaurantName,
-            tableObj?.number ?? order.tableId,
-          );
+          const tableLabel = tableObj?.number ?? order.tableId;
+          const whatsappUrl =
+            buildWhatsAppOrderUrl(
+              order,
+              settings.restaurantName,
+              tableLabel,
+            ) ||
+            buildWhatsAppOrderPickerUrl(
+              order,
+              settings.restaurantName,
+              tableLabel,
+            );
 
           return (
             <article
@@ -1070,7 +1056,14 @@ export default function AdminOrdersPage() {
                       target="_blank"
                       rel="noopener noreferrer"
                       className="admin-order-whatsapp-btn"
-                      title="Send order status / bill update on WhatsApp"
+                      title="Send live order link, status & ordering menu on WhatsApp"
+                      onClick={() => {
+                        void syncOrderTrackInFirestore(
+                          order,
+                          db,
+                          tableLabel !== undefined ? String(tableLabel) : undefined,
+                        ).catch(() => {});
+                      }}
                     >
                       <MessageCircle size={14} />
                       WhatsApp

@@ -21,7 +21,7 @@ import {
   useNavigate,
   useParams,
 } from "react-router-dom";
-import { Printer } from "lucide-react";
+import { MessageCircle, Printer } from "lucide-react";
 
 import { useAuth } from "../../context/AuthContext";
 import { useOrder } from "../../context/OrderContext";
@@ -30,6 +30,12 @@ import { useSettings } from "../../context/SettingsContext";
 import { useTable } from "../../context/TableContext";
 import OrderSlipModal from "../../components/orders/OrderSlipModal";
 import RoomCallVerifyBanner from "../../components/orders/RoomCallVerifyBanner";
+import { db } from "../../firebase";
+import { syncOrderTrackInFirestore } from "../../services/orderTrackFirestore";
+import {
+  buildWhatsAppOrderPickerUrl,
+  buildWhatsAppOrderUrl,
+} from "../../utils/whatsappOrderShare";
 
 import type {
   KitchenPrepStatus,
@@ -762,6 +768,56 @@ export default function AdminOrderDetailsPage() {
             flexWrap: "wrap",
           }}
         >
+          <a
+            href={
+              buildWhatsAppOrderUrl(
+                currentOrder,
+                settings.restaurantName,
+                currentOrder.tableId
+                  ? getTableById(currentOrder.tableId)?.number ??
+                      currentOrder.tableId
+                  : undefined,
+              ) ||
+              buildWhatsAppOrderPickerUrl(
+                currentOrder,
+                settings.restaurantName,
+                currentOrder.tableId
+                  ? getTableById(currentOrder.tableId)?.number ??
+                      currentOrder.tableId
+                  : undefined,
+              )
+            }
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => {
+              const tLabel = currentOrder.tableId
+                ? getTableById(currentOrder.tableId)?.number ??
+                  currentOrder.tableId
+                : undefined;
+              void syncOrderTrackInFirestore(
+                currentOrder,
+                db,
+                tLabel !== undefined ? String(tLabel) : undefined,
+              ).catch(() => {});
+            }}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "10px 16px",
+              borderRadius: "10px",
+              border: "none",
+              background: "#15803d",
+              color: "#ffffff",
+              fontWeight: 700,
+              textDecoration: "none",
+              cursor: "pointer",
+            }}
+          >
+            <MessageCircle size={16} />
+            WhatsApp Status &amp; Link
+          </a>
+
           <button
             type="button"
             onClick={() => setShowOrderSlip(true)}

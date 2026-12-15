@@ -3,7 +3,9 @@ import {
   collection,
   doc,
   getDocs,
+  limit,
   onSnapshot,
+  orderBy,
   query,
   runTransaction,
   where,
@@ -233,9 +235,16 @@ export function subscribeToStaffReservations(
   onReservations: (reservations: TableReservation[]) => void,
   onError: (error: Error) => void,
   firestore: Firestore,
+  maxRecords = 1000,
 ): Unsubscribe {
-  return onSnapshot(
+  const reservationsQuery = query(
     collection(firestore, RESERVATIONS_COLLECTION),
+    orderBy("createdAt", "desc"),
+    limit(maxRecords),
+  );
+
+  return onSnapshot(
+    reservationsQuery,
     (snapshot) => {
       const reservations = normalizeReservations(
         snapshot.docs.map((item) => ({

@@ -55,6 +55,7 @@ export default function CustomerLayout() {
 
   const isMoreRouteActive =
     pathname === "/gallery" ||
+    pathname === "/track" ||
     pathname === "/reserve-table" ||
     pathname === "/reservations" ||
     pathname === "/lucky-draw" ||
@@ -231,6 +232,13 @@ export default function CustomerLayout() {
 
             {moreOpen && (
               <div className="customer-nav-dropdown" role="menu">
+                <Link
+                  to="/track"
+                  role="menuitem"
+                  onClick={() => setMoreOpen(false)}
+                >
+                  Track Order
+                </Link>
                 <Link
                   to="/gallery"
                   role="menuitem"

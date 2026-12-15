@@ -1,7 +1,9 @@
 import {
   collection,
   doc,
+  limit,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -70,9 +72,16 @@ export function subscribeToStaffQueue(
   onQueue: (entries: QueueEntry[]) => void,
   onError: (error: Error) => void,
   firestore: Firestore = db,
+  maxRecords = 300,
 ): Unsubscribe {
-  return onSnapshot(
+  const queueQuery = query(
     collection(firestore, QUEUE_COLLECTION),
+    orderBy("joinedAt", "desc"),
+    limit(maxRecords),
+  );
+
+  return onSnapshot(
+    queueQuery,
     (snapshot) => {
       const entries = snapshot.docs
         .map((docSnap) =>

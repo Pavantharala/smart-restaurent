@@ -59,6 +59,7 @@ export default function KitchenPage() {
   const { role } = useAuth();
   const {
     orders,
+    ordersLoaded,
     updateOrderStatus,
     markOrderItemUnavailable,
     updateKitchenItemPrepStatus,
@@ -125,6 +126,7 @@ export default function KitchenPage() {
   }, [orders, getItemById]);
 
   useEffect(() => {
+    if (!ordersLoaded) return;
     const activeIds = new Set(kitchenOrders.map((o) => o.id));
     if (seenKitchenOrderIdsRef.current === null) {
       seenKitchenOrderIdsRef.current = activeIds;
@@ -146,7 +148,7 @@ export default function KitchenPage() {
         }`,
       );
     }
-  }, [kitchenOrders]);
+  }, [kitchenOrders, ordersLoaded]);
 
   // History KDS tickets (completed, served, or cancelled kitchen orders)
   const historyOrders = useMemo(() => {
