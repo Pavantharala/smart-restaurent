@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ShieldCheck } from "lucide-react";
+import { ExternalLink, ShieldCheck } from "lucide-react";
 
 import {
   computeReviewStats,
@@ -14,6 +14,8 @@ interface ProductReviewsSectionProps {
   title: string;
   subtitle?: string;
   limitCount?: number;
+  googleVerifiedOnly?: boolean;
+  googleReviewUrl?: string;
 }
 
 export default function ProductReviewsSection({
@@ -22,6 +24,8 @@ export default function ProductReviewsSection({
   title,
   subtitle,
   limitCount = 6,
+  googleVerifiedOnly = false,
+  googleReviewUrl = "",
 }: ProductReviewsSectionProps) {
   const [reviews, setReviews] = useState<CustomerReview[]>([]);
 
@@ -41,9 +45,12 @@ export default function ProductReviewsSection({
       if (scope === "product") {
         return rev.menuItemId === menuItemId;
       }
+      if (googleVerifiedOnly && rev.googleReviewVerified !== true) {
+        return false;
+      }
       return true;
     });
-  }, [reviews, scope, menuItemId]);
+  }, [reviews, scope, menuItemId, googleVerifiedOnly]);
 
   const stats = useMemo(
     () => computeReviewStats(scopedReviews),
@@ -85,31 +92,58 @@ export default function ProductReviewsSection({
           )}
         </div>
 
-        <div
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "10px",
-            padding: "8px 14px",
-            borderRadius: "12px",
-            background: "#fffbeb",
-            border: "1px solid #fde68a",
-          }}
-        >
-          <StarRating value={stats.averageRating} size={17} />
-          <strong style={{ fontSize: "15px", color: "#92400e" }}>
-            {stats.totalReviews > 0 ? stats.averageRating.toFixed(1) : "New"}
-          </strong>
-          <span style={{ fontSize: "12px", color: "#78350f" }}>
-            ({stats.totalReviews} verified{" "}
-            {stats.totalReviews === 1 ? "review" : "reviews"})
-          </span>
+        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "10px",
+              padding: "8px 14px",
+              borderRadius: "12px",
+              background: "#fffbeb",
+              border: "1px solid #fde68a",
+            }}
+          >
+            <StarRating value={stats.averageRating} size={17} />
+            <strong style={{ fontSize: "15px", color: "#92400e" }}>
+              {stats.totalReviews > 0 ? stats.averageRating.toFixed(1) : "New"}
+            </strong>
+            <span style={{ fontSize: "12px", color: "#78350f" }}>
+              ({stats.totalReviews} {googleVerifiedOnly ? "Google" : ""} verified{" "}
+              {stats.totalReviews === 1 ? "review" : "reviews"})
+            </span>
+          </div>
+
+          {googleVerifiedOnly && googleReviewUrl.trim() && (
+            <a
+              href={googleReviewUrl.trim()}
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "8px 13px",
+                borderRadius: "10px",
+                border: "1px solid #cbd5e1",
+                background: "#f8fafc",
+                color: "#0f172a",
+                fontSize: "12px",
+                fontWeight: 700,
+                textDecoration: "none",
+              }}
+            >
+              <ExternalLink size={13} /> Write Google Review
+            </a>
+          )}
         </div>
       </div>
 
       {displayed.length === 0 ? (
         <p style={{ margin: 0, fontSize: "13px", color: "#6b7280" }}>
-          No verified reviews yet. Complete an order to leave the first rating!
+          {googleVerifiedOnly
+            ? "No Admin-verified Google reviews published yet. Submit a review after completing your order!"
+            : "No verified reviews yet. Complete an order to leave the first rating!"}
         </p>
       ) : (
         <div
@@ -148,11 +182,12 @@ export default function ProductReviewsSection({
                     alignItems: "center",
                     gap: "4px",
                     fontSize: "11px",
-                    color: "#166534",
-                    fontWeight: 600,
+                    color: rev.googleReviewVerified ? "#1d4ed8" : "#166534",
+                    fontWeight: 700,
                   }}
                 >
-                  <ShieldCheck size={13} /> Verified
+                  <ShieldCheck size={13} />{" "}
+                  {rev.googleReviewVerified ? "Google Verified" : "Verified"}
                 </span>
               </div>
 

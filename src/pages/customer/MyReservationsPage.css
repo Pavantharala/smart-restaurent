@@ -7,7 +7,7 @@
   max-width: 1040px;
   margin: 0 auto;
   padding: 36px 22px 64px;
-  color: #1d1a17;
+  color: var(--ab-text, #201b17);
 }
 
 .my-reservations-page .page-header {
@@ -21,15 +21,16 @@
 
 .my-reservations-page .page-header h1 {
   margin: 0;
-  color: #493322;
+  color: #231a15;
+  font-family: "Playfair Display", Georgia, serif;
   font-size: clamp(28px, 4vw, 36px);
-  font-weight: 800;
-  letter-spacing: -0.7px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 .my-reservations-page .page-header p {
   margin: 8px 0 0;
-  color: #776b5d;
+  color: #4e4541;
   font-size: 15px;
 }
 
@@ -39,10 +40,10 @@
   justify-content: center;
   gap: 8px;
   min-height: 44px;
-  padding: 10px 18px;
-  border: 1px solid #493322;
-  border-radius: 12px;
-  background: #493322;
+  padding: 10px 20px;
+  border: 1px solid #231a15;
+  border-radius: 999px;
+  background: #231a15;
   color: #ffffff;
   font-size: 14px;
   font-weight: 700;

@@ -473,6 +473,15 @@ function App() {
 
             <Route path="history" element={<StaffHistoryPage />} />
             <Route path="reversals" element={<StaffOrderReversalPage />} />
+            <Route
+              path="*"
+              element={
+                <main style={{ padding: "36px 24px", textAlign: "center" }}>
+                  <h1>Staff Section Not Found</h1>
+                  <p>That staff URL does not match an active page.</p>
+                </main>
+              }
+            />
           </Route>
 
           {/* =============================================
@@ -570,6 +579,15 @@ function App() {
             <Route
               path="settings"
               element={<AdminSettingsPage />}
+            />
+            <Route
+              path="*"
+              element={
+                <main style={{ padding: "36px 24px", textAlign: "center" }}>
+                  <h1>Admin Section Not Found</h1>
+                  <p>That admin URL does not exist. Select a section from the sidebar.</p>
+                </main>
+              }
             />
           </Route>
 

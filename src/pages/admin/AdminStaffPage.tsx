@@ -1,9 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { deleteApp, initializeApp } from "firebase/app";
+import {
+  createUserWithEmailAndPassword,
+  inMemoryPersistence,
+  initializeAuth,
+  signOut,
+} from "firebase/auth";
 import {
   collection,
   doc,
   onSnapshot,
+  setDoc,
   updateDoc,
 } from "firebase/firestore";
 import {
@@ -18,10 +26,11 @@ import {
   Settings,
   ShieldCheck,
   UserCheck,
+  UserPlus,
   Users,
 } from "lucide-react";
 
-import { db } from "../../firebase";
+import { app, db } from "../../firebase";
 import { useAuth } from "../../context/AuthContext";
 import { useOrder } from "../../context/OrderContext";
 import { usePos } from "../../context/PosContext";
@@ -70,6 +79,11 @@ export default function AdminStaffPage() {
   const [roleFilter, setRoleFilter] = useState<RoleFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [updatingUid, setUpdatingUid] = useState<string | null>(null);
+  const [newStaffName, setNewStaffName] = useState("");
+  const [newStaffEmail, setNewStaffEmail] = useState("");
+  const [newStaffPassword, setNewStaffPassword] = useState("");
+  const [newStaffRole, setNewStaffRole] = useState<"staff" | "kitchen" | "admin">("staff");
+  const [creatingAccount, setCreatingAccount] = useState(false);
   const [reconciliations, setReconciliations] = useState<
     CashReconciliationRecord[]
   >([]);
@@ -330,6 +344,74 @@ export default function AdminStaffPage() {
       );
     } finally {
       setUpdatingUid(null);
+    }
+  }
+
+  async function handleCreateStaffAccount(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErrorMessage("");
+    setStatusMessage("");
+
+    const email = newStaffEmail.trim().toLowerCase();
+    const name = newStaffName.trim();
+    const password = newStaffPassword;
+
+    if (!email || !email.includes("@")) {
+      setErrorMessage("Please enter a valid work email address.");
+      return;
+    }
+    if (password.length < 6) {
+      setErrorMessage("Temporary password must be at least 6 characters.");
+      return;
+    }
+    if (!user?.uid || user.uid.startsWith("local-")) {
+      setErrorMessage("Sign in with a live Firebase Admin account to create team logins.");
+      return;
+    }
+
+    setCreatingAccount(true);
+    const provisionAppName = `staff-provision-${Date.now()}`;
+    const secondaryApp = initializeApp(app.options, provisionAppName);
+    try {
+      const secondaryAuth = initializeAuth(secondaryApp, {
+        persistence: inMemoryPersistence,
+      });
+      const credential = await createUserWithEmailAndPassword(
+        secondaryAuth,
+        email,
+        password,
+      );
+      const createdUid = credential.user.uid;
+      await signOut(secondaryAuth);
+
+      const now = new Date().toISOString();
+      await setDoc(doc(db, "users", createdUid), {
+        email,
+        ...(name ? { name } : {}),
+        role: newStaffRole,
+        active: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      setNewStaffName("");
+      setNewStaffEmail("");
+      setNewStaffPassword("");
+      setNewStaffRole("staff");
+      setStatusMessage(
+        `Created ${newStaffRole.toUpperCase()} account for ${email}. They can now sign in on /login.`,
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Could not create team account.";
+      setErrorMessage(
+        msg.includes("email-already-in-use")
+          ? "That email already exists in Firebase Authentication. If missing from this directory, create/update its `users/{uid}` role document in Firebase Console."
+          : msg,
+      );
+    } finally {
+      await deleteApp(secondaryApp).catch(() => undefined);
+      setCreatingAccount(false);
     }
   }
 
@@ -609,6 +691,92 @@ export default function AdminStaffPage() {
             </div>
           </div>
         </div>
+      </section>
+
+      {/* ADD NEW STAFF / KITCHEN / ADMIN ACCOUNT */}
+      <section className="astaff-panel">
+        <div className="astaff-panel-head">
+          <div>
+            <h2 style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+              <UserPlus size={18} />
+              Add Team Login Account
+            </h2>
+            <p style={{ margin: "3px 0 0", fontSize: "0.84rem", color: "#64748b" }}>
+              Provision a new Staff, Kitchen, or Admin login directly in Firebase Authentication &amp; Firestore without signing out of your Admin session.
+            </p>
+          </div>
+        </div>
+
+        <form
+          onSubmit={(e) => void handleCreateStaffAccount(e)}
+          style={{
+            display: "grid",
+            gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))",
+            gap: "12px",
+            alignItems: "end",
+          }}
+        >
+          <label style={{ display: "grid", gap: "4px", fontSize: "0.82rem", fontWeight: 600 }}>
+            <span>Full Name (optional)</span>
+            <input
+              type="text"
+              className="astaff-search"
+              placeholder="e.g. Ravi Kumar"
+              value={newStaffName}
+              onChange={(e) => setNewStaffName(e.target.value)}
+            />
+          </label>
+
+          <label style={{ display: "grid", gap: "4px", fontSize: "0.82rem", fontWeight: 600 }}>
+            <span>Login Email *</span>
+            <input
+              type="email"
+              required
+              className="astaff-search"
+              placeholder="staff@aromabakery.in"
+              value={newStaffEmail}
+              onChange={(e) => setNewStaffEmail(e.target.value)}
+            />
+          </label>
+
+          <label style={{ display: "grid", gap: "4px", fontSize: "0.82rem", fontWeight: 600 }}>
+            <span>Temporary Password *</span>
+            <input
+              type="password"
+              required
+              minLength={6}
+              className="astaff-search"
+              placeholder="Min 6 characters"
+              value={newStaffPassword}
+              onChange={(e) => setNewStaffPassword(e.target.value)}
+            />
+          </label>
+
+          <label style={{ display: "grid", gap: "4px", fontSize: "0.82rem", fontWeight: 600 }}>
+            <span>Assigned Role *</span>
+            <select
+              className="astaff-select"
+              value={newStaffRole}
+              onChange={(e) =>
+                setNewStaffRole(e.target.value as "staff" | "kitchen" | "admin")
+              }
+            >
+              <option value="staff">Staff (Cashier / POS / Floor)</option>
+              <option value="kitchen">Kitchen (KDS)</option>
+              <option value="admin">Admin</option>
+            </select>
+          </label>
+
+          <button
+            type="submit"
+            disabled={creatingAccount}
+            className="astaff-btn-primary"
+            style={{ justifyContent: "center", height: "40px" }}
+          >
+            <UserPlus size={15} />
+            {creatingAccount ? "Creating..." : "Create Account"}
+          </button>
+        </form>
       </section>
 
       {/* FIRESTORE TEAM ACCOUNTS DIRECTORY */}

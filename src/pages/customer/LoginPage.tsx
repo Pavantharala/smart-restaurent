@@ -13,6 +13,7 @@ export default function LoginPage() {
   const {
     loginLocal,
     loginWithEmailPassword,
+    sendPasswordReset,
     loading,
   } = useAuth();
 
@@ -21,7 +22,9 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [resettingPassword, setResettingPassword] = useState(false);
   const [error, setError] = useState("");
+  const [resetMessage, setResetMessage] = useState("");
 
   function navigateByRole(role: "admin" | "staff" | "kitchen") {
     if (role === "admin") {
@@ -76,6 +79,46 @@ export default function LoginPage() {
     }
   }
 
+  async function handleForgotPassword() {
+    setError("");
+    setResetMessage("");
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      setError("Enter your registered Staff/Admin email address first, then click Forgot Password.");
+      return;
+    }
+    setResettingPassword(true);
+    try {
+      await sendPasswordReset(cleanEmail);
+      setResetMessage(
+        `Password reset email sent to ${cleanEmail}. Check your inbox (and spam folder) for the reset link.`,
+      );
+    } catch (err: unknown) {
+      const code =
+        typeof err === "object" &&
+        err !== null &&
+        "code" in err &&
+        typeof err.code === "string"
+          ? err.code
+          : "";
+      if (code === "auth/invalid-email") {
+        setError("Enter a valid email address.");
+      } else if (code === "auth/user-not-found") {
+        setError("No account found with this email. Contact your Admin.");
+      } else if (code === "auth/too-many-requests") {
+        setError("Too many reset attempts. Please wait a few minutes and try again.");
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Could not send password reset email.",
+        );
+      }
+    } finally {
+      setResettingPassword(false);
+    }
+  }
+
   function handleLocalLogin(role: "admin" | "staff" | "kitchen") {
     if (!import.meta.env.DEV) return;
 
@@ -87,7 +130,15 @@ export default function LoginPage() {
     return (
       <main className="login-page">
         <section className="login-card">
-          <h1>Aroma Bakery</h1>
+          <div className="login-brand-header">
+            <span className="login-brand-monogram">AB</span>
+            <div>
+              <h1>Aroma Bakery</h1>
+              <span className="login-brand-tagline">
+                Sweets &amp; Bakery · Fresh Kitchen
+              </span>
+            </div>
+          </div>
           <p>Checking authentication...</p>
         </section>
       </main>
@@ -97,11 +148,19 @@ export default function LoginPage() {
   return (
     <main className="login-page">
       <section className="login-card">
-        <h1>Aroma Bakery</h1>
-        <h2>Staff, Kitchen & Admin Login</h2>
+        <div className="login-brand-header">
+          <span className="login-brand-monogram">AB</span>
+          <div>
+            <h1>Aroma Bakery</h1>
+            <span className="login-brand-tagline">
+              Sweets &amp; Bakery · Staff Portal
+            </span>
+          </div>
+        </div>
+        <h2>Staff, Kitchen &amp; Admin Login</h2>
 
         <p>
-          Sign in using your authorized Aroma Bakery account.
+          Sign in using your authorized Aroma Bakery account to access counter billing, live KDS, and admin controls.
         </p>
 
         <form onSubmit={handleSubmit}>
@@ -139,12 +198,50 @@ export default function LoginPage() {
             </p>
           )}
 
+          {resetMessage && (
+            <p
+              role="status"
+              style={{
+                margin: "0 0 12px",
+                padding: "10px 12px",
+                borderRadius: "8px",
+                background: "#ecfdf5",
+                border: "1px solid #86efac",
+                color: "#166534",
+                fontSize: "0.86rem",
+                fontWeight: 600,
+              }}
+            >
+              {resetMessage}
+            </p>
+          )}
+
           <button
             type="submit"
-            disabled={submitting || loading}
+            disabled={submitting || loading || resettingPassword}
           >
             {submitting ? "Signing in..." : "Sign In"}
           </button>
+
+          <div style={{ marginTop: "10px", textAlign: "right" }}>
+            <button
+              type="button"
+              disabled={resettingPassword || submitting}
+              onClick={() => void handleForgotPassword()}
+              style={{
+                background: "transparent",
+                border: "none",
+                color: "#994700",
+                fontSize: "0.85rem",
+                fontWeight: 600,
+                cursor: "pointer",
+                padding: "4px 0",
+                textDecoration: "underline",
+              }}
+            >
+              {resettingPassword ? "Sending reset link..." : "Forgot password?"}
+            </button>
+          </div>
         </form>
 
         {import.meta.env.DEV && (

@@ -204,6 +204,7 @@ function loadPrizes(): LuckyDrawPrize[] {
 
 interface LuckyDrawContextType {
   entries: LuckyDrawEntry[];
+  previousRoundEntries: LuckyDrawEntry[];
 
   config: LuckyDrawConfig;
 
@@ -269,7 +270,7 @@ export function LuckyDrawProvider({
   // STATE
   // =======================================================
 
-  const [entries, setEntries] =
+  const [allEntries, setAllEntries] =
     useState<LuckyDrawEntry[]>([]);
 
   const [customerUid, setCustomerUid] = useState<string | null>(
@@ -278,6 +279,48 @@ export function LuckyDrawProvider({
 
   const [config, setConfig] =
   useState<LuckyDrawConfig>(DEFAULT_LUCKY_DRAW_CONFIG);
+
+  const roundStartedAt =
+    typeof config.roundStartedAt === "string"
+      ? config.roundStartedAt.trim()
+      : "";
+
+  const effectiveRoundFloorMs = useMemo(() => {
+    let floorMs = 0;
+    if (roundStartedAt) {
+      const roundMs = new Date(roundStartedAt).getTime();
+      if (Number.isFinite(roundMs)) {
+        floorMs = Math.max(floorMs, roundMs);
+      }
+    }
+    const startDateStr =
+      typeof config.startDate === "string" ? config.startDate.trim() : "";
+    if (startDateStr) {
+      const startMs = new Date(`${startDateStr}T00:00:00`).getTime();
+      if (Number.isFinite(startMs)) {
+        floorMs = Math.max(floorMs, startMs);
+      }
+    }
+    return floorMs > 0 ? floorMs : null;
+  }, [roundStartedAt, config.startDate]);
+
+  const entries = useMemo(() => {
+    if (effectiveRoundFloorMs === null) return allEntries;
+    return allEntries.filter((entry) => {
+      if (!entry.enteredAt) return false;
+      const enteredMs = new Date(entry.enteredAt).getTime();
+      return Number.isFinite(enteredMs) && enteredMs >= effectiveRoundFloorMs;
+    });
+  }, [allEntries, effectiveRoundFloorMs]);
+
+  const previousRoundEntries = useMemo(() => {
+    if (effectiveRoundFloorMs === null) return [];
+    return allEntries.filter((entry) => {
+      if (!entry.enteredAt) return false;
+      const enteredMs = new Date(entry.enteredAt).getTime();
+      return Number.isFinite(enteredMs) && enteredMs < effectiveRoundFloorMs;
+    });
+  }, [allEntries, effectiveRoundFloorMs]);
 
   const [prizes, setPrizes] =
     useState<LuckyDrawPrize[]>(loadPrizes);
@@ -344,7 +387,7 @@ export function LuckyDrawProvider({
     const handleEntries = (
       records: FirestoreLuckyDrawEntry[],
     ) => {
-      setEntries(mapFirestoreEntries(records));
+      setAllEntries(mapFirestoreEntries(records));
     };
 
     const handleError = (error: Error) => {
@@ -439,10 +482,10 @@ useEffect(() => {
 
       return (
         Boolean(id) &&
-        entries.some((entry) => entry.orderId === id)
+        allEntries.some((entry) => entry.orderId === id)
       );
     },
-    [entries],
+    [allEntries],
   );
 
   // =======================================================
@@ -491,6 +534,10 @@ useEffect(() => {
           : "",
       winnerCount: normalizedWinnerCount,
       eligibleOrderTypes: normalizedOrderTypes,
+      roundStartedAt:
+        typeof next.roundStartedAt === "string"
+          ? next.roundStartedAt
+          : config.roundStartedAt ?? "",
     };
 
     const numbers = [
@@ -538,7 +585,7 @@ useEffect(() => {
       return false;
     }
   },
-  [role, user],
+  [role, user, config.roundStartedAt],
 );
 
   // =======================================================
@@ -931,12 +978,42 @@ const announceWinner = useCallback(
         user.uid,
       );
 
+      // Start a fresh Lucky Draw round so previous entries do not carry over
+      // and pre-announcement orders cannot enroll into the upcoming draw.
+      const nextRoundStartedAt = new Date().toISOString();
+      const nextCampaignConfig: LuckyDrawConfig = {
+        ticketsPerEntry: Number.isSafeInteger(Number(config.ticketsPerEntry)) && Number(config.ticketsPerEntry) > 0
+          ? Number(config.ticketsPerEntry)
+          : 1,
+        minimumSubtotal: Math.max(0, Number(config.minimumSubtotal) || 0),
+        maximumSubtotal: Math.max(
+          Math.max(0, Number(config.minimumSubtotal) || 0),
+          Number(config.maximumSubtotal) || 0,
+        ),
+        minimumItemPrice: Math.max(0, Number(config.minimumItemPrice) || 0),
+        maximumItemPrice: Math.max(
+          Math.max(0, Number(config.minimumItemPrice) || 0),
+          Number(config.maximumItemPrice) || 0,
+        ),
+        startDate: typeof config.startDate === "string" ? config.startDate : "",
+        endDate: typeof config.endDate === "string" ? config.endDate : "",
+        winnerCount: requestedCount,
+        eligibleOrderTypes:
+          Array.isArray(config.eligibleOrderTypes) &&
+          config.eligibleOrderTypes.length > 0
+            ? config.eligibleOrderTypes
+            : [...ALL_LUCKY_DRAW_ORDER_TYPES],
+        roundStartedAt: nextRoundStartedAt,
+      };
+      await saveLuckyDrawCampaign(nextCampaignConfig, user.uid);
+      setConfig(nextCampaignConfig);
+
       return {
         success: true,
         message:
           chosenOrderIds.length === 1
-            ? `Winner announced successfully: ${chosenOrderIds[0]}`
-            : `${chosenOrderIds.length} prize winners announced: ${chosenOrderIds.join(", ")}`,
+            ? `Winner announced successfully: ${chosenOrderIds[0]}. A new round has started for upcoming orders.`
+            : `${chosenOrderIds.length} prize winners announced: ${chosenOrderIds.join(", ")}. A new round has started for upcoming orders.`,
       };
     } catch (error) {
       console.error(
@@ -953,7 +1030,7 @@ const announceWinner = useCallback(
       };
     }
   },
-  [role, user, entries, config.winnerCount],
+  [role, user, entries, config],
 );
 
 const drawWinner = useCallback(
@@ -1000,7 +1077,7 @@ const clearWinner = useCallback(
       };
     }
   },
-  [role, user],
+  [role, user, config.roundStartedAt],
 );
 
   // =======================================================
@@ -1010,6 +1087,7 @@ const clearWinner = useCallback(
   const value = useMemo(
   () => ({
     entries,
+    previousRoundEntries,
     config,
     prizes,
     winner,
@@ -1025,6 +1103,7 @@ const clearWinner = useCallback(
   }),
   [
     entries,
+    previousRoundEntries,
     config,
     prizes,
     winner,

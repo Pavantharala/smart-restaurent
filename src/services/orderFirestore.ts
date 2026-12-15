@@ -21,6 +21,7 @@ import {
 
 import type {
   Order,
+  OrderAdditionBatch,
   OrderItem,
   OrderStatus,
 } from "../types/Order";
@@ -288,6 +289,10 @@ export async function updateFirestoreOrderStatus(
   status: OrderStatus,
   updatedAt: string,
   firestore: Firestore = db,
+  syncedPayload?: {
+    items?: OrderItem[];
+    additionalBatches?: OrderAdditionBatch[];
+  },
 ): Promise<void> {
   const orderRef = doc(
     firestore,
@@ -309,10 +314,27 @@ export async function updateFirestoreOrderStatus(
     );
   }
 
-  await updateDoc(orderRef, {
+  const updateFields: Record<string, unknown> = {
     status,
     updatedAt,
-  });
+  };
+
+  if (syncedPayload?.items !== undefined) {
+    updateFields.items = removeUndefined(
+      syncedPayload.items.map(cleanOrderItem),
+    );
+  }
+
+  if (syncedPayload?.additionalBatches !== undefined) {
+    updateFields.additionalBatches = removeUndefined(
+      syncedPayload.additionalBatches.map((batch) => ({
+        ...batch,
+        items: batch.items.map(cleanOrderItem),
+      })),
+    );
+  }
+
+  await updateDoc(orderRef, updateFields);
 }
 
 // ============================================================

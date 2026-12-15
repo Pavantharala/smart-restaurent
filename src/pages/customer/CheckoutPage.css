@@ -5,17 +5,17 @@
 ============================================================ */
 
 .checkout-page-v2 {
-  --checkout-ink: #29231d;
-  --checkout-muted: #82786e;
-  --checkout-accent: #956b42;
-  --checkout-border: #e9e1d7;
+  --checkout-ink: #201b17;
+  --checkout-muted: #4e4541;
+  --checkout-accent: #994700;
+  --checkout-border: #d1c4be;
   --checkout-background: #ffffff;
 
   width: 100%;
   max-width: 1240px;
   min-height: 65vh;
   margin: 0 auto;
-  padding: 42px 24px 80px;
+  padding: 38px 24px 80px;
   color: var(--checkout-ink);
   box-sizing: border-box;
 }
@@ -281,9 +281,10 @@
 }
 
 .checkout-page-v2 .checkout-choice-card.selected {
-  border-color: #a77b50;
-  background: #faf5ef;
-  box-shadow: 0 0 0 2px rgba(149, 107, 66, 0.08);
+  border-width: 2px;
+  border-color: #231a15;
+  background: #fdf1eb;
+  box-shadow: 0 0 0 2px rgba(35, 26, 21, 0.08);
 }
 
 .checkout-page-v2 .checkout-choice-card > input,
@@ -721,8 +722,9 @@
 }
 
 .checkout-page-v2 .checkout-payment-card.selected {
-  border-color: #a77b50;
-  background: #faf5ef;
+  border-width: 2px;
+  border-color: #231a15;
+  background: #fdf1eb;
 }
 
 .checkout-page-v2 .checkout-payment-icon {
@@ -732,8 +734,8 @@
   place-items: center;
   flex-shrink: 0;
   border-radius: 10px;
-  background: #f3eee8;
-  color: #956b42;
+  background: #fdf1eb;
+  color: #994700;
 }
 
 .checkout-page-v2 .checkout-payment-card > span:nth-of-type(2) {
@@ -888,14 +890,17 @@
 }
 
 .checkout-page-v2 .checkout-grand-total strong {
+  font-family: "Spline Sans Mono", monospace;
   font-size: 24px;
-  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  color: #231a15;
 }
 
 .checkout-page-v2 .checkout-tax-caption {
   margin: 9px 0 19px;
-  color: #91877d;
-  font-size: 10px;
+  color: #4e4541;
+  font-size: 10.5px;
   line-height: 1.5;
 }
 
@@ -903,18 +908,18 @@
 
 .checkout-page-v2 .checkout-submit-button {
   width: 100%;
-  min-height: 51px;
+  min-height: 52px;
   display: flex;
   justify-content: center;
   align-items: center;
   gap: 10px;
-  padding: 13px 16px;
+  padding: 13px 18px;
   border: 0;
-  border-radius: 11px;
-  background: #29231d;
-  color: white;
-  font-size: 13px;
-  font-weight: 750;
+  border-radius: 999px;
+  background: #231a15;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
   transition:
     background 0.2s ease,
@@ -922,7 +927,7 @@
 }
 
 .checkout-page-v2 .checkout-submit-button:hover:not(:disabled) {
-  background: #57412c;
+  background: #392e2a;
   transform: translateY(-2px);
 }
 

@@ -16,6 +16,7 @@ import {
 } from "../../services/securityFirestore";
 import type { AdminSecurityConfig } from "../../types/Security";
 import type { CafeSettings } from "../../types/Settings";
+import AdminPromoBannersCard from "../../components/admin/AdminPromoBannersCard";
 
 import "./AdminSettingsPage.css";
 
@@ -75,6 +76,14 @@ export default function AdminSettingsPage() {
         ? "Saved! Updated buttons are live inside Counter Settlement & Sales Reports."
         : "Could not save Counter Settlement options right now.",
     );
+  }
+
+  async function applyPromoSettingsUpdate(updates: Partial<CafeSettings>) {
+    setDraftSettings((current) => ({
+      ...current,
+      ...updates,
+    }));
+    return updateSettings(updates);
   }
 
   // Staff Accounting Controls (Blind Cash Closing, NO Admin PIN)
@@ -836,7 +845,7 @@ export default function AdminSettingsPage() {
               className="admin-settings-success"
               role="status"
             >
-              âœ“ Settings saved
+              ✓ Settings saved
             </span>
           )}
 
@@ -1234,7 +1243,7 @@ export default function AdminSettingsPage() {
             "GST Rate (%)",
             0,
             100,
-            "Default: 5%. Enter a value between 0 and 100. Decimals are supported.",
+            "Enter GST % between 0 and 100 (e.g., 0 or 5). Decimals are supported.",
           )}
         </div>
 
@@ -1430,7 +1439,7 @@ export default function AdminSettingsPage() {
             "Time Between Slots (minutes)",
             5,
             120,
-            "Choose 5â€“120 minutes. Example: 12:00, 12:30, 1:00.",
+            "Choose 5–120 minutes. Example: 12:00, 12:30, 1:00.",
           )}
         </div>
       </section>
@@ -1569,13 +1578,13 @@ export default function AdminSettingsPage() {
 
           {numberField(
             "reservationAmount",
-            "Reservation Amount (â‚¹)",
+            "Reservation Amount (₹)",
             0,
           )}
 
           {numberField(
             "reservationPartialPaymentAmount",
-            "Partial Payment Amount (â‚¹)",
+            "Partial Payment Amount (₹)",
             0,
           )}
         </div>
@@ -1634,7 +1643,7 @@ export default function AdminSettingsPage() {
             "Expiry Grace Period (minutes)",
             1,
             120,
-            "Default: 5 minutes. Range: 1â€“120 minutes after the reservation end time.",
+            "Default: 5 minutes. Range: 1–120 minutes after the reservation end time.",
           )}
         </div>
 
@@ -1664,6 +1673,54 @@ export default function AdminSettingsPage() {
           "Enable Lucky Draw",
         )}
       </section>
+
+      {/* GOOGLE REVIEWS */}
+
+      <section className="admin-settings-card">
+        <div className="admin-settings-card-header">
+          <h2>Google Reviews</h2>
+          <p>
+            Configure your Google Maps review link and display Admin-verified Google Reviews to customers after order completion.
+          </p>
+        </div>
+
+        {toggleField(
+          "Enable Google Reviews",
+          "Show post-order Google Review submission and the Admin-verified Google Reviews section.",
+          draftSettings.googleReviewEnabled ?? true,
+          (checked) => updateDraft({ googleReviewEnabled: checked }),
+          "Enable Google Reviews",
+        )}
+
+        <label className="admin-settings-field" style={{ marginTop: "12px" }}>
+          <span>Google Business / Maps Review URL</span>
+          <input
+            type="url"
+            value={draftSettings.googleReviewUrl ?? ""}
+            placeholder="https://g.page/r/.../review"
+            onChange={(event) =>
+              updateDraft({ googleReviewUrl: event.target.value })
+            }
+          />
+          <small>
+            Paste your official Google review URL. Only reviews verified by Admin in Reviews Moderation appear in the Google Reviews showcase.
+          </small>
+        </label>
+
+        {(draftSettings.googleReviewEnabled ?? true) &&
+          !draftSettings.googleReviewUrl?.trim() && (
+            <div className="admin-settings-error" role="status" style={{ marginTop: "10px" }}>
+              <strong>Google Review link missing:</strong> Google Reviews are enabled, but the Google Business / Maps Review URL above is blank. Add your review link and Save Changes so guests can open Google Reviews after completing an order.
+            </div>
+          )}
+      </section>
+
+      {/* PROMOTIONAL BANNERS & SLIDING CAROUSEL */}
+
+      <AdminPromoBannersCard
+        settings={draftSettings}
+        onSavePromoSettings={applyPromoSettingsUpdate}
+      />
 
       {/* STAFF ACCOUNTING CONTROLS */}
 

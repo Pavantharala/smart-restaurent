@@ -58,15 +58,15 @@ export function getOrderTypeCode(channel: OrderIdChannel): string {
 }
 
 /**
- * Builds the monthly prefix: AR + <MonthCode> + <TypeCode> + <2-digit Year>
- * Examples in Dec 2026:
- * - Dine-In:      ARDD26
- * - Takeaway:     ARDT26
- * - Reservation:  ARDR26
- * - Room Service: ARDRM26
- * - Wait Lounge:  ARDW26
- * - Counter Bill: ARDC26
- * Automatically resets serial numbers to 1 when the month or year changes.
+ * Builds the daily prefix: AR + <MonthCode> + <TypeCode> + <2-digit Day> + <2-digit Year>
+ * Examples on 14 Dec 2026:
+ * - Dine-In:      ARDD1426
+ * - Takeaway:     ARDT1426
+ * - Reservation:  ARDR1426
+ * - Room Service: ARDRM1426
+ * - Wait Lounge:  ARDW1426
+ * - Counter Bill: ARDC1426
+ * Automatically resets serial numbers to 1 each day (e.g. ARDD1426-1, ARDD1526-1).
  */
 export function buildOrderIdPrefix(
   channel: OrderIdChannel,
@@ -74,8 +74,9 @@ export function buildOrderIdPrefix(
 ): string {
   const monthCode = getMonthCode(date);
   const typeCode = getOrderTypeCode(channel);
+  const dayTwoDigit = String(date.getDate()).padStart(2, "0");
   const yearTwoDigit = String(date.getFullYear()).slice(-2);
-  return `AR${monthCode}${typeCode}${yearTwoDigit}`;
+  return `AR${monthCode}${typeCode}${dayTwoDigit}${yearTwoDigit}`;
 }
 
 function nextLocalSerial(prefix: string): number {
@@ -96,8 +97,15 @@ function nextLocalSerial(prefix: string): number {
   }
 }
 
+function buildCollisionSafeOfflineOrderId(prefix: string): string {
+  const seq = nextLocalSerial(prefix);
+  const shortRand = Math.random().toString(36).slice(2, 6).toUpperCase();
+  return `${prefix}-OFF-${seq}-${shortRand}`;
+}
+
 /**
- * Synchronous fallback generator using the local monthly serial counter.
+ * Synchronous fallback generator using the local daily serial counter
+ * with an offline collision-safe suffix so it never collides with `-1`, `-2` docs.
  * Prefer `allocateSerialOrderId` whenever a Firestore instance is available.
  */
 export function generateFormattedOrderId(
@@ -105,14 +113,13 @@ export function generateFormattedOrderId(
   date = new Date(),
 ): string {
   const prefix = buildOrderIdPrefix(channel, date);
-  const seq = nextLocalSerial(prefix);
-  return `${prefix}-${seq}`;
+  return buildCollisionSafeOfflineOrderId(prefix);
 }
 
 /**
- * Atomically allocates the next monthly serial order/receipt ID in Firestore:
- * e.g. ARDT26-1, ARDT26-2, ARDD26-1, ARDRM26-1, ARDR26-1.
- * Resets to -1 automatically on each new month/year prefix.
+ * Atomically allocates the next daily serial order/receipt ID in Firestore:
+ * e.g. ARDT1426-1, ARDT1426-2, ARDD1426-1, ARDRM1426-1, ARDR1426-1, ARDC1426-1.
+ * Resets to -1 automatically on each new day/month/year prefix.
  */
 export async function allocateSerialOrderId(
   channel: OrderIdChannel,
@@ -122,7 +129,7 @@ export async function allocateSerialOrderId(
   const prefix = buildOrderIdPrefix(channel, date);
 
   if (!firestore) {
-    return `${prefix}-${nextLocalSerial(prefix)}`;
+    return buildCollisionSafeOfflineOrderId(prefix);
   }
 
   try {
@@ -147,6 +154,6 @@ export async function allocateSerialOrderId(
       `Smart Cafe: Serial counter transaction fallback for ${prefix}:`,
       error,
     );
-    return `${prefix}-${nextLocalSerial(prefix)}`;
+    return buildCollisionSafeOfflineOrderId(prefix);
   }
 }

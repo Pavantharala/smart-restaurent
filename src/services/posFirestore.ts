@@ -100,11 +100,12 @@ export function subscribeToPosTransactions(
   onTransactions: (transactions: PosTransaction[]) => void,
   onError?: (error: Error) => void,
   firestore: Firestore = db,
+  maxRecords = 2000,
 ): Unsubscribe {
   const q = query(
     collection(firestore, POS_TRANSACTIONS_COLLECTION),
     orderBy("createdAt", "desc"),
-    limit(250),
+    limit(maxRecords),
   );
 
   return onSnapshot(

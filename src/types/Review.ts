@@ -14,6 +14,10 @@ export interface CustomerReview {
   comment: string;
   verifiedPurchase: true;
   moderationStatus: ReviewModerationStatus;
+  googleReviewSubmitted?: boolean;
+  googleReviewVerified?: boolean;
+  googleReviewVerifiedAt?: string;
+  googleReviewVerifiedBy?: string;
   adminReply?: string;
   adminRepliedAt?: string;
   adminRepliedByEmail?: string;
@@ -30,6 +34,7 @@ export interface SubmitReviewInput {
   customerName?: string;
   rating: number;
   comment: string;
+  googleReviewSubmitted?: boolean;
 }
 
 export interface ReviewSummaryStats {

@@ -232,6 +232,18 @@ export default function AdminOrdersPage() {
 
   const [slipOrder, setSlipOrder] = useState<Order | null>(null);
   const [slipMode, setSlipMode] = useState<"bill" | "kot">("bill");
+  const [actionFeedback, setActionFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    tone: "danger" | "primary";
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   // =======================================================
   // SEARCH
@@ -275,6 +287,7 @@ export default function AdminOrdersPage() {
 
   const [sortOrder, setSortOrder] =
     useState<SortOrder>("newest");
+  const [visibleLimit, setVisibleLimit] = useState(40);
 
   // =======================================================
   // FILTER + SEARCH + SORT
@@ -431,82 +444,98 @@ export default function AdminOrdersPage() {
   // STATUS CHANGE
   // =======================================================
 
-  async function handleStatusChange(
-  orderId: string,
-  nextStatus: OrderStatus,
-) {
-  if (nextStatus === "cancelled") {
-    const confirmed = window.confirm(
-      `Are you sure you want to cancel order ${orderId}?`,
-    );
+  async function executeStatusChange(orderId: string, nextStatus: OrderStatus) {
+    setActionFeedback(null);
+    try {
+      const success =
+        nextStatus === "cancelled"
+          ? await cancelOrder(orderId)
+          : await updateOrderStatus(orderId, nextStatus);
 
-    if (!confirmed) {
+      if (!success) {
+        setActionFeedback({
+          type: "error",
+          text: `Order ${orderId} could not change to "${nextStatus}". Check payment/order state and refresh.`,
+        });
+      } else {
+        setActionFeedback({
+          type: "success",
+          text: `Order ${orderId} updated to ${formatStatus(nextStatus)}.`,
+        });
+      }
+    } catch (error) {
+      console.error("Smart Cafe: Order status update failed:", error);
+      setActionFeedback({
+        type: "error",
+        text:
+          error instanceof Error
+            ? error.message
+            : "Failed to save the order status. Please try again.",
+      });
+    }
+  }
+
+  function handleStatusChange(orderId: string, nextStatus: OrderStatus) {
+    if (nextStatus === "cancelled") {
+      setConfirmDialog({
+        title: `Cancel Order ${orderId}?`,
+        message: `This will cancel order ${orderId} and release any linked table/room assignment.`,
+        confirmLabel: "Yes, Cancel Order",
+        tone: "danger",
+        onConfirm: () => executeStatusChange(orderId, "cancelled"),
+      });
       return;
     }
+
+    void executeStatusChange(orderId, nextStatus);
   }
 
-  try {
-    const success =
-      nextStatus === "cancelled"
-        ? await cancelOrder(orderId)
-        : await updateOrderStatus(orderId, nextStatus);
-
-    if (!success) {
-      window.alert(
-        "Order status could not be updated. Please refresh and check the order.",
-      );
-    }
-  } catch (error) {
-    console.error(
-      "Smart Cafe: Order status update failed:",
-      error,
-    );
-
-    window.alert(
-      error instanceof Error
-        ? error.message
-        : "Failed to save the order status. Please try again.",
-    );
-  }
-}
   // =======================================================
   // MANUAL PAYMENT VERIFICATION
   // =======================================================
 
-  async function handlePaymentConfirmation(orderId: string) {
-  const confirmed = window.confirm(
-    `Have you independently verified the actual UPI/Counter transaction for order ${orderId}?\n\nOnly continue after checking the merchant payment record.`,
-  );
+  async function executePaymentConfirmation(orderId: string, combinedDue?: number) {
+    setActionFeedback(null);
+    try {
+      const success = await confirmPayment(orderId, {
+        settleAllUnpaidBatches: true,
+        ...(combinedDue !== undefined ? { amountReceived: combinedDue } : {}),
+      });
 
-  if (!confirmed) {
-    return;
-  }
-
-  try {
-    const success = await confirmPayment(orderId);
-
-    if (success) {
-      window.alert(
-        `Payment successfully confirmed for order ${orderId}.`,
-      );
-    } else {
-      window.alert(
-        "Payment confirmation failed. Please refresh and check the order status.",
-      );
+      if (success) {
+        setActionFeedback({
+          type: "success",
+          text: `Payment successfully confirmed for order ${orderId}.`,
+        });
+      } else {
+        setActionFeedback({
+          type: "error",
+          text: `Payment confirmation failed for ${orderId}. Please refresh and check permissions/status.`,
+        });
+      }
+    } catch (error) {
+      console.error("Smart Cafe: Payment confirmation failed:", error);
+      setActionFeedback({
+        type: "error",
+        text:
+          error instanceof Error
+            ? error.message
+            : "Payment confirmation failed. Please try again.",
+      });
     }
-  } catch (error) {
-    console.error(
-      "Smart Cafe: Payment confirmation failed:",
-      error,
-    );
-
-    window.alert(
-      error instanceof Error
-        ? error.message
-        : "Payment confirmation failed. Please try again.",
-    );
   }
-}
+
+  function handlePaymentConfirmation(orderId: string, combinedDue?: number) {
+    setConfirmDialog({
+      title: `Confirm Payment for ${orderId}`,
+      message: `Verify receipt of ${
+        combinedDue !== undefined ? formatCurrency(combinedDue) : "order total"
+      } in your UPI app or physical cash drawer before confirming.`,
+      confirmLabel: "Yes, Confirm Payment",
+      tone: "primary",
+      onConfirm: () => executePaymentConfirmation(orderId, combinedDue),
+    });
+  }
 
   // =======================================================
   // CLEAR ALL FILTERS
@@ -822,12 +851,50 @@ export default function AdminOrdersPage() {
 
       {/* ACTIVE FILTER SUMMARY */}
 
+      {actionFeedback && (
+        <div
+          role={actionFeedback.type === "error" ? "alert" : "status"}
+          style={{
+            marginBottom: "14px",
+            padding: "12px 16px",
+            borderRadius: "10px",
+            background: actionFeedback.type === "error" ? "#fef2f2" : "#dcfce7",
+            border:
+              actionFeedback.type === "error"
+                ? "1px solid #fecaca"
+                : "1px solid #86efac",
+            color: actionFeedback.type === "error" ? "#b91c1c" : "#166534",
+            fontWeight: 600,
+            fontSize: "0.9rem",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            gap: "10px",
+          }}
+        >
+          <span>{actionFeedback.text}</span>
+          <button
+            type="button"
+            onClick={() => setActionFeedback(null)}
+            style={{
+              border: "none",
+              background: "transparent",
+              color: "inherit",
+              fontWeight: 700,
+              cursor: "pointer",
+            }}
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       <div className="admin-order-results-info">
         Showing{" "}
-        <strong>{filteredOrders.length}</strong>{" "}
+        <strong>{Math.min(visibleLimit, filteredOrders.length)}</strong>{" "}
         of{" "}
-        <strong>{orders.length}</strong>{" "}
-        orders
+        <strong>{filteredOrders.length}</strong> matching (
+        {orders.length} total) orders
 
         {searchText.trim() && (
           <>
@@ -861,7 +928,7 @@ export default function AdminOrdersPage() {
       {/* ORDER LIST */}
 
       <div className="admin-order-list">
-        {filteredOrders.map((order) => {
+        {filteredOrders.slice(0, visibleLimit).map((order) => {
           const nextStatuses = getNextOrderStatuses(
             order.status,
           );
@@ -1072,24 +1139,52 @@ export default function AdminOrdersPage() {
                     {formatPaymentStatus(order.paymentStatus)}
                   </p>
 
-                  {order.paymentStatus === "pending" &&
-                    (order.paymentMethod === "upi" ||
-                      order.paymentMethod === "counter") && (
+                  {(() => {
+                    const unpaidBatches = (order.additionalBatches ?? []).filter(
+                      (b) => b.status !== "cancelled" && b.paymentStatus === "pending",
+                    );
+                    const pendingCombinedDue =
+                      Math.round(
+                        ((order.paymentStatus === "pending"
+                          ? Number(order.totalAmount) || 0
+                          : 0) +
+                          unpaidBatches.reduce(
+                            (sum, b) => sum + (Number(b.totalAmount) || 0),
+                            0,
+                          )) *
+                          100,
+                      ) / 100;
+                    const canVerifyCombined =
+                      pendingCombinedDue > 0 &&
+                      order.status !== "cancelled" &&
+                      order.status !== "completed" &&
+                      (order.paymentMethod === "upi" ||
+                        order.paymentMethod === "counter" ||
+                        unpaidBatches.some(
+                          (b) =>
+                            b.paymentMethod === "upi" ||
+                            b.paymentMethod === "counter",
+                        ));
+
+                    return canVerifyCombined ? (
                       <div className="admin-payment-verification">
                         <p>
-                          Verify payment receipt before confirming.
+                          Verify combined receipt ({formatCurrency(pendingCombinedDue)}) before confirming.
                         </p>
                         <button
                           type="button"
                           className="admin-payment-verify-button"
                           onClick={() =>
-                            handlePaymentConfirmation(order.id)
+                            handlePaymentConfirmation(order.id, pendingCombinedDue)
                           }
                         >
-                          Verify & Confirm Payment
+                          {unpaidBatches.length > 0
+                            ? `Verify & Confirm Combined (${formatCurrency(pendingCombinedDue)})`
+                            : "Verify & Confirm Payment"}
                         </button>
                       </div>
-                    )}
+                    ) : null;
+                  })()}
 
                   {order.paymentStatus === "pending" &&
                     order.paymentMethod === "card" && (
@@ -1295,6 +1390,113 @@ export default function AdminOrdersPage() {
           );
         })}
       </div>
+
+      {filteredOrders.length > visibleLimit && (
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "center",
+            gap: "10px",
+            marginTop: "16px",
+            flexWrap: "wrap",
+          }}
+        >
+          <button
+            type="button"
+            className="admin-order-details-button"
+            onClick={() => setVisibleLimit((prev) => prev + 40)}
+          >
+            Load 40 More ({filteredOrders.length - visibleLimit} remaining)
+          </button>
+          <button
+            type="button"
+            className="admin-order-details-button"
+            onClick={() => setVisibleLimit(filteredOrders.length)}
+          >
+            Show All ({filteredOrders.length})
+          </button>
+        </div>
+      )}
+
+      {confirmDialog && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="orders-confirm-title"
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(15, 23, 42, 0.52)",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "20px",
+            zIndex: 1200,
+          }}
+        >
+          <div
+            style={{
+              background: "#ffffff",
+              borderRadius: "14px",
+              padding: "22px",
+              maxWidth: "430px",
+              width: "100%",
+              boxShadow: "0 20px 50px rgba(0, 0, 0, 0.2)",
+              display: "grid",
+              gap: "14px",
+            }}
+          >
+            <h3 id="orders-confirm-title" style={{ margin: 0, fontSize: "1.1rem" }}>
+              {confirmDialog.title}
+            </h3>
+            <p style={{ margin: 0, color: "#475569", fontSize: "0.92rem", lineHeight: 1.5 }}>
+              {confirmDialog.message}
+            </p>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "10px" }}>
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={() => setConfirmDialog(null)}
+                style={{
+                  padding: "9px 14px",
+                  borderRadius: "8px",
+                  border: "1px solid #cbd5e1",
+                  background: "#ffffff",
+                  color: "#334155",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                disabled={confirmBusy}
+                onClick={async () => {
+                  setConfirmBusy(true);
+                  try {
+                    await confirmDialog.onConfirm();
+                  } finally {
+                    setConfirmBusy(false);
+                    setConfirmDialog(null);
+                  }
+                }}
+                style={{
+                  padding: "9px 16px",
+                  borderRadius: "8px",
+                  border: "none",
+                  background: confirmDialog.tone === "danger" ? "#b91c1c" : "#15803d",
+                  color: "#ffffff",
+                  fontWeight: 700,
+                  cursor: confirmBusy ? "not-allowed" : "pointer",
+                }}
+              >
+                {confirmBusy ? "Working..." : confirmDialog.confirmLabel}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {slipOrder && (
         <OrderSlipModal

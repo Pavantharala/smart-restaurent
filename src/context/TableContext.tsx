@@ -44,6 +44,7 @@ import {
   initializeTablesIfEmpty,
   occupyTableForCustomer,
   subscribeToTables,
+  syncMissingInitialTables,
   updateTableInTransaction,
   type TableUpdater,
 } from "../services/tableFirestore";
@@ -630,8 +631,42 @@ export function TableProvider({
             return;
           }
 
-          tablesRef.current = sharedTables;
-          setTables(sharedTables);
+          if (includePrivate && authUser?.uid) {
+            const missingInitial = initialTables.filter(
+              (init) =>
+                !sharedTables.some(
+                  (t) => t.id === init.id || t.number === init.number,
+                ),
+            );
+            if (missingInitial.length > 0) {
+              void syncMissingInitialTables(
+                initialTables,
+                sharedTables,
+                authUser.uid,
+              ).catch((error) => {
+                console.error(
+                  "Smart Cafe: Missing initial table sync failed:",
+                  error,
+                );
+              });
+            }
+          }
+
+          // Merge any missing default table locally immediately until Firestore listener updates.
+          const mergedSharedTables = [...sharedTables];
+          for (const init of initialTables) {
+            if (
+              !mergedSharedTables.some(
+                (t) => t.id === init.id || t.number === init.number,
+              )
+            ) {
+              mergedSharedTables.push(normalizeTable(init));
+            }
+          }
+          mergedSharedTables.sort((a, b) => a.number - b.number);
+
+          tablesRef.current = mergedSharedTables;
+          setTables(mergedSharedTables);
           setTablesReady(true);
 
           try {

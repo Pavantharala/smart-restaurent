@@ -288,12 +288,18 @@ export default function AdminDashboardPage() {
         cancelledOrdersInRange += 1;
       } else {
         if (order.paymentStatus === "paid") {
-          onlineSales += order.totalAmount;
+          const collected = order.collectedAmount ?? order.totalAmount;
+          onlineSales += collected;
           paidUnits += 1;
-          if (order.paymentMethod === "upi") {
-            upiCollections += order.totalAmount;
+          if (order.isSplitPayment && (order.paymentRecords ?? []).length > 0) {
+            for (const rec of order.paymentRecords ?? []) {
+              if (rec.method === "upi") upiCollections += rec.amountReceived;
+              else cashCounterCollections += rec.amountReceived;
+            }
+          } else if (order.paymentMethod === "upi") {
+            upiCollections += collected;
           } else {
-            cashCounterCollections += order.totalAmount;
+            cashCounterCollections += collected;
           }
         } else if (order.paymentStatus === "pending") {
           pendingAmount += order.totalAmount;
@@ -324,11 +330,12 @@ export default function AdminDashboardPage() {
         if (order.status === "cancelled") continue;
 
         if (batch.paymentStatus === "paid") {
-          onlineSales += batch.totalAmount;
+          const batchCollected = batch.collectedAmount ?? batch.totalAmount;
+          onlineSales += batchCollected;
           if (batch.paymentMethod === "upi") {
-            upiCollections += batch.totalAmount;
+            upiCollections += batchCollected;
           } else {
-            cashCounterCollections += batch.totalAmount;
+            cashCounterCollections += batchCollected;
           }
         } else if (batch.paymentStatus === "pending") {
           pendingAmount += batch.totalAmount;

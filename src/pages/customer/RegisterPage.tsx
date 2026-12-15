@@ -11,7 +11,15 @@ export default function RegisterPage() {
   return (
     <main className="login-page">
       <section className="login-card">
-        <h1>Aroma Bakery</h1>
+        <div className="login-brand-header">
+          <span className="login-brand-monogram">AB</span>
+          <div>
+            <h1>Aroma Bakery</h1>
+            <span className="login-brand-tagline">
+              Sweets &amp; Bakery · Fresh Kitchen
+            </span>
+          </div>
+        </div>
         <h2>Registration is unavailable</h2>
 
         <p>

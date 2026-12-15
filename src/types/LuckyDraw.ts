@@ -26,6 +26,7 @@ export interface LuckyDrawConfig {
   endDate: string;
   winnerCount?: number;
   eligibleOrderTypes?: OrderType[];
+  roundStartedAt?: string;
 }
 
 // Official campaign configuration stored in Firestore.

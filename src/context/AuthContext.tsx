@@ -10,6 +10,7 @@ import {
 
 import {
   onAuthStateChanged,
+  sendPasswordResetEmail,
   signInAnonymously,
   signInWithEmailAndPassword,
   signOut,
@@ -49,6 +50,8 @@ interface AuthContextType {
     email: string,
     password: string,
   ) => Promise<UserRole>;
+
+  sendPasswordReset: (email: string) => Promise<void>;
 
   continueAsGuest: () => Promise<string>;
 
@@ -399,6 +402,14 @@ const guestSignInPromiseRef = useRef<Promise<string> | null>(null);
     }
   }
 
+  async function sendPasswordReset(email: string): Promise<void> {
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      throw new Error("Enter your email address first to receive a password reset link.");
+    }
+    await sendPasswordResetEmail(auth, cleanEmail);
+  }
+
   // =======================================================
   // GUEST AUTHENTICATION
   // =======================================================
@@ -513,6 +524,7 @@ const guestSignInPromiseRef = useRef<Promise<string> | null>(null);
         loading,
         loginLocal,
         loginWithEmailPassword,
+        sendPasswordReset,
         continueAsGuest,
         logout,
       }}

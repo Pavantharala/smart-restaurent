@@ -96,6 +96,7 @@ function formatRupees(value: number): string {
 export default function AdminLuckyDrawPage() {
   const {
     entries,
+    previousRoundEntries,
     config,
     prizes,
     winner,
@@ -689,50 +690,29 @@ export default function AdminLuckyDrawPage() {
 
         {winner ? (
           <div className="lucky-winner-record">
-            <p>
+            <p className="lucky-winner-label">
               Winning Order{" "}
               {currentWinningOrderIds.length > 1
                 ? `IDs (${currentWinningOrderIds.length} Winners)`
                 : "ID"}
               :
             </p>
-            <div
-              style={{
-                display: "flex",
-                flexWrap: "wrap",
-                gap: "8px",
-                margin: "6px 0 10px",
-              }}
-            >
+            <div className="lucky-winner-chips">
               {currentWinningOrderIds.map((id, idx) => (
-                <span
-                  key={id}
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    gap: "6px",
-                    padding: "5px 11px",
-                    borderRadius: "999px",
-                    background: "#fef3c7",
-                    border: "1px solid #f59e0b",
-                    color: "#78350f",
-                    fontWeight: 700,
-                    fontSize: "0.86rem",
-                  }}
-                >
+                <span key={id} className="lucky-winner-chip">
                   <span>#{idx + 1}</span>
                   <strong>{id}</strong>
                 </span>
               ))}
             </div>
-            <p>
+            <p className="lucky-winner-meta">
               Announced:{" "}
               {winner.drawnAt
                 ? new Date(winner.drawnAt).toLocaleString("en-IN")
                 : "Date unavailable"}
             </p>
             {winnerExpiresAtMs !== null && (
-              <p>
+              <p className="lucky-winner-meta">
                 Customer Banner Window{" "}
                 {isWinnerPeriodCompleted ? "Ended:" : "Visible Until:"}{" "}
                 <strong>
@@ -748,13 +728,7 @@ export default function AdminLuckyDrawPage() {
         )}
 
         <div className="lucky-winner-announce-controls">
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
-              gap: "12px",
-            }}
-          >
+          <div className="lucky-winner-controls-grid">
             <label className="lucky-winner-picker">
               Number of prize winners (for random draw)
               <input
@@ -1518,21 +1492,28 @@ export default function AdminLuckyDrawPage() {
       <section className="lucky-admin-card">
         <div className="lucky-section-heading">
           <div>
-            <h2>Entry overview</h2>
+            <h2>Current Round Entries</h2>
             <p>
-             Live entries shared across Smart Cafe.
+              {config.roundStartedAt
+                ? `Active pool for orders placed after the previous announcement (${new Date(config.roundStartedAt).toLocaleString("en-IN")}).`
+                : "Live entries eligible for the upcoming winner draw."}
             </p>
           </div>
+          {config.roundStartedAt && (
+            <span className="lucky-admin-status is-enabled">
+              Round Reset Active
+            </span>
+          )}
         </div>
 
         <div className="lucky-admin-stat-grid">
           <div className="lucky-admin-stat">
-            <span>Total entries</span>
+            <span>Current round entries</span>
             <strong>{entries.length}</strong>
           </div>
 
           <div className="lucky-admin-stat">
-            <span>Total tickets</span>
+            <span>Current round tickets</span>
             <strong>{totalTickets}</strong>
           </div>
 
@@ -1544,7 +1525,10 @@ export default function AdminLuckyDrawPage() {
 
         {entries.length === 0 ? (
           <p className="lucky-admin-empty">
-            No eligible Lucky Draw entries have been recorded yet.
+            No new orders have enrolled since{" "}
+            {config.roundStartedAt
+              ? "the previous winner announcement."
+              : "the draw began."}
           </p>
         ) : (
           <div className="lucky-admin-table-wrap">
@@ -1562,13 +1546,17 @@ export default function AdminLuckyDrawPage() {
               <tbody>
                 {entries.map((entry) => (
                   <tr key={entry.id}>
-  <td>{entry.orderId}</td>
-  <td>{entry.orderType}</td>
-  <td>{formatRupees(entry.subtotal)}</td>
-  <td>{entry.tickets}</td>
-  <td>
-    {new Date(entry.enteredAt).toLocaleString("en-IN")}
-  </td>
+                    <td>
+                      <strong>{entry.orderId}</strong>
+                    </td>
+                    <td>{entry.orderType}</td>
+                    <td>{formatRupees(entry.subtotal)}</td>
+                    <td>{entry.tickets}</td>
+                    <td>
+                      {entry.enteredAt
+                        ? new Date(entry.enteredAt).toLocaleString("en-IN")
+                        : "Just now"}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -1576,10 +1564,47 @@ export default function AdminLuckyDrawPage() {
           </div>
         )}
 
+        {previousRoundEntries.length > 0 && (
+          <details className="lucky-previous-round-details">
+            <summary>
+              Previous Round Archived Entries ({previousRoundEntries.length}) — not
+              eligible for the next winner draw
+            </summary>
+            <div className="lucky-admin-table-wrap" style={{ marginTop: "10px" }}>
+              <table className="lucky-admin-table">
+                <thead>
+                  <tr>
+                    <th>Order ID</th>
+                    <th>Order type</th>
+                    <th>Subtotal</th>
+                    <th>Tickets</th>
+                    <th>Entered at</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {previousRoundEntries.map((entry) => (
+                    <tr key={entry.id}>
+                      <td>{entry.orderId}</td>
+                      <td>{entry.orderType}</td>
+                      <td>{formatRupees(entry.subtotal)}</td>
+                      <td>{entry.tickets}</td>
+                      <td>
+                        {entry.enteredAt
+                          ? new Date(entry.enteredAt).toLocaleString("en-IN")
+                          : "—"}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </details>
+        )}
+
         <p className="lucky-admin-rule-note">
-        Entries are shared through Firebase. Only completed, paid,
-        eligible orders can participate. Winner announcements will be
-        managed manually by Admin.
+          Entries are shared through Firebase. After Admin announces winner(s),
+          only new completed, paid orders placed after that announcement can
+          enroll in the next round.
         </p>
       </section>
     </div>

@@ -7,7 +7,7 @@
   max-width: 1100px;
   margin: 0 auto;
   padding: 32px 22px 68px;
-  color: var(--text-primary, #1f242c);
+  color: var(--ab-text, #201b17);
 }
 
 /* =========================================================
@@ -30,17 +30,18 @@
 .order-details-page .page-eyebrow {
   margin: 0 0 8px;
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 700;
   letter-spacing: 0.1em;
-  color: var(--brand, #6b1028);
+  color: var(--ab-secondary, #994700);
 }
 
 .order-details-page .page-header h1 {
   margin: 0;
+  font-family: "Playfair Display", Georgia, serif;
   font-size: clamp(28px, 4vw, 38px);
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  color: #1c1917;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--ab-text, #201b17);
 }
 
 .order-details-page .page-header p:last-child {

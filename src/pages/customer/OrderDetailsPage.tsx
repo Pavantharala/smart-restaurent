@@ -17,6 +17,7 @@ import {
 import { useOrder } from "../../context/OrderContext";
 import { useTable } from "../../context/TableContext";
 import OrderStatusTracker from "../../components/orders/OrderStatusTracker";
+import ItemPrepBadge from "../../components/orders/ItemPrepBadge";
 import { formatCurrency } from "../../utils/formatCurrency";
 import { buildOrderMoreUrl } from "../../utils/addToOrderUrl";
 import {
@@ -106,7 +107,7 @@ export default function OrderDetailsPage() {
 
   async function handleSubmitUpiRef(
     targetKey: string,
-    targetType: "original" | "batch",
+    targetType: "original" | "batch" | "combined",
     batchId?: string,
   ) {
     if (!order) return;
@@ -214,16 +215,11 @@ export default function OrderDetailsPage() {
     minute: "2-digit",
   });
 
-  // Dine-in, room-service, and waiting-lounge orders can receive additional items anytime;
-  // takeaway orders can also add replacement items when an item became unavailable.
-  const hasUnavailableItems = (order.pendingItemActionCount ?? 0) > 0;
+  // All active order types (Dine-In, Takeaway, Room Service, Waiting Lounge)
+  // can continue adding items onto the same order until completed or cancelled.
   const canOrderMore =
     order.status !== "completed" &&
-    order.status !== "cancelled" &&
-    (order.type === "dine-in" ||
-      order.type === "room-service" ||
-      order.type === "waiting-lounge" ||
-      hasUnavailableItems);
+    order.status !== "cancelled";
 
   const canAccessGames =
     order.status !== "completed" &&
@@ -248,26 +244,6 @@ export default function OrderDetailsPage() {
     /^[A-Za-z0-9._-]{2,100}@[A-Za-z0-9.-]{2,64}$/.test(
       settings.upiId?.trim() || "",
     );
-
-  // Pay Now is available only for eligible pending orders.
-  const canPayByUpi =
-    settings.upiPaymentsEnabled &&
-    isValidUpiId &&
-    order.paymentStatus === "pending" &&
-    order.status !== "cancelled" &&
-    Number.isFinite(order.totalAmount) &&
-    order.totalAmount > 0;
-
-  // Create the UPI payment link using the actual order amount.
-  const upiPaymentUri = canPayByUpi
-    ? `upi://pay?${new URLSearchParams({
-        pa: settings.upiId.trim(),
-        pn: settings.upiPayeeName?.trim() || settings.restaurantName,
-        am: order.totalAmount.toFixed(2),
-        cu: "INR",
-        tn: `Order ${order.id}`,
-      }).toString()}`
-    : "";
 
   const totalItemCount = order.items.reduce(
     (sum, item) => sum + item.quantity,
@@ -296,18 +272,67 @@ export default function OrderDetailsPage() {
   );
 
   const combinedGrandTotal =
-    (Number(order.totalAmount) || 0) + additionalTotalAmount;
+    Math.round(((Number(order.totalAmount) || 0) + additionalTotalAmount) * 100) /
+    100;
 
-  const getBatchUpiUri = (batchId: string, amount: number) =>
-    settings.upiPaymentsEnabled && isValidUpiId && amount > 0
-      ? `upi://pay?${new URLSearchParams({
-          pa: settings.upiId.trim(),
-          pn: settings.upiPayeeName?.trim() || settings.restaurantName,
-          am: amount.toFixed(2),
-          cu: "INR",
-          tn: `Additional items ${order.id} (${batchId})`,
-        }).toString()}`
-      : "";
+  const unpaidAdditionalBatches = activeAdditionalBatches.filter(
+    (batch) => batch.paymentStatus !== "paid",
+  );
+
+  const originalPendingDue =
+    order.paymentStatus === "pending" ? Math.max(0, Number(order.totalAmount) || 0) : 0;
+
+  const batchesPendingDue = unpaidAdditionalBatches.reduce(
+    (sum, batch) => sum + Math.max(0, Number(batch.totalAmount) || 0),
+    0,
+  );
+
+  const combinedPendingDue =
+    Math.round((originalPendingDue + batchesPendingDue) * 100) / 100;
+
+  const paidSoFar =
+    Math.round(
+      ((order.paymentStatus === "paid"
+        ? order.collectedAmount ?? order.totalAmount
+        : 0) +
+        activeAdditionalBatches
+          .filter((batch) => batch.paymentStatus === "paid")
+          .reduce(
+            (sum, batch) => sum + (batch.collectedAmount ?? batch.totalAmount),
+            0,
+          )) *
+        100,
+    ) / 100;
+
+  const hasUpiPending =
+    combinedPendingDue > 0 &&
+    (order.paymentMethod === "upi" ||
+      unpaidAdditionalBatches.some((batch) => batch.paymentMethod === "upi"));
+
+  // Pay Now generates ONE combined UPI link covering original + all unpaid batches (e.g. 100 + 129 = 229).
+  const canPayByUpi =
+    settings.upiPaymentsEnabled &&
+    isValidUpiId &&
+    order.status !== "cancelled" &&
+    combinedPendingDue > 0 &&
+    hasUpiPending;
+
+  const upiPaymentUri = canPayByUpi
+    ? `upi://pay?${new URLSearchParams({
+        pa: settings.upiId.trim(),
+        pn: settings.upiPayeeName?.trim() || settings.restaurantName,
+        am: combinedPendingDue.toFixed(2),
+        cu: "INR",
+        tn: `Order ${order.id}`,
+      }).toString()}`
+    : "";
+
+  const latestSubmittedUpiRef =
+    order.paymentReference ||
+    unpaidAdditionalBatches
+      .map((b) => order.batchPaymentReferences?.[b.id]?.reference || b.paymentReference)
+      .find(Boolean) ||
+    "";
 
   return (
     <div className="page-container">
@@ -747,15 +772,28 @@ export default function OrderDetailsPage() {
                     }
                   >
                     <div className="order-item-main">
-                      <strong
-                        style={
-                          removed
-                            ? { textDecoration: "line-through" }
-                            : undefined
-                        }
+                      <div
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "8px",
+                          flexWrap: "wrap",
+                        }}
                       >
-                        {item.name}
-                      </strong>
+                        <strong
+                          style={
+                            removed
+                              ? { textDecoration: "line-through" }
+                              : undefined
+                          }
+                        >
+                          {item.name}
+                        </strong>
+                        <ItemPrepBadge
+                          item={item}
+                          orderStatus={order.status}
+                        />
+                      </div>
 
                       {removed && (
                         <span
@@ -835,12 +873,6 @@ export default function OrderDetailsPage() {
                     const batchPaymentText =
                       batch.paymentStatus === "paid" ? "Paid" : "Pending";
 
-                    const batchUpiUri =
-                      batch.paymentStatus === "pending" &&
-                      batch.status !== "cancelled"
-                        ? getBatchUpiUri(batch.id, batch.totalAmount)
-                        : "";
-
                     return (
                       <div key={batch.id} className="order-batch-card">
                         <div className="order-batch-header">
@@ -914,7 +946,21 @@ export default function OrderDetailsPage() {
                               className="order-item-row"
                             >
                               <div className="order-item-main">
-                                <strong>{item.name}</strong>
+                                <div
+                                  style={{
+                                    display: "flex",
+                                    alignItems: "center",
+                                    gap: "8px",
+                                    flexWrap: "wrap",
+                                  }}
+                                >
+                                  <strong>{item.name}</strong>
+                                  <ItemPrepBadge
+                                    item={item}
+                                    orderStatus={order.status}
+                                    batchStatus={batch.status}
+                                  />
+                                </div>
 
                                 <div className="order-item-meta">
                                   <span>Qty: {item.quantity}</span>
@@ -959,110 +1005,20 @@ export default function OrderDetailsPage() {
                             <strong>{formatCurrency(batch.totalAmount)}</strong>
                           </span>
 
-                          {batchUpiUri && (
-                            <a href={batchUpiUri} className="primary-button">
-                              <CreditCard size={15} />
-                              Pay Batch via UPI
-                            </a>
-                          )}
-                        </div>
-
-                        {batch.paymentMethod === "upi" &&
-                          batch.paymentStatus === "pending" &&
-                          batch.status !== "cancelled" && (
-                            <div
-                              style={{
-                                marginTop: "12px",
-                                padding: "12px",
-                                borderRadius: "10px",
-                                background: "#f8fafc",
-                                border: "1px solid #e2e8f0",
-                                display: "grid",
-                                gap: "8px",
-                              }}
-                            >
-                              <div style={{ fontSize: "12px", color: "#334155" }}>
-                                {order.batchPaymentReferences?.[batch.id]
-                                  ?.reference ? (
-                                  <span>
-                                    Submitted UPI Ref:{" "}
-                                    <strong>
-                                      {
-                                        order.batchPaymentReferences[batch.id]
-                                          .reference
-                                      }
-                                    </strong>{" "}
-                                    — <em>Awaiting Staff Verification</em>
-                                  </span>
-                                ) : (
-                                  <span>
-                                    After paying via UPI, enter your transaction
-                                    reference / UTR below:
-                                  </span>
-                                )}
-                              </div>
-                              <div
+                          {batch.paymentStatus === "pending" &&
+                            batch.status !== "cancelled" &&
+                            combinedPendingDue > 0 && (
+                              <span
                                 style={{
-                                  display: "flex",
-                                  gap: "8px",
-                                  flexWrap: "wrap",
+                                  fontSize: "12px",
+                                  fontWeight: 700,
+                                  color: "#0f766e",
                                 }}
                               >
-                                <input
-                                  type="text"
-                                  value={
-                                    upiRefInputs[batch.id] ??
-                                    order.batchPaymentReferences?.[batch.id]
-                                      ?.reference ??
-                                    ""
-                                  }
-                                  onChange={(event) =>
-                                    setUpiRefInputs((prev) => ({
-                                      ...prev,
-                                      [batch.id]: event.target.value,
-                                    }))
-                                  }
-                                  placeholder="Enter UPI UTR / Ref"
-                                  maxLength={80}
-                                  style={{
-                                    flex: "1 1 200px",
-                                    padding: "8px 10px",
-                                    borderRadius: "8px",
-                                    border: "1px solid #cbd5e1",
-                                    font: "inherit",
-                                    fontSize: "13px",
-                                  }}
-                                />
-                                <button
-                                  type="button"
-                                  className="secondary-button"
-                                  disabled={submittingRefKey === batch.id}
-                                  onClick={() =>
-                                    void handleSubmitUpiRef(
-                                      batch.id,
-                                      "batch",
-                                      batch.id,
-                                    )
-                                  }
-                                >
-                                  {submittingRefKey === batch.id
-                                    ? "Saving..."
-                                    : "Submit UTR"}
-                                </button>
-                              </div>
-                              {refFeedback[batch.id] && (
-                                <p
-                                  style={{
-                                    margin: 0,
-                                    fontSize: "12px",
-                                    color: "#92400e",
-                                  }}
-                                >
-                                  {refFeedback[batch.id]}
-                                </p>
-                              )}
-                            </div>
-                          )}
+                                Included in Combined Bill ({formatCurrency(combinedPendingDue)})
+                              </span>
+                            )}
+                        </div>
                       </div>
                     );
                   })}
@@ -1152,6 +1108,29 @@ export default function OrderDetailsPage() {
               <strong>{formatCurrency(combinedGrandTotal)}</strong>
             </div>
 
+            {paidSoFar > 0 && combinedPendingDue > 0 && (
+              <div className="order-summary-row" style={{ marginTop: "8px" }}>
+                <span>Paid So Far</span>
+                <strong style={{ color: "#15803d" }}>
+                  -{formatCurrency(paidSoFar)}
+                </strong>
+              </div>
+            )}
+
+            {combinedPendingDue > 0 && order.status !== "cancelled" && (
+              <div
+                className="order-summary-row"
+                style={{ marginTop: "6px", color: "#92400e" }}
+              >
+                <span>
+                  {activeAdditionalBatches.length > 0
+                    ? "Combined Payable Balance"
+                    : "Pending Payable Balance"}
+                </span>
+                <strong>{formatCurrency(combinedPendingDue)}</strong>
+              </div>
+            )}
+
             {(order.eligibleRefundAmount ?? 0) > 0 && (
               <p
                 style={{
@@ -1170,7 +1149,7 @@ export default function OrderDetailsPage() {
               </p>
             )}
 
-            {order.paymentStatus === "pending" &&
+            {combinedPendingDue > 0 &&
               order.status !== "cancelled" && (
                 <div
                   style={{
@@ -1184,14 +1163,14 @@ export default function OrderDetailsPage() {
                   }}
                 >
                   <p className="order-payment-note" style={{ margin: 0 }}>
-                    {order.paymentMethod === "upi"
-                      ? "Scan the cafe UPI QR below or tap Pay Now, then enter your transaction reference (UTR). Staff will verify receipt before marking your order paid."
-                      : "Cash payment is pending. Please pay at the cafe counter — staff will confirm receipt once collected."}
+                    {hasUpiPending
+                      ? `Scan the cafe UPI QR below or tap Pay Combined Bill (${formatCurrency(combinedPendingDue)}), then enter your transaction reference (UTR). Staff will verify receipt for the combined bill.`
+                      : `Combined counter balance due: ${formatCurrency(combinedPendingDue)}. Please pay at the cafe counter — staff will confirm receipt once collected.`}
                   </p>
 
-                  {order.paymentMethod === "upi" &&
+                  {hasUpiPending &&
                     settings.upiPaymentsEnabled &&
-                    order.totalAmount > 0 && (
+                    combinedPendingDue > 0 && (
                       <>
                         <div
                           style={{
@@ -1244,12 +1223,12 @@ export default function OrderDetailsPage() {
                               </div>
                             )}
                             <div>
-                              Amount:{" "}
-                              <strong>
-                                {formatCurrency(order.totalAmount)}
+                              Combined Amount Due:{" "}
+                              <strong style={{ color: "#0f766e", fontSize: "15px" }}>
+                                {formatCurrency(combinedPendingDue)}
                               </strong>
                             </div>
-                            {order.paymentReference && (
+                            {latestSubmittedUpiRef && (
                               <div
                                 style={{
                                   marginTop: "6px",
@@ -1258,12 +1237,25 @@ export default function OrderDetailsPage() {
                                 }}
                               >
                                 Submitted UTR:{" "}
-                                <code>{order.paymentReference}</code> (Awaiting
+                                <code>{latestSubmittedUpiRef}</code> (Awaiting
                                 Staff Verification)
                               </div>
                             )}
                           </div>
                         </div>
+
+                        {upiPaymentUri && (
+                          <div>
+                            <a
+                              href={upiPaymentUri}
+                              className="primary-button"
+                              style={{ width: "fit-content" }}
+                            >
+                              <CreditCard size={15} />
+                              Pay Combined Bill ({formatCurrency(combinedPendingDue)})
+                            </a>
+                          </div>
+                        )}
 
                         <div
                           style={{
@@ -1275,14 +1267,12 @@ export default function OrderDetailsPage() {
                           <input
                             type="text"
                             value={
-                              upiRefInputs.original ??
-                              order.paymentReference ??
-                              ""
+                              upiRefInputs.combined ?? latestSubmittedUpiRef
                             }
                             onChange={(event) =>
                               setUpiRefInputs((prev) => ({
                                 ...prev,
-                                original: event.target.value,
+                                combined: event.target.value,
                               }))
                             }
                             placeholder="Enter UPI Transaction Reference / UTR"
@@ -1300,20 +1290,20 @@ export default function OrderDetailsPage() {
                           <button
                             type="button"
                             className="secondary-button"
-                            disabled={submittingRefKey === "original"}
+                            disabled={submittingRefKey === "combined"}
                             onClick={() =>
-                              void handleSubmitUpiRef("original", "original")
+                              void handleSubmitUpiRef("combined", "combined")
                             }
                           >
-                            {submittingRefKey === "original"
+                            {submittingRefKey === "combined"
                               ? "Submitting..."
-                              : order.paymentReference
-                                ? "Update UPI Ref"
-                                : "Submit UPI Ref"}
+                              : latestSubmittedUpiRef
+                                ? "Update Combined UTR"
+                                : "Submit Combined UTR"}
                           </button>
                         </div>
 
-                        {refFeedback.original && (
+                        {refFeedback.combined && (
                           <p
                             style={{
                               margin: 0,
@@ -1322,7 +1312,7 @@ export default function OrderDetailsPage() {
                               fontWeight: 600,
                             }}
                           >
-                            {refFeedback.original}
+                            {refFeedback.combined}
                           </p>
                         )}
                       </>
@@ -1402,7 +1392,9 @@ export default function OrderDetailsPage() {
               {canPayByUpi && (
                 <a href={upiPaymentUri} className="primary-button">
                   <CreditCard size={16} />
-                  Pay Now
+                  {activeAdditionalBatches.length > 0
+                    ? `Pay Combined (${formatCurrency(combinedPendingDue)})`
+                    : `Pay Now (${formatCurrency(combinedPendingDue)})`}
                 </a>
               )}
 

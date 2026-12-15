@@ -27,6 +27,7 @@ import { useSettings } from "../../context/SettingsContext";
 import { formatCurrency } from "../../utils/formatCurrency";
 import { buildOrderMoreUrl } from "../../utils/addToOrderUrl";
 import OrderStatusTracker from "../../components/orders/OrderStatusTracker";
+import ItemPrepBadge from "../../components/orders/ItemPrepBadge";
 
 import "./OrderSuccessPage.css";
 
@@ -42,8 +43,33 @@ export default function OrderSuccessPage() {
 
   const order = orderId ? getOrderById(orderId) : undefined;
 
+  const activeBatches = (order?.additionalBatches ?? []).filter(
+    (b) => b.status !== "cancelled",
+  );
+  const originalPendingDue =
+    order && order.paymentStatus === "pending"
+      ? Math.max(0, Number(order.totalAmount) || 0)
+      : 0;
+  const batchesPendingDue = activeBatches
+    .filter((b) => b.paymentStatus !== "paid")
+    .reduce((sum, b) => sum + Math.max(0, Number(b.totalAmount) || 0), 0);
+  const combinedPendingDue =
+    Math.round((originalPendingDue + batchesPendingDue) * 100) / 100;
+  const combinedGrandTotal = order
+    ? Math.round(
+        ((Number(order.totalAmount) || 0) +
+          activeBatches.reduce(
+            (sum, b) => sum + (Number(b.totalAmount) || 0),
+            0,
+          )) *
+          100,
+      ) / 100
+    : 0;
+
+  const upiOrderId = order?.id ?? "";
+
   const upiPaymentUri = useMemo(() => {
-    if (!order) {
+    if (!upiOrderId) {
       return "";
     }
 
@@ -55,8 +81,8 @@ export default function OrderSuccessPage() {
     if (
       !settings.upiPaymentsEnabled ||
       !validUpiId ||
-      !Number.isFinite(order.totalAmount) ||
-      order.totalAmount <= 0
+      !Number.isFinite(combinedPendingDue) ||
+      combinedPendingDue <= 0
     ) {
       return "";
     }
@@ -64,14 +90,15 @@ export default function OrderSuccessPage() {
     const parameters = new URLSearchParams({
       pa: settings.upiId.trim(),
       pn: settings.upiPayeeName.trim() || settings.restaurantName,
-      am: order.totalAmount.toFixed(2),
+      am: combinedPendingDue.toFixed(2),
       cu: "INR",
-      tn: `Smart Cafe ${order.id}`,
+      tn: `Smart Cafe ${upiOrderId}`,
     });
 
     return `upi://pay?${parameters.toString()}`;
   }, [
-    order,
+    upiOrderId,
+    combinedPendingDue,
     settings.upiPaymentsEnabled,
     settings.upiId,
     settings.upiPayeeName,
@@ -136,17 +163,17 @@ export default function OrderSuccessPage() {
   const table = order.tableId ? getTableById(order.tableId) : undefined;
 
   const canPayWithUpi =
-    order.paymentStatus !== "paid" &&
-    order.paymentMethod === "upi" &&
+    combinedPendingDue > 0 &&
+    (order.paymentMethod === "upi" ||
+      activeBatches.some(
+        (b) => b.paymentStatus !== "paid" && b.paymentMethod === "upi",
+      )) &&
     settings.upiPaymentsEnabled;
 
   const needsCounterPayment =
-    order.paymentStatus !== "paid" && order.paymentMethod === "counter";
+    combinedPendingDue > 0 && !canPayWithUpi && order.paymentMethod === "counter";
 
   const canOrderMore =
-    (order.type === "dine-in" ||
-      order.type === "room-service" ||
-      order.type === "waiting-lounge") &&
     order.status !== "completed" &&
     order.status !== "cancelled";
 
@@ -263,14 +290,54 @@ export default function OrderSuccessPage() {
                     key={`${item.menuItemId}-${idx}`}
                     className="order-success-item-row"
                   >
-                    <span>
-                      {item.name} × {item.quantity}
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "8px",
+                        flexWrap: "wrap",
+                      }}
+                    >
+                      <span>
+                        {item.name} × {item.quantity}
+                      </span>
+                      <ItemPrepBadge item={item} orderStatus={order.status} />
                     </span>
                     <strong>
                       {formatCurrency(item.unitPrice * item.quantity)}
                     </strong>
                   </div>
                 ))}
+
+                {activeBatches.flatMap((batch) =>
+                  batch.items.map((item, idx) => (
+                    <div
+                      key={`${batch.id}-${item.menuItemId}-${idx}`}
+                      className="order-success-item-row"
+                    >
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          gap: "8px",
+                          flexWrap: "wrap",
+                        }}
+                      >
+                        <span>
+                          {item.name} × {item.quantity} (Added)
+                        </span>
+                        <ItemPrepBadge
+                          item={item}
+                          orderStatus={order.status}
+                          batchStatus={batch.status}
+                        />
+                      </span>
+                      <strong>
+                        {formatCurrency(item.unitPrice * item.quantity)}
+                      </strong>
+                    </div>
+                  )),
+                )}
               </div>
 
               {(order.reservationCreditApplied ?? 0) > 0 && (
@@ -283,8 +350,12 @@ export default function OrderSuccessPage() {
               )}
 
               <div className="order-success-total-bar">
-                <span>Total Amount</span>
-                <strong>{formatCurrency(order.totalAmount)}</strong>
+                <span>
+                  {activeBatches.length > 0
+                    ? "Combined Total Amount"
+                    : "Total Amount"}
+                </span>
+                <strong>{formatCurrency(combinedGrandTotal)}</strong>
               </div>
             </section>
 
@@ -356,7 +427,7 @@ export default function OrderSuccessPage() {
               <section className="order-success-payment-box">
                 <h3>Payment at Counter</h3>
                 <p>
-                  Please settle {formatCurrency(order.totalAmount)} at the cafe
+                  Please settle {formatCurrency(combinedPendingDue)} at the cafe
                   counter. Staff will verify and confirm your payment.
                 </p>
               </section>

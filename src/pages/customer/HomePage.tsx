@@ -30,6 +30,7 @@ import { useSettings } from "../../context/SettingsContext";
 import { useLuckyDraw } from "../../context/LuckyDrawContext";
 import { useOrder } from "../../context/OrderContext";
 import ProductReviewsSection from "../../components/reviews/ProductReviewsSection";
+import PromoBannerCarousel from "../../components/customer/PromoBannerCarousel";
 import StoreClosedBanner from "../../components/customer/StoreClosedBanner";
 import { formatCategoryName } from "../../data/categories";
 import { useLuckyDrawWinnerVisibility } from "../../utils/luckyDrawVisibility";
@@ -119,13 +120,17 @@ export default function HomePage() {
       icon: Gamepad2,
       label: "PLAY GAMES",
     },
-    {
-      title: "Waiting Lounge",
-      description: "Relax comfortably while waiting for your table.",
-      link: "/waiting-lounge",
-      icon: Armchair,
-      label: "RELAX",
-    },
+    ...(settings.waitingLoungeEnabled !== false
+      ? [
+          {
+            title: "Waiting Lounge",
+            description: "Relax comfortably while waiting for your table.",
+            link: "/waiting-lounge",
+            icon: Armchair,
+            label: "RELAX",
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -230,6 +235,26 @@ export default function HomePage() {
         </div>
 
       </section>
+
+      {/* =====================================================
+          SLIDING PROMOTIONAL BANNERS (ADMIN-MANAGED)
+      ===================================================== */}
+
+      {(settings.promoBannersEnabled ?? true) &&
+        (settings.promoBanners ?? []).some((b) => b.active) && (
+          <section
+            className="home-v2-promo-section"
+            aria-label="Promotional Offers"
+          >
+            <PromoBannerCarousel
+              banners={settings.promoBanners ?? []}
+              enabled={settings.promoBannersEnabled ?? true}
+              autoSlide={settings.promoBannerAutoSlide ?? true}
+              intervalSeconds={settings.promoBannerIntervalSeconds ?? 5}
+              defaultLayoutStyle={settings.promoBannerDefaultStyle}
+            />
+          </section>
+        )}
 
       {/* =====================================================
           LUCKY DRAW WINNER ANNOUNCEMENT
@@ -612,6 +637,17 @@ export default function HomePage() {
         subtitle="Reviews from verified completed cafe visits."
         limitCount={4}
       />
+
+      {settings.googleReviewEnabled !== false && (
+        <ProductReviewsSection
+          scope="restaurant"
+          googleVerifiedOnly
+          googleReviewUrl={settings.googleReviewUrl}
+          title={`Google Reviews for ${settings.restaurantName}`}
+          subtitle="Verified customer reviews approved by Admin for our Google Review showcase."
+          limitCount={6}
+        />
+      )}
 
       {/* =====================================================
           5. CUSTOMER ACTIVITIES

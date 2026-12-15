@@ -23,6 +23,7 @@ import { formatCurrency } from "../../utils/formatCurrency";
 import { buildOrderMoreUrl } from "../../utils/addToOrderUrl";
 import { isItemUnavailableOrCancelled } from "../../utils/orderCancellation";
 import { useRoomQrSession } from "../../utils/roomQrSession";
+import ItemPrepBadge from "../../components/orders/ItemPrepBadge";
 
 import "./OrdersPage.css";
 
@@ -203,23 +204,37 @@ function OrderCard({
       settings.upiId.trim(),
     );
 
+  const activeBatches = (order.additionalBatches ?? []).filter(
+    (b) => b.status !== "cancelled",
+  );
+  const originalPendingDue =
+    order.paymentStatus === "pending"
+      ? Math.max(0, Number(order.totalAmount) || 0)
+      : 0;
+  const batchesPendingDue = activeBatches
+    .filter((b) => b.paymentStatus !== "paid")
+    .reduce((sum, b) => sum + Math.max(0, Number(b.totalAmount) || 0), 0);
+  const combinedPendingDue =
+    Math.round((originalPendingDue + batchesPendingDue) * 100) / 100;
+
   // Only allow payment for valid, pending,
-  // non-cancelled orders with a positive total.
+  // non-cancelled orders with a positive combined balance.
   const canPayByUpi =
     settings.upiPaymentsEnabled &&
     validUpiId &&
     order.status !== "cancelled" &&
-    order.paymentStatus === "pending" &&
-    Number.isFinite(order.totalAmount) &&
-    order.totalAmount > 0;
+    combinedPendingDue > 0 &&
+    (order.paymentMethod === "upi" ||
+      activeBatches.some(
+        (b) => b.paymentStatus !== "paid" && b.paymentMethod === "upi",
+      ));
 
-  // Generate the UPI payment link.
-  // Opening this link does not update payment status.
+  // Generate ONE combined UPI payment link covering original + unpaid batches.
   const upiPaymentUri = canPayByUpi
     ? `upi://pay?${new URLSearchParams({
         pa: settings.upiId.trim(),
         pn: settings.upiPayeeName.trim(),
-        am: order.totalAmount.toFixed(2),
+        am: combinedPendingDue.toFixed(2),
         cu: "INR",
         tn: `Order ${order.id}`,
       }).toString()}`
@@ -244,9 +259,6 @@ function OrderCard({
       : "");
 
   const canOrderMore =
-    (order.type === "dine-in" ||
-      order.type === "room-service" ||
-      order.type === "waiting-lounge") &&
     order.status !== "completed" &&
     order.status !== "cancelled";
 
@@ -360,12 +372,21 @@ function OrderCard({
             >
               <span
                 className="customer-order-item-name"
-                style={
-                  itemRemoved ? { textDecoration: "line-through" } : undefined
-                }
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  flexWrap: "wrap",
+                  ...(itemRemoved
+                    ? { textDecoration: "line-through" }
+                    : undefined),
+                }}
               >
-                {item.name} × {item.quantity}{" "}
-                {itemRemoved ? "(Unavailable/Cancelled)" : ""}
+                <span>
+                  {item.name} × {item.quantity}{" "}
+                  {itemRemoved ? "(Unavailable/Cancelled)" : ""}
+                </span>
+                <ItemPrepBadge item={item} orderStatus={order.status} />
               </span>
 
               <strong
@@ -395,11 +416,26 @@ function OrderCard({
                 key={`${batch.id}-${item.menuItemId}-${idx}`}
                 className="customer-order-item"
               >
-                <span className="customer-order-item-name">
-                  {item.name} × {item.quantity}{" "}
-                  <small style={{ color: batch.serviceType === "takeaway" ? "#92400e" : "#0369a1", fontWeight: 700 }}>
-                    ({batchTag})
-                  </small>
+                <span
+                  className="customer-order-item-name"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "8px",
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <span>
+                    {item.name} × {item.quantity}{" "}
+                    <small style={{ color: batch.serviceType === "takeaway" ? "#92400e" : "#0369a1", fontWeight: 700 }}>
+                      ({batchTag})
+                    </small>
+                  </span>
+                  <ItemPrepBadge
+                    item={item}
+                    orderStatus={order.status}
+                    batchStatus={batch.status}
+                  />
                 </span>
 
                 <strong className="customer-order-item-price">

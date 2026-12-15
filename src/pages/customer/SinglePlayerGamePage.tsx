@@ -1,6 +1,7 @@
 
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { ArrowLeft, AlertTriangle } from "lucide-react";
 
 import { useGaming } from "../../context/GamingContext";
 import { useOrder } from "../../context/OrderContext";
@@ -17,6 +18,8 @@ import {
   GameHeader,
   GameTimer,
 } from "../../games/shared";
+
+import "./GamingPage.css";
 
 export default function SinglePlayerGamePage() {
   // =======================================================
@@ -138,17 +141,16 @@ export default function SinglePlayerGamePage() {
 
   if (!gamingSession) {
     return (
-      <main
-        style={{
-          padding: "24px",
-        }}
-      >
-        <h1>Gaming Session Not Found</h1>
-
-        <p>
-          The gaming session could not be
-          found or may no longer be available.
-        </p>
+      <main className="gaming-play-page">
+        <div className="gaming-empty-card">
+          <h1>Gaming Session Not Found</h1>
+          <p className="gaming-empty-desc">
+            The gaming session could not be found or may no longer be available.
+          </p>
+          <Link to="/games" className="gaming-primary-link">
+            Return to Gaming Zone
+          </Link>
+        </div>
       </main>
     );
   }
@@ -159,17 +161,16 @@ export default function SinglePlayerGamePage() {
 
   if (!order) {
     return (
-      <main
-        style={{
-          padding: "24px",
-        }}
-      >
-        <h1>Order Not Found</h1>
-
-        <p>
-          The order connected to this
-          gaming session could not be found.
-        </p>
+      <main className="gaming-play-page">
+        <div className="gaming-empty-card">
+          <h1>Order Not Found</h1>
+          <p className="gaming-empty-desc">
+            The order connected to this gaming session could not be found.
+          </p>
+          <Link to="/orders" className="gaming-primary-link">
+            View My Orders
+          </Link>
+        </div>
       </main>
     );
   }
@@ -180,17 +181,16 @@ export default function SinglePlayerGamePage() {
 
   if (gamingSession.orderId !== order.id) {
     return (
-      <main
-        style={{
-          padding: "24px",
-        }}
-      >
-        <h1>Invalid Gaming Session</h1>
-
-        <p>
-          This gaming session does not
-          belong to the selected order.
-        </p>
+      <main className="gaming-play-page">
+        <div className="gaming-empty-card">
+          <h1>Invalid Gaming Session</h1>
+          <p className="gaming-empty-desc">
+            This gaming session does not belong to the selected order.
+          </p>
+          <Link to="/games" className="gaming-primary-link">
+            Return to Gaming Zone
+          </Link>
+        </div>
       </main>
     );
   }
@@ -205,17 +205,17 @@ export default function SinglePlayerGamePage() {
     order.type !== "waiting-lounge"
   ) {
     return (
-      <main
-        style={{
-          padding: "24px",
-        }}
-      >
-        <h1>Gaming Not Available</h1>
-
-        <p>
-          Gaming is available only for dine-in, room-service, and
-          waiting-lounge orders.
-        </p>
+      <main className="gaming-play-page">
+        <div className="gaming-empty-card">
+          <h1>Gaming Not Available</h1>
+          <p className="gaming-empty-desc">
+            Gaming is available only for dine-in, room-service, and
+            waiting-lounge orders.
+          </p>
+          <Link to="/orders" className="gaming-primary-link">
+            View My Orders
+          </Link>
+        </div>
       </main>
     );
   }
@@ -226,17 +226,19 @@ export default function SinglePlayerGamePage() {
 
   if (!selectedGame) {
     return (
-      <main
-        style={{
-          padding: "24px",
-        }}
-      >
-        <h1>Game Not Available</h1>
-
-        <p>
-          This single-player game could
-          not be found in the game registry.
-        </p>
+      <main className="gaming-play-page">
+        <div className="gaming-empty-card">
+          <h1>Game Not Available</h1>
+          <p className="gaming-empty-desc">
+            This single-player game could not be found in the game registry.
+          </p>
+          <Link
+            to={`/games?session=${encodeURIComponent(gamingSession.id)}`}
+            className="gaming-primary-link"
+          >
+            Back to Games
+          </Link>
+        </div>
       </main>
     );
   }
@@ -268,87 +270,49 @@ export default function SinglePlayerGamePage() {
   // =======================================================
 
   return (
-    <main
-      style={{
-        minHeight: "100vh",
-        padding: "24px",
-      }}
-    >
-      {/* =================================================
-          GAME HEADER
-          ================================================= */}
-
-      <GameHeader
-        title={selectedGame.name}
-        description={selectedGame.description}
-        category="single-player"
-      />
-
-      {/* =================================================
-          TIMER
-          ================================================= */}
-
-      <GameTimer
-        remainingSeconds={remainingSeconds ?? 0}
-      />
-
-      {/* =================================================
-          TIMER LOADING
-          ================================================= */}
-
-      {!timerInitialized && (
-        <section
-          style={{
-            marginTop: "20px",
-          }}
-        >
-          <p>Loading gaming timer...</p>
-        </section>
-      )}
-
-      {/* =================================================
-          EXPIRED / CANCELLED
-          ================================================= */}
-
-      {timerInitialized && isExpired && (
-        <section
-          style={{
-            marginTop: "24px",
-          }}
-        >
-          <h2>Gaming Session Ended</h2>
-
-          <p>
-            Your gaming session has ended.
-          </p>
-        </section>
-      )}
-
-      {/* =================================================
-          CLOSING PERIOD
-          ================================================= */}
-
-      {timerInitialized &&
-        !isExpired &&
-        isClosing && (
-          <section
-            style={{
-              marginTop: "24px",
-            }}
+    <main className="gaming-play-page">
+      <div className="gaming-play-shell">
+        <div className="gaming-play-topbar">
+          <Link
+            to={`/games?session=${encodeURIComponent(gamingSession.id)}`}
+            className="gaming-secondary-btn"
           >
-            <h2>Final Countdown</h2>
+            <ArrowLeft size={15} />
+            All Games
+          </Link>
 
-            <p>
-              Your gaming session is in
-              its final closing period.
-            </p>
+          <GameTimer remainingSeconds={remainingSeconds ?? 0} />
+        </div>
 
-            <p>
-              New gameplay cannot be started
-              during the closing period.
-            </p>
+        <GameHeader
+          title={selectedGame.name}
+          description={selectedGame.description}
+          category="single-player"
+        />
 
-            {/* CURRENT GAME */}
+        {!timerInitialized && (
+          <section className="gaming-play-stage">
+            <p>Loading gaming timer...</p>
+          </section>
+        )}
+
+        {timerInitialized && isExpired && (
+          <section className="gaming-alert danger" role="status">
+            <AlertTriangle size={20} style={{ flexShrink: 0 }} />
+            <div>
+              <strong>Gaming Session Ended:</strong> Your gaming session has ended.
+            </div>
+          </section>
+        )}
+
+        {timerInitialized && !isExpired && isClosing && (
+          <section className="gaming-play-stage">
+            <div className="gaming-alert warning" style={{ marginBottom: "18px" }}>
+              <AlertTriangle size={20} style={{ flexShrink: 0 }} />
+              <div>
+                <strong>Final Countdown:</strong> Your gaming session is in its final closing period. New gameplay cannot be started.
+              </div>
+            </div>
 
             {selectedGame.id === "target-tap" && (
               <TargetTapGame isPlayable={false} />
@@ -364,43 +328,22 @@ export default function SinglePlayerGamePage() {
           </section>
         )}
 
-      {/* =================================================
-          ACTIVE GAME
-          ================================================= */}
-
-      {timerInitialized &&
-        !isExpired &&
-        !isClosing && (
-          <section
-            style={{
-              marginTop: "24px",
-            }}
-          >
-            {/* TARGET TAP */}
-
+        {timerInitialized && !isExpired && !isClosing && (
+          <section className="gaming-play-stage">
             {selectedGame.id === "target-tap" && (
-              <TargetTapGame
-                isPlayable={isPlayable}
-              />
+              <TargetTapGame isPlayable={isPlayable} />
             )}
-
-            {/* MEMORY MATCH */}
 
             {selectedGame.id === "memory-match" && (
-              <MemoryMatchGame
-                isPlayable={isPlayable}
-              />
+              <MemoryMatchGame isPlayable={isPlayable} />
             )}
 
-            {/* 2048 SLIDE */}
-
             {selectedGame.id === "cafe-2048" && (
-              <Game2048
-                isPlayable={isPlayable}
-              />
+              <Game2048 isPlayable={isPlayable} />
             )}
           </section>
         )}
+      </div>
     </main>
   );
 }

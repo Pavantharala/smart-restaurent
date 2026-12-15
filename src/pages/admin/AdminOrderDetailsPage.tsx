@@ -212,6 +212,12 @@ export default function AdminOrderDetailsPage() {
   const { settings } = useSettings();
   const { getTableById } = useTable();
   const [showOrderSlip, setShowOrderSlip] = useState(false);
+  const [statusFeedback, setStatusFeedback] = useState<{
+    type: "success" | "error";
+    text: string;
+  } | null>(null);
+  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
+  const [confirmCancelBusy, setConfirmCancelBusy] = useState(false);
 
   const {
     getOrderById,
@@ -598,15 +604,8 @@ export default function AdminOrderDetailsPage() {
   // ORIGINAL ORDER STATUS
   // ========================================================
 
-  async function handleStatusChange(nextStatus: OrderStatus) {
-    if (nextStatus === "cancelled") {
-      const confirmed = window.confirm(
-        `Are you sure you want to cancel order ${currentOrder.id}?`,
-      );
-
-      if (!confirmed) return;
-    }
-
+  async function executeStatusChange(nextStatus: OrderStatus) {
+    setStatusFeedback(null);
     try {
       const success =
         nextStatus === "cancelled"
@@ -617,9 +616,15 @@ export default function AdminOrderDetailsPage() {
             );
 
       if (!success) {
-        window.alert(
-          "Order status could not be updated. Please refresh and check the order.",
-        );
+        setStatusFeedback({
+          type: "error",
+          text: `Order ${currentOrder.id} could not change to ${nextStatus}. Please refresh and check the order.`,
+        });
+      } else {
+        setStatusFeedback({
+          type: "success",
+          text: `Order ${currentOrder.id} updated to ${formatStatus(nextStatus)}.`,
+        });
       }
     } catch (error) {
       console.error(
@@ -627,12 +632,23 @@ export default function AdminOrderDetailsPage() {
         error,
       );
 
-      window.alert(
-        error instanceof Error
-          ? error.message
-          : "Failed to save the order status.",
-      );
+      setStatusFeedback({
+        type: "error",
+        text:
+          error instanceof Error
+            ? error.message
+            : "Failed to save the order status.",
+      });
     }
+  }
+
+  function handleStatusChange(nextStatus: OrderStatus) {
+    if (nextStatus === "cancelled") {
+      setConfirmCancelOpen(true);
+      return;
+    }
+
+    void executeStatusChange(nextStatus);
   }
 
   // ========================================================
@@ -814,6 +830,84 @@ export default function AdminOrderDetailsPage() {
             {formatStatus(currentOrder.status)}
           </strong>
         </p>
+
+        {statusFeedback && (
+          <div
+            role={statusFeedback.type === "error" ? "alert" : "status"}
+            style={{
+              marginBottom: "12px",
+              padding: "10px 14px",
+              borderRadius: "8px",
+              background: statusFeedback.type === "error" ? "#fef2f2" : "#dcfce7",
+              border:
+                statusFeedback.type === "error"
+                  ? "1px solid #fecaca"
+                  : "1px solid #86efac",
+              color: statusFeedback.type === "error" ? "#b91c1c" : "#166534",
+              fontWeight: 600,
+              fontSize: "13px",
+            }}
+          >
+            {statusFeedback.text}
+          </div>
+        )}
+
+        {confirmCancelOpen && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            style={{
+              marginBottom: "14px",
+              padding: "14px",
+              borderRadius: "10px",
+              background: "#fef2f2",
+              border: "1px solid #fca5a5",
+              display: "flex",
+              flexWrap: "wrap",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "10px",
+            }}
+          >
+            <span style={{ fontSize: "13px", color: "#991b1b", fontWeight: 600 }}>
+              Confirm cancellation of Order #{currentOrder.id}?
+            </span>
+            <div style={{ display: "flex", gap: "8px" }}>
+              <button
+                type="button"
+                disabled={confirmCancelBusy}
+                onClick={() => setConfirmCancelOpen(false)}
+                style={{
+                  padding: "8px 14px",
+                  borderRadius: "8px",
+                  border: "1px solid #cbd5e1",
+                  background: "#ffffff",
+                  color: "#334155",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                Keep Order
+              </button>
+              <button
+                type="button"
+                disabled={confirmCancelBusy}
+                onClick={async () => {
+                  setConfirmCancelBusy(true);
+                  try {
+                    await executeStatusChange("cancelled");
+                  } finally {
+                    setConfirmCancelBusy(false);
+                    setConfirmCancelOpen(false);
+                  }
+                }}
+                style={dangerButtonStyle}
+              >
+                {confirmCancelBusy ? "Cancelling..." : "Yes, Cancel Order"}
+              </button>
+            </div>
+          </div>
+        )}
 
         {nextStatuses.length === 0 ? (
           <p style={{ color: "#666" }}>
@@ -1667,6 +1761,50 @@ export default function AdminOrderDetailsPage() {
                 {formatCurrency(currentOrder.eligibleRefundAmount ?? 0)}
               </p>
             )}
+
+            {balanceDue > 0 &&
+              !isOrderTerminal &&
+              (role === "staff" || role === "admin") && (
+                <div style={{ marginTop: "14px" }}>
+                  <ManualPaymentVerifyPanel
+                    orderId={currentOrder.id}
+                    method={
+                      currentOrder.paymentMethod === "upi" ||
+                      activeBatches.some(
+                        (b) =>
+                          b.paymentStatus === "pending" &&
+                          b.paymentMethod === "upi",
+                      )
+                        ? "upi"
+                        : "counter"
+                    }
+                    expectedAmount={balanceDue}
+                    customerReference={
+                      currentOrder.paymentReference ||
+                      activeBatches
+                        .filter((b) => b.paymentStatus === "pending")
+                        .map(
+                          (b) =>
+                            currentOrder.batchPaymentReferences?.[b.id]
+                              ?.reference || b.paymentReference,
+                        )
+                        .find(Boolean)
+                    }
+                    verificationStatus={currentOrder.paymentVerificationStatus}
+                    buttonLabel={`Confirm Combined Balance (${formatCurrency(balanceDue)})`}
+                    onConfirm={(details) =>
+                      confirmPayment(currentOrder.id, {
+                        ...details,
+                        amountReceived: details?.amountReceived ?? balanceDue,
+                        settleAllUnpaidBatches: true,
+                      })
+                    }
+                    onConfirmSplit={(split) =>
+                      confirmSplitPayment(currentOrder.id, split)
+                    }
+                  />
+                </div>
+              )}
           </div>
         );
       })()}

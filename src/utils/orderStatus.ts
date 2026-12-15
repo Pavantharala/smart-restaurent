@@ -119,10 +119,12 @@ const STATUS_TRANSITIONS: Record<
 
   // -------------------------------------------------------
   // Customer has been served.
+  // Admin/Staff may complete or cancel if unpaid/rejected.
   // -------------------------------------------------------
 
   served: [
     "completed",
+    "cancelled",
   ],
 
   // -------------------------------------------------------

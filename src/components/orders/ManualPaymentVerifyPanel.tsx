@@ -37,6 +37,8 @@ export default function ManualPaymentVerifyPanel({
   );
   const [notesInput, setNotesInput] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [confirmStep, setConfirmStep] = useState(false);
+  const [panelError, setPanelError] = useState("");
 
   if (method === "card" && !onConfirmSplit) {
     return (
@@ -53,10 +55,11 @@ export default function ManualPaymentVerifyPanel({
     Math.round((expectedAmount - parsedSplitCash) * 100) / 100,
   );
 
-  async function handleConfirm() {
+  function handleRequestConfirm() {
+    setPanelError("");
     if (splitMode && onConfirmSplit) {
       if (parsedSplitCash <= 0 || derivedSplitUpi <= 0) {
-        window.alert(
+        setPanelError(
           "For split payment, both Cash and UPI amounts must be greater than ₹0 and sum to the order total.",
         );
         return;
@@ -66,26 +69,38 @@ export default function ManualPaymentVerifyPanel({
         referenceInput.trim().length > 0 &&
         referenceInput.trim().length < 4
       ) {
-        window.alert(
+        setPanelError(
           "UPI transaction reference should be at least 4 characters.",
         );
         return;
       }
+      setConfirmStep(true);
+      return;
+    }
 
-      const confirmed = window.confirm(
-        [
-          `Confirm SPLIT payment for order ${orderId}?`,
-          `Cash Collected: ${formatCurrency(parsedSplitCash)}`,
-          `UPI Verified: ${formatCurrency(derivedSplitUpi)}`,
-          referenceInput.trim() ? `UPI Ref / UTR: ${referenceInput.trim()}` : "",
-          "",
-          "Verify both physical cash and UPI credit before confirming.",
-        ]
-          .filter(Boolean)
-          .join("\n"),
+    const parsedAmount = Number(amountInput);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setPanelError("Please enter the actual received amount (> ₹0).");
+      return;
+    }
+
+    if (
+      method === "upi" &&
+      referenceInput.trim().length > 0 &&
+      referenceInput.trim().length < 4
+    ) {
+      setPanelError(
+        "UPI transaction reference should be at least 4 characters.",
       );
-      if (!confirmed) return;
+      return;
+    }
 
+    setConfirmStep(true);
+  }
+
+  async function handleConfirm() {
+    setPanelError("");
+    if (splitMode && onConfirmSplit) {
       setSubmitting(true);
       try {
         const ok = await onConfirmSplit({
@@ -95,53 +110,20 @@ export default function ManualPaymentVerifyPanel({
           notes: notesInput.trim() || undefined,
         });
         if (!ok) {
-          window.alert("Could not record split payment. Please refresh.");
+          setPanelError("Could not record split payment. Please refresh and check permissions.");
         }
       } catch (error) {
-        window.alert(
+        setPanelError(
           error instanceof Error ? error.message : "Failed to record split payment.",
         );
       } finally {
         setSubmitting(false);
+        setConfirmStep(false);
       }
       return;
     }
 
     const parsedAmount = Number(amountInput);
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      window.alert("Please enter the actual received amount (> ₹0).");
-      return;
-    }
-
-    if (
-      method === "upi" &&
-      referenceInput.trim().length > 0 &&
-      referenceInput.trim().length < 4
-    ) {
-      window.alert(
-        "UPI transaction reference should be at least 4 characters.",
-      );
-      return;
-    }
-
-    const confirmed = window.confirm(
-      [
-        `Verify ${method === "upi" ? "UPI" : "Cash / Counter"} payment for order ${orderId}?`,
-        `Actual Amount Received: ${formatCurrency(parsedAmount)}`,
-        method === "upi" && referenceInput.trim()
-          ? `UPI Ref / UTR: ${referenceInput.trim()}`
-          : "",
-        "",
-        method === "upi"
-          ? "Only confirm after verifying this receipt in the restaurant UPI app or bank statement."
-          : "Only confirm after physically collecting cash at the counter.",
-      ]
-        .filter(Boolean)
-        .join("\n"),
-    );
-
-    if (!confirmed) return;
-
     setSubmitting(true);
     try {
       const ok = await onConfirm({
@@ -150,16 +132,17 @@ export default function ManualPaymentVerifyPanel({
         notes: notesInput.trim() || undefined,
       });
       if (!ok) {
-        window.alert(
+        setPanelError(
           "Could not verify payment. Please refresh and check permissions.",
         );
       }
     } catch (error) {
-      window.alert(
+      setPanelError(
         error instanceof Error ? error.message : "Failed to confirm payment.",
       );
     } finally {
       setSubmitting(false);
+      setConfirmStep(false);
     }
   }
 
@@ -347,33 +330,112 @@ export default function ManualPaymentVerifyPanel({
         </div>
       )}
 
-      <div>
-        <button
-          type="button"
-          disabled={submitting}
-          onClick={() => void handleConfirm()}
+      {panelError && (
+        <div
+          role="alert"
           style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "6px",
-            padding: "9px 14px",
+            padding: "8px 12px",
             borderRadius: "8px",
-            border: "none",
-            background: "#15803d",
-            color: "#ffffff",
+            background: "#fef2f2",
+            border: "1px solid #fecaca",
+            color: "#b91c1c",
+            fontSize: "12px",
             fontWeight: 600,
-            fontSize: "13px",
-            cursor: submitting ? "not-allowed" : "pointer",
           }}
         >
-          <CheckCircle2 size={15} />
-          {submitting
-            ? "Verifying..."
-            : splitMode
-              ? "Confirm Split Payment (Cash + UPI)"
-              : buttonLabel}
-        </button>
-      </div>
+          {panelError}
+        </div>
+      )}
+
+      {confirmStep ? (
+        <div
+          style={{
+            padding: "10px 12px",
+            borderRadius: "8px",
+            background: "#f0fdf4",
+            border: "1px solid #86efac",
+            display: "flex",
+            flexWrap: "wrap",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: "10px",
+          }}
+        >
+          <span style={{ fontSize: "12px", color: "#166534", fontWeight: 600 }}>
+            {splitMode
+              ? `Confirm SPLIT receipt for ${orderId}: Cash ${formatCurrency(parsedSplitCash)} + UPI ${formatCurrency(derivedSplitUpi)}?`
+              : `Confirm ${method === "upi" ? "UPI" : "Cash / Counter"} receipt of ${formatCurrency(Number(amountInput) || 0)} for ${orderId}?`}
+          </span>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setConfirmStep(false)}
+              style={{
+                padding: "7px 12px",
+                borderRadius: "8px",
+                border: "1px solid #cbd5e1",
+                background: "#ffffff",
+                color: "#334155",
+                fontWeight: 600,
+                fontSize: "12px",
+                cursor: submitting ? "not-allowed" : "pointer",
+              }}
+            >
+              Back
+            </button>
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => void handleConfirm()}
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "7px 14px",
+                borderRadius: "8px",
+                border: "none",
+                background: "#15803d",
+                color: "#ffffff",
+                fontWeight: 700,
+                fontSize: "12px",
+                cursor: submitting ? "not-allowed" : "pointer",
+              }}
+            >
+              <CheckCircle2 size={14} />
+              {submitting ? "Verifying..." : "Yes, Confirm Payment"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div>
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={handleRequestConfirm}
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "6px",
+              padding: "9px 14px",
+              borderRadius: "8px",
+              border: "none",
+              background: "#15803d",
+              color: "#ffffff",
+              fontWeight: 600,
+              fontSize: "13px",
+              cursor: submitting ? "not-allowed" : "pointer",
+            }}
+          >
+            <CheckCircle2 size={15} />
+            {submitting
+              ? "Verifying..."
+              : splitMode
+                ? "Confirm Split Payment (Cash + UPI)"
+                : buttonLabel}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

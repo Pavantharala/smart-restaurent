@@ -37,13 +37,16 @@ export default function AdminReservationsQueuePage() {
   const tabs: {
     id: HubTab;
     label: string;
-    count: number;
+    count: string | number;
     icon: typeof CalendarClock;
   }[] = [
     {
       id: "reservations",
       label: "Reservations",
-      count: activeReservationsCount,
+      count:
+        reservations.length > activeReservationsCount
+          ? `${activeReservationsCount} / ${reservations.length}`
+          : activeReservationsCount,
       icon: CalendarClock,
     },
     {

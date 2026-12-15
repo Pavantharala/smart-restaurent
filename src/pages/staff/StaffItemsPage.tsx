@@ -106,25 +106,30 @@ const VALIDITY_PRESETS: Array<{ label: string; days: number }> = [
 function BarcodeVisual({ code }: { code: string }) {
   const bars = useMemo(() => buildBarcodeBars(code), [code]);
   const totalWidth = useMemo(() => getBarcodeTotalWidth(bars), [bars]);
+  // Keep an exact integer module scale so Code 128 bar/space ratios never blur or distort.
+  const moduleScale = totalWidth <= 170 ? 2 : 1;
+  const svgWidth = totalWidth * moduleScale;
+  const svgHeight = 56;
 
   return (
-    <div style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", gap: "4px" }}>
+    <div style={{ display: "inline-flex", flexDirection: "column", alignItems: "center", gap: "4px", maxWidth: "100%", overflowX: "auto" }}>
       <svg
-        width={Math.max(150, Math.min(260, totalWidth * 1.6))}
-        height={46}
-        viewBox={`0 0 ${totalWidth} 46`}
+        width={svgWidth}
+        height={svgHeight}
+        viewBox={`0 0 ${totalWidth} ${svgHeight}`}
         shapeRendering="crispEdges"
+        style={{ display: "block", flexShrink: 0 }}
         aria-label={`Barcode ${code}`}
       >
-        <rect x={0} y={0} width={totalWidth} height={46} fill="#ffffff" />
+        <rect x={0} y={0} width={totalWidth} height={svgHeight} fill="#ffffff" />
         {bars.map((bar, idx) => (
           <rect
             key={`${bar.x}-${idx}`}
             x={bar.x}
-            y={3}
+            y={4}
             width={bar.w}
-            height={40}
-            fill="#0f172a"
+            height={svgHeight - 8}
+            fill="#000000"
           />
         ))}
       </svg>
@@ -154,8 +159,11 @@ function renderPrintableStickerHtml(params: {
 }): string {
   const bars = buildBarcodeBars(params.code);
   const totalWidth = getBarcodeTotalWidth(bars);
+  const moduleScale = totalWidth <= 170 ? 2 : 1;
+  const svgWidth = totalWidth * moduleScale;
+  const svgHeight = 56;
   const svgBars = bars
-    .map((b) => `<rect x="${b.x}" y="3" width="${b.w}" height="40" fill="#000"/>`)
+    .map((b) => `<rect x="${b.x}" y="4" width="${b.w}" height="${svgHeight - 8}" fill="#000"/>`)
     .join("");
   const escape = (s: string) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -175,7 +183,7 @@ function renderPrintableStickerHtml(params: {
     <div class="sticker">
       <div class="store">${escape(params.storeName || "Aroma Bakery")}</div>
       <div class="product">${escape(params.productName)} - ${escape(formatCurrency(params.price))}</div>
-      <svg width="204" height="46" viewBox="0 0 ${totalWidth} 46" shape-rendering="crispEdges"><rect x="0" y="0" width="${totalWidth}" height="46" fill="#fff"/>${svgBars}</svg>
+      <svg width="${svgWidth}" height="${svgHeight}" viewBox="0 0 ${totalWidth} ${svgHeight}" shape-rendering="crispEdges" style="display:block;margin:0 auto;"><rect x="0" y="0" width="${totalWidth}" height="${svgHeight}" fill="#fff"/>${svgBars}</svg>
       <div class="code">${escape(params.code)}</div>
       ${
         dateRangeLine
@@ -507,7 +515,7 @@ export default function StaffItemsPage() {
     win.document.write(
       `<!doctype html><html><head><title>Barcode Labels</title><style>
         body { font-family: system-ui, -apple-system, sans-serif; padding: 10px; display: flex; flex-wrap: wrap; gap: 12px; justify-content: flex-start; }
-        .sticker { border: 1px dashed #64748b; border-radius: 6px; padding: 10px 12px; width: 220px; text-align: center; page-break-inside: avoid; }
+        .sticker { border: 1px dashed #64748b; border-radius: 6px; padding: 10px 14px; min-width: 220px; width: auto; text-align: center; page-break-inside: avoid; }
         .store { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: #0f172a; margin-bottom: 3px; }
         .product { font-size: 13px; font-weight: 700; color: #0f172a; margin-bottom: 6px; }
         .code { font-family: ui-monospace, monospace; font-size: 11px; font-weight: 700; letter-spacing: 1px; margin-top: 2px; }

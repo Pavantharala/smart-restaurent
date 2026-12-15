@@ -70,7 +70,7 @@ const CODE128_PATTERNS = [
   "211214", "211232", "2331112",
 ] as const;
 
-const BARCODE_QUIET_MODULES = 10;
+const BARCODE_QUIET_MODULES = 14;
 
 function computeEan13CheckDigit(first12: string): number {
   let sum = 0;

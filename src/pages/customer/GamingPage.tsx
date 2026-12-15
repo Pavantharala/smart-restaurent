@@ -16,6 +16,17 @@
 
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Clock,
+  Gamepad2,
+  Play,
+  Sparkles,
+  Users,
+} from "lucide-react";
+
 import { useSettings } from "../../context/SettingsContext";
 
 import {
@@ -30,6 +41,8 @@ import {
   singlePlayerGames,
   multiplayerGames,
 } from "../../games/gameRegistry";
+
+import "./GamingPage.css";
 
 // =========================================================
 // COMPONENT
@@ -220,119 +233,59 @@ export default function GamingPage() {
 
   if (error) {
     return (
-      <div
-        style={{
-          minHeight: "70vh",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          padding: "32px 20px",
-          background: "#f7f4ef",
-        }}
-      >
-        <div
-          style={{
-            width: "100%",
-            maxWidth: "680px",
-            padding: "36px 28px",
-            borderRadius: "20px",
-            background: "#fff",
-            border: "1px solid #e8dfd3",
-            boxShadow: "0 10px 28px rgba(56, 39, 25, 0.06)",
-            textAlign: "center",
-          }}
-        >
-          <p
-            style={{
-              margin: "0 0 8px",
-              color: "#bd8b50",
-              fontSize: "11px",
-              fontWeight: 800,
-              letterSpacing: "0.14em",
-              textTransform: "uppercase",
-            }}
-          >
+      <main className="gaming-page">
+        <div className="gaming-empty-card">
+          <div className="gaming-empty-icon" aria-hidden="true">
+            <Gamepad2 size={28} />
+          </div>
+
+          <p className="gaming-empty-eyebrow">
             {settings.restaurantName} Gaming Zone
           </p>
 
-          <h1 style={{ margin: "0 0 12px", color: "#493322" }}>
+          <h1>
             {!gamingSession ? "Start a Gaming Session" : "Gaming Unavailable"}
           </h1>
 
-          <p
-            style={{
-              margin: "0 auto 20px",
-              maxWidth: "520px",
-              color: "#6b5f54",
-              lineHeight: 1.65,
-            }}
-          >
+          <p className="gaming-empty-desc">
             {!gamingSession
               ? "Games are unlocked automatically when you place a Dine-In, Partner Lodge Room Service, or Waiting Lounge order. Open Gaming Lounge from your Order Confirmation or My Orders page."
               : error}
           </p>
 
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))",
-              gap: "12px",
-              margin: "22px 0 26px",
-              textAlign: "left",
-            }}
-          >
+          <div className="gaming-preview-grid">
             {[...singlePlayerGames, ...multiplayerGames].map((game) => (
-              <div
-                key={game.id}
-                style={{
-                  padding: "14px",
-                  borderRadius: "12px",
-                  background: "#faf8f5",
-                  border: "1px solid #eee6dd",
-                }}
-              >
-                <strong style={{ display: "block", color: "#30251e", fontSize: "14px" }}>
-                  {game.name}
-                </strong>
-                <small style={{ color: "#82766d", fontSize: "12px" }}>
-                  {game.category === "single-player" ? "Single Player" : "Multiplayer"} — {game.description}
+              <div key={game.id} className="gaming-preview-tile">
+                <strong>{game.name}</strong>
+                <small>
+                  {game.category === "single-player"
+                    ? "Single Player"
+                    : "Multiplayer"}{" "}
+                  — {game.description}
                 </small>
               </div>
             ))}
           </div>
 
-          <div style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: "12px" }}>
-            <Link
-              to="/menu"
-              style={{
-                padding: "11px 20px",
-                borderRadius: "10px",
-                background: "#493322",
-                color: "#fff",
-                fontWeight: 700,
-                textDecoration: "none",
-              }}
-            >
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "center",
+              flexWrap: "wrap",
+              gap: "12px",
+            }}
+          >
+            <Link to="/menu" className="gaming-primary-link">
               Order Food to Play
+              <ArrowRight size={16} />
             </Link>
 
-            <Link
-              to="/orders"
-              style={{
-                padding: "11px 20px",
-                borderRadius: "10px",
-                background: "#fff",
-                color: "#493322",
-                border: "1px solid #dfd4c8",
-                fontWeight: 700,
-                textDecoration: "none",
-              }}
-            >
+            <Link to="/orders" className="gaming-secondary-btn">
               View My Orders
             </Link>
           </div>
         </div>
-      </div>
+      </main>
     );
   }
 
@@ -354,322 +307,209 @@ export default function GamingPage() {
   const isExpired =
     gamingSession.status === "expired";
 
+  const isDisabledPlay = isClosing || isExpired || remainingSeconds <= 0;
+
   // =========================================================
   // MAIN UI
   // =========================================================
 
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        padding: "24px",
-        background: "#f5f5f5",
-      }}
-    >
-      <div
-        style={{
-          maxWidth: "1100px",
-          margin: "0 auto",
-        }}
-      >
-        {/* ===================================================
-            HEADER
-            =================================================== */}
+    <main className="gaming-page">
+      <div className="gaming-shell">
+        {/* HERO / ACTIVE SESSION BANNER */}
+        <section className="gaming-hero-card">
+          <div className="gaming-hero-left">
+            <div className="gaming-hero-emblem" aria-hidden="true">
+              <Gamepad2 size={26} />
+            </div>
 
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            gap: "16px",
-            flexWrap: "wrap",
-            marginBottom: "28px",
-          }}
-        >
-          <div>
-            <h1
-              style={{
-                margin: 0,
-              }}
-            >
-              {settings.restaurantName} Gaming
-            </h1>
+            <div>
+              <span className="gaming-hero-eyebrow">
+                <Sparkles size={13} />
+                {settings.restaurantName} Arcade Lounge
+              </span>
 
-            <p
-              style={{
-                marginTop: "8px",
-                color: "#666",
-              }}
-            >
-              Choose a game and enjoy your session.
-            </p>
+              <h1>{settings.restaurantName} Gaming Zone</h1>
+
+              <p className="gaming-hero-sub">
+                Enjoy complimentary solo &amp; table multiplayer games while your
+                fresh bakery &amp; kitchen order is prepared.
+              </p>
+
+              <div className="gaming-session-meta">
+                <span className="gaming-session-chip">
+                  Order #{order.id}
+                </span>
+                <span className="gaming-session-chip">
+                  {order.type === "dine-in"
+                    ? `Dine-In${order.tableId ? ` · Table ${order.tableId}` : ""}`
+                    : order.type === "room-service"
+                      ? `Room Service${order.roomServiceName ? ` · ${order.roomServiceName}` : ""}`
+                      : "Waiting Lounge"}
+                </span>
+              </div>
+            </div>
           </div>
-
-          {/* TIMER */}
 
           <div
-            style={{
-              padding: "12px 20px",
-              borderRadius: "12px",
-              background: isClosing
-                ? "#fff3cd"
-                : "#111",
-              color: isClosing
-                ? "#856404"
-                : "#fff",
-              fontWeight: 700,
-              fontSize: "20px",
-            }}
+            className={`gaming-timer-card ${
+              isExpired ? "is-expired" : isClosing ? "is-closing" : ""
+            }`}
           >
-            {isExpired
-              ? "Ended"
-              : isClosing
-                ? `Closing: ${formattedTime}`
-                : `Time: ${formattedTime}`}
+            <span className="gaming-timer-label">
+              {isExpired
+                ? "Session Ended"
+                : isClosing
+                  ? "Closing Countdown"
+                  : "Session Time Left"}
+            </span>
+            <span className="gaming-timer-value">
+              <Clock
+                size={18}
+                style={{
+                  display: "inline",
+                  marginRight: "6px",
+                  verticalAlign: "-2px",
+                }}
+              />
+              {isExpired ? "00:00" : formattedTime}
+            </span>
           </div>
-        </div>
+        </section>
 
-        {/* ===================================================
-            CLOSING MESSAGE
-            =================================================== */}
-
+        {/* CLOSING MESSAGE */}
         {isClosing && (
-          <div
-            style={{
-              marginBottom: "24px",
-              padding: "16px",
-              borderRadius: "12px",
-              background: "#fff3cd",
-              border: "1px solid #ffe69c",
-              textAlign: "center",
-            }}
-          >
-            <strong>
-              Final gaming countdown
-            </strong>
-
-            <p
-              style={{
-                margin: "6px 0 0",
-              }}
-            >
-              Your session is ending soon.
-              New games cannot be started.
-            </p>
+          <div className="gaming-alert warning" role="status">
+            <AlertTriangle size={20} style={{ flexShrink: 0 }} />
+            <div>
+              <strong>Final Gaming Countdown:</strong> Your session is ending
+              soon. Finish active rounds; new games cannot be started.
+            </div>
           </div>
         )}
 
-        {/* ===================================================
-            SINGLE PLAYER
-            =================================================== */}
+        {isExpired && (
+          <div className="gaming-alert danger" role="status">
+            <AlertTriangle size={20} style={{ flexShrink: 0 }} />
+            <div>
+              <strong>Gaming Session Ended:</strong> Place a new order or ask
+              staff if you need assistance.
+            </div>
+          </div>
+        )}
 
-        <section>
-          <h2>
-            Single Player
-          </h2>
+        {/* SINGLE PLAYER */}
+        <section className="gaming-section">
+          <div className="gaming-section-head">
+            <h2>Single Player Challenges</h2>
+            <span className="gaming-section-badge">
+              <Gamepad2 size={13} />
+              {singlePlayerGames.length} Solo Games
+            </span>
+          </div>
 
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns:
-                "repeat(auto-fit, minmax(240px, 1fr))",
-              gap: "16px",
-              marginTop: "16px",
-            }}
-          >
-            {singlePlayerGames.map(
-              (game) => (
-                <div
-                  key={game.id}
-                  style={{
-                    padding: "22px",
-                    borderRadius: "16px",
-                    background: "#fff",
-                    border: "1px solid #ddd",
-                  }}
+          <div className="gaming-grid">
+            {singlePlayerGames.map((game) => (
+              <article key={game.id} className="gaming-card">
+                <div>
+                  <div className="gaming-card-top">
+                    <div className="gaming-card-icon" aria-hidden="true">
+                      <Gamepad2 size={20} />
+                    </div>
+                    <span className="gaming-card-mode">Single Player</span>
+                  </div>
+
+                  <h3>{game.name}</h3>
+                  <p>{game.description}</p>
+                </div>
+
+                <button
+                  type="button"
+                  className="gaming-play-btn"
+                  disabled={isDisabledPlay}
+                  onClick={() =>
+                    navigate(
+                      `/games/single?session=${encodeURIComponent(
+                        gamingSession.id,
+                      )}&game=${encodeURIComponent(game.id)}`,
+                    )
+                  }
                 >
-                  <h3
-                    style={{
-                      margin: 0,
-                    }}
-                  >
-                    {game.name}
-                  </h3>
+                  <Play size={15} />
+                  Play Now
+                </button>
+              </article>
+            ))}
+          </div>
+        </section>
 
-                  <p
-                    style={{
-                      marginTop: "10px",
-                      color: "#666",
-                    }}
-                  >
-                    {game.description}
-                  </p>
+        {/* MULTIPLAYER */}
+        <section className="gaming-section">
+          <div className="gaming-section-head">
+            <h2>Multiplayer Table Games</h2>
+            <span className="gaming-section-badge">
+              <Users size={13} />
+              {multiplayerGames.length} Group Games
+            </span>
+          </div>
+
+          {multiplayerGames.length === 0 ? (
+            <div className="gaming-card">
+              <p>Multiplayer games are coming soon.</p>
+            </div>
+          ) : (
+            <div className="gaming-grid">
+              {multiplayerGames.map((game) => (
+                <article key={game.id} className="gaming-card">
+                  <div>
+                    <div className="gaming-card-top">
+                      <div className="gaming-card-icon" aria-hidden="true">
+                        <Users size={20} />
+                      </div>
+                      <span className="gaming-card-mode">Multiplayer</span>
+                    </div>
+
+                    <h3>{game.name}</h3>
+                    <p>{game.description}</p>
+                  </div>
 
                   <button
                     type="button"
-                    disabled={
-                      isClosing ||
-                      isExpired ||
-                      remainingSeconds <= 0
-                    }
-                    onClick={() =>
+                    className="gaming-play-btn"
+                    disabled={isDisabledPlay}
+                    onClick={() => {
+                      const encodedSession = encodeURIComponent(gamingSession.id);
+                      const encodedGame = encodeURIComponent(game.id);
                       navigate(
-                        `/games/single?session=${encodeURIComponent(
-                          gamingSession.id
-                        )}&game=${encodeURIComponent(
-                          game.id
-                        )}`
-                      )
-                    }
-                    style={{
-                      marginTop: "16px",
-                      width: "100%",
-                      padding: "11px",
-                      borderRadius: "8px",
-                      border: "none",
-                      cursor:
-                        isClosing ||
-                        isExpired ||
-                        remainingSeconds <= 0
-                          ? "not-allowed"
-                          : "pointer",
+                        `/games/multiplayer?session=${encodedSession}&game=${encodedGame}`,
+                      );
                     }}
                   >
-                    Play
+                    <Play size={15} />
+                    Play Together
                   </button>
-                </div>
-              )
-            )}
-          </div>
+                </article>
+              ))}
+            </div>
+          )}
         </section>
 
-        {/* ===================================================
-            MULTIPLAYER
-            =================================================== */}
-
-        <section
-          style={{
-            marginTop: "36px",
-          }}
-        >
-          <h2>
-            Multiplayer
-          </h2>
-
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns:
-                "repeat(auto-fit, minmax(240px, 1fr))",
-              gap: "16px",
-              marginTop: "16px",
-            }}
+        {/* FOOTER NAVIGATION */}
+        <div className="gaming-footer-actions">
+          <Link
+            to={`/orders/${encodeURIComponent(order.id)}`}
+            className="gaming-secondary-btn"
           >
-            {multiplayerGames.length === 0 ? (
-              <div
-                style={{
-                  padding: "22px",
-                  borderRadius: "16px",
-                  background: "#fff",
-                  border: "1px solid #ddd",
-                  color: "#666",
-                }}
-              >
-                Multiplayer games are coming soon.
-              </div>
-            ) : (
-              multiplayerGames.map(
-                (game) => (
-                  <div
-                    key={game.id}
-                    style={{
-                      padding: "22px",
-                      borderRadius: "16px",
-                      background: "#fff",
-                      border: "1px solid #ddd",
-                    }}
-                  >
-                    <h3>
-                      {game.name}
-                    </h3>
+            <ArrowLeft size={15} />
+            Back to Order #{order.id}
+          </Link>
 
-                    <p
-                      style={{
-                        color: "#666",
-                      }}
-                    >
-                      {game.description}
-                    </p>
-
-                    <button
-                      type="button"
-                      disabled={
-                        isClosing ||
-                        isExpired ||
-                        remainingSeconds <= 0
-                      }
-                      onClick={() => {
-                      const encodedSession = encodeURIComponent(
-                        gamingSession.id
-                      );
-
-                      const encodedGame = encodeURIComponent(
-                        game.id
-                      );
-
-                      navigate(
-                        `/games/multiplayer?session=${encodedSession}&game=${encodedGame}`
-                      );
-                    }}
-                      style={{
-                        marginTop: "12px",
-                        width: "100%",
-                        padding: "11px",
-                        borderRadius: "8px",
-                        border: "none",
-                        cursor:
-                          isClosing ||
-                          isExpired ||
-                          remainingSeconds <= 0
-                            ? "not-allowed"
-                            : "pointer",
-                      }}
-                    >
-                      Play
-                    </button>
-                  </div>
-                )
-              )
-            )}
-          </div>
-        </section>
-
-        {/* ===================================================
-            EXIT
-            =================================================== */}
-
-        <div
-          style={{
-            marginTop: "32px",
-          }}
-        >
-          <button
-            type="button"
-            onClick={() =>
-              navigate("/")
-            }
-            style={{
-              padding: "10px 18px",
-              borderRadius: "8px",
-              border: "1px solid #ccc",
-              background: "#fff",
-              cursor: "pointer",
-            }}
-          >
-            Exit Gaming
-          </button>
+          <Link to="/menu" className="gaming-secondary-btn">
+            Explore Menu
+            <ArrowRight size={15} />
+          </Link>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

@@ -7,8 +7,8 @@
 .reservation-success-page {
   min-height: 100vh;
   padding: 42px 20px 64px;
-  background: #f7f4ef;
-  color: #1d1a17;
+  background: var(--ab-surface, #fff8f5);
+  color: var(--ab-text, #201b17);
 }
 
 .reservation-success-container {
@@ -27,10 +27,10 @@
   align-items: center;
   padding: 44px 28px 34px;
   text-align: center;
-  background: #fff;
-  border: 1px solid #e4ded5;
+  background: #ffffff;
+  border: 1px solid var(--ab-border, #d1c4be);
   border-radius: 22px;
-  box-shadow: 0 12px 36px rgba(48, 37, 26, 0.06);
+  box-shadow: 0 14px 36px rgba(35, 26, 21, 0.08);
 }
 
 .reservation-hero::before {
@@ -40,7 +40,7 @@
   width: 100%;
   height: 5px;
   content: "";
-  background: #8a5a38;
+  background: #994700;
 }
 
 .reservation-hero-icon {

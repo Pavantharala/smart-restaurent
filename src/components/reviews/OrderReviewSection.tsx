@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, MessageSquarePlus } from "lucide-react";
+import { CheckCircle2, ExternalLink, MessageSquarePlus, ShieldCheck } from "lucide-react";
 
 import { useAuth } from "../../context/AuthContext";
+import { useSettings } from "../../context/SettingsContext";
 import { customerAuth } from "../../firebase";
 import {
   buildDeterministicReviewId,
+  markCustomerGoogleReviewSubmitted,
   submitVerifiedReview,
   subscribeToCustomerOwnReviews,
 } from "../../services/reviewFirestore";
@@ -23,12 +25,17 @@ export default function OrderReviewSection({
   restaurantName,
 }: OrderReviewSectionProps) {
   const { continueAsGuest } = useAuth();
+  const { settings } = useSettings();
 
   const [ownReviews, setOwnReviews] = useState<CustomerReview[]>([]);
   const [ratings, setRatings] = useState<Record<string, number>>({});
   const [comments, setComments] = useState<Record<string, string>>({});
+  const [shareToGoogleReview, setShareToGoogleReview] = useState(true);
   const [submittingKey, setSubmittingKey] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
+
+  const googleReviewEnabled = settings.googleReviewEnabled !== false;
+  const googleReviewUrl = (settings.googleReviewUrl ?? "").trim();
 
   const activeUid = customerAuth.currentUser?.uid ?? order.ownerUid ?? "";
 
@@ -107,6 +114,10 @@ export default function OrderReviewSection({
         customerName: order.customer.name,
         rating: selectedRating,
         comment: commentText,
+        googleReviewSubmitted:
+          scope === "restaurant" && googleReviewEnabled
+            ? shareToGoogleReview
+            : false,
       });
 
       setOwnReviews((prev) => {
@@ -118,6 +129,35 @@ export default function OrderReviewSection({
         ...prev,
         [targetKey]:
           error instanceof Error ? error.message : "Failed to submit review.",
+      }));
+    } finally {
+      setSubmittingKey(null);
+    }
+  }
+
+  async function handleRequestGoogleReview(review: CustomerReview) {
+    setSubmittingKey("google-sync");
+    setErrors((prev) => ({ ...prev, restaurant: "" }));
+    try {
+      await continueAsGuest();
+      await markCustomerGoogleReviewSubmitted(review.id);
+      setOwnReviews((prev) =>
+        prev.map((item) =>
+          item.id === review.id
+            ? { ...item, googleReviewSubmitted: true }
+            : item,
+        ),
+      );
+      if (googleReviewUrl) {
+        window.open(googleReviewUrl, "_blank", "noopener,noreferrer");
+      }
+    } catch (error) {
+      setErrors((prev) => ({
+        ...prev,
+        restaurant:
+          error instanceof Error
+            ? error.message
+            : "Could not mark Google Review submission.",
       }));
     } finally {
       setSubmittingKey(null);
@@ -199,6 +239,76 @@ export default function OrderReviewSection({
                 {existingCafeReview.adminReply}
               </p>
             )}
+            {googleReviewEnabled && (
+              <div
+                style={{
+                  marginTop: "6px",
+                  padding: "10px 12px",
+                  borderRadius: "10px",
+                  background: existingCafeReview.googleReviewVerified
+                    ? "#f0fdf4"
+                    : "#eff6ff",
+                  border: existingCafeReview.googleReviewVerified
+                    ? "1px solid #86efac"
+                    : "1px solid #bfdbfe",
+                  display: "flex",
+                  flexWrap: "wrap",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "10px",
+                }}
+              >
+                <div style={{ fontSize: "12px", color: "#1e293b" }}>
+                  {existingCafeReview.googleReviewVerified ? (
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        fontWeight: 700,
+                        color: "#166534",
+                      }}
+                    >
+                      <ShieldCheck size={14} /> Verified &amp; Featured in Google Reviews
+                    </span>
+                  ) : existingCafeReview.googleReviewSubmitted ? (
+                    <span style={{ fontWeight: 600, color: "#1d4ed8" }}>
+                      Submitted for Google Review — waiting for Admin verification to appear in Google Reviews.
+                    </span>
+                  ) : (
+                    <span>
+                      Share your feedback on Google Reviews for Admin verification.
+                    </span>
+                  )}
+                </div>
+
+                {!existingCafeReview.googleReviewVerified && (
+                  <button
+                    type="button"
+                    className="secondary-button"
+                    disabled={submittingKey === "google-sync"}
+                    onClick={() => void handleRequestGoogleReview(existingCafeReview)}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      fontSize: "12px",
+                    }}
+                  >
+                    <ExternalLink size={13} />
+                    {submittingKey === "google-sync"
+                      ? "Saving..."
+                      : googleReviewUrl
+                        ? existingCafeReview.googleReviewSubmitted
+                          ? "Open Google Review Page"
+                          : "Post on Google & Request Verify"
+                        : existingCafeReview.googleReviewSubmitted
+                          ? "Submitted for Verify"
+                          : "Submit for Google Review"}
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         ) : (
           <div style={{ marginTop: "10px", display: "grid", gap: "10px" }}>
@@ -237,23 +347,65 @@ export default function OrderReviewSection({
               }}
             />
 
+            {googleReviewEnabled && (
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "8px",
+                  fontSize: "12px",
+                  color: "#334155",
+                  fontWeight: 600,
+                  cursor: "pointer",
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={shareToGoogleReview}
+                  onChange={(e) => setShareToGoogleReview(e.target.checked)}
+                />
+                <span>
+                  Include in Google Reviews (visible publicly once verified by Admin)
+                </span>
+              </label>
+            )}
+
             {errors.restaurant && (
               <p style={{ margin: 0, fontSize: "12px", color: "#b42318" }}>
                 {errors.restaurant}
               </p>
             )}
 
-            <button
-              type="button"
-              className="primary-button"
-              style={{ width: "fit-content" }}
-              disabled={submittingKey === "restaurant"}
-              onClick={() => void handleSubmit("restaurant", "restaurant")}
-            >
-              {submittingKey === "restaurant"
-                ? "Submitting..."
-                : "Submit Cafe Review"}
-            </button>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "10px", alignItems: "center" }}>
+              <button
+                type="button"
+                className="primary-button"
+                style={{ width: "fit-content" }}
+                disabled={submittingKey === "restaurant"}
+                onClick={() => void handleSubmit("restaurant", "restaurant")}
+              >
+                {submittingKey === "restaurant"
+                  ? "Submitting..."
+                  : "Submit Review"}
+              </button>
+
+              {googleReviewEnabled && googleReviewUrl && (
+                <a
+                  href={googleReviewUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="secondary-button"
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "5px",
+                    textDecoration: "none",
+                  }}
+                >
+                  <ExternalLink size={13} /> Open Google Review
+                </a>
+              )}
+            </div>
           </div>
         )}
       </div>

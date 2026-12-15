@@ -55,7 +55,7 @@ export function subscribeToPayments(
   const q = query(
     collection(firestore, PAYMENTS_COLLECTION),
     orderBy("createdAt", "desc"),
-    limit(300),
+    limit(2000),
   );
 
   return onSnapshot(
@@ -75,7 +75,7 @@ export function subscribeToRefunds(
   const q = query(
     collection(firestore, REFUNDS_COLLECTION),
     orderBy("createdAt", "desc"),
-    limit(200),
+    limit(1000),
   );
 
   return onSnapshot(

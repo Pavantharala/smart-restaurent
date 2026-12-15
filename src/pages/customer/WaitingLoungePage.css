@@ -22,23 +22,24 @@
 
 .waiting-lounge-eyebrow {
   margin: 0 0 8px;
-  color: #8a5a38;
+  color: #994700;
   font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.16em;
+  font-weight: 700;
+  letter-spacing: 0.14em;
 }
 
 .waiting-lounge-header h1 {
   margin: 0;
-  font-size: 42px;
-  line-height: 1.1;
-  letter-spacing: -1px;
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: clamp(30px, 4vw, 42px);
+  line-height: 1.12;
+  letter-spacing: -0.02em;
 }
 
 .waiting-lounge-header p {
   max-width: 620px;
   margin: 12px 0 0;
-  color: #716a63;
+  color: #4e4541;
   line-height: 1.6;
 }
 

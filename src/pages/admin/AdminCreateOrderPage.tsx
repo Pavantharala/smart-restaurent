@@ -132,6 +132,8 @@ export default function AdminCreateOrderPage() {
 
   const [draftItems, setDraftItems] =
     useState<DraftOrderItem[]>([]);
+  const [itemSearchQuery, setItemSearchQuery] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState("all");
 
   const [errorMessage, setErrorMessage] = useState("");
   const [queueWarning, setQueueWarning] = useState("");
@@ -219,6 +221,30 @@ export default function AdminCreateOrderPage() {
     return menuItems.filter((item) => item.isAvailable);
   }, [menuItems]);
 
+  const menuCategories = useMemo(() => {
+    const unique = new Set<string>();
+    for (const item of availableMenuItems) {
+      if (item.category) unique.add(item.category);
+    }
+    return Array.from(unique).sort();
+  }, [availableMenuItems]);
+
+  const filteredMenuItems = useMemo(() => {
+    const q = itemSearchQuery.trim().toLowerCase();
+    return availableMenuItems.filter((item) => {
+      if (selectedCategory !== "all" && item.category !== selectedCategory) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        item.name.toLowerCase().includes(q) ||
+        item.category.toLowerCase().includes(q) ||
+        (item.shortCode ?? "").toLowerCase().includes(q) ||
+        (item.barcode ?? "").toLowerCase().includes(q)
+      );
+    });
+  }, [availableMenuItems, selectedCategory, itemSearchQuery]);
+
   // ----------------------------------------------------------
   // ORDER TOTALS
   // ----------------------------------------------------------
@@ -257,19 +283,30 @@ export default function AdminCreateOrderPage() {
   function handleAddItem(item: MenuItem) {
     setErrorMessage("");
 
-    // The current order validator supports flat customizations.
-    // Grouped add-ons need a separate validator update first.
-    if (item.customizationGroups?.length) {
-      setErrorMessage(
-        `"${item.name}" uses grouped add-ons, which are not yet supported in manual orders. Please use an item without grouped add-ons.`,
+    // Pre-select default option(s) for required customizationGroups so all items work seamlessly.
+    const defaultGroupCustomizations: MenuCustomization[] = (
+      item.customizationGroups ?? []
+    ).flatMap((group) => {
+      const minSel = group.minSelections ?? (group.required ? 1 : 0);
+      if (minSel <= 0) return [];
+      const availableOpts = (group.options ?? []).filter(
+        (opt) => opt.isAvailable !== false,
       );
-      return;
-    }
+      return availableOpts.slice(0, minSel).map((option) => ({
+        id: `${group.id}::${option.id}`,
+        name: `${group.name}: ${option.name}`,
+        price: Number(option.price ?? 0),
+      }));
+    });
 
     setDraftItems((previous) => {
-      const existingLine = previous.find(
-        (line) => line.menuItem.id === item.id,
-      );
+      const hasAnyCustomizations =
+        Boolean(item.customizations?.length) ||
+        Boolean(item.customizationGroups?.length);
+
+      const existingLine = !hasAnyCustomizations
+        ? previous.find((line) => line.menuItem.id === item.id)
+        : undefined;
 
       if (existingLine) {
         return previous.map((line) =>
@@ -285,11 +322,47 @@ export default function AdminCreateOrderPage() {
           key: `${item.id}-${Date.now()}-${Math.random()}`,
           menuItem: item,
           quantity: 1,
-          customizations: [],
+          customizations: defaultGroupCustomizations,
           specialInstructions: "",
         },
       ];
     });
+  }
+
+  function toggleGroupOption(
+    lineKey: string,
+    groupId: string,
+    groupName: string,
+    selectionType: "single" | "multiple",
+    option: { id: string; name: string; price: number },
+  ) {
+    const customId = `${groupId}::${option.id}`;
+    const customEntry: MenuCustomization = {
+      id: customId,
+      name: `${groupName}: ${option.name}`,
+      price: Number(option.price ?? 0),
+    };
+
+    setDraftItems((previous) =>
+      previous.map((line) => {
+        if (line.key !== lineKey) return line;
+        const already = line.customizations.some((c) => c.id === customId);
+        let updated: MenuCustomization[];
+        if (selectionType === "single") {
+          updated = [
+            ...line.customizations.filter(
+              (c) => !c.id.startsWith(`${groupId}::`),
+            ),
+            ...(already ? [] : [customEntry]),
+          ];
+        } else {
+          updated = already
+            ? line.customizations.filter((c) => c.id !== customId)
+            : [...line.customizations, customEntry];
+        }
+        return { ...line, customizations: updated };
+      }),
+    );
   }
 
   // ----------------------------------------------------------
@@ -964,46 +1037,87 @@ export default function AdminCreateOrderPage() {
           {/* MENU ITEMS */}
 
           <section className="admin-create-order-section">
-            <h2>Menu Items</h2>
+            <h2>Menu Items ({filteredMenuItems.length} of {availableMenuItems.length})</h2>
 
             <p className="admin-create-order-help">
-              Choose available menu items and add them to this order.
+              Search or filter by category and add any menu item (including customised variants) to this order.
             </p>
 
-            {availableMenuItems.length === 0 ? (
-              <p>No available menu items found.</p>
+            <div
+              style={{
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "10px",
+                marginBottom: "14px",
+              }}
+            >
+              <input
+                type="search"
+                value={itemSearchQuery}
+                onChange={(e) => setItemSearchQuery(e.target.value)}
+                placeholder="Search item name, category, or short code..."
+                aria-label="Search menu items"
+                style={{
+                  flex: "1 1 240px",
+                  padding: "9px 12px",
+                  borderRadius: "8px",
+                  border: "1px solid #cbd5e1",
+                  font: "inherit",
+                }}
+              />
+              <select
+                value={selectedCategory}
+                onChange={(e) => setSelectedCategory(e.target.value)}
+                aria-label="Filter by category"
+                style={{
+                  padding: "9px 12px",
+                  borderRadius: "8px",
+                  border: "1px solid #cbd5e1",
+                  font: "inherit",
+                }}
+              >
+                <option value="all">All Categories</option>
+                {menuCategories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {filteredMenuItems.length === 0 ? (
+              <p>No matching available menu items found.</p>
             ) : (
               <div className="admin-create-order-menu-grid">
-                {availableMenuItems.map((item) => {
-                  const requiresGroupedAddons =
-                    Boolean(item.customizationGroups?.length);
+                {filteredMenuItems.map((item) => (
+                  <article
+                    className="admin-create-order-menu-item"
+                    key={item.id}
+                  >
+                    <div>
+                      <h3>{item.name}</h3>
+                      <p>
+                        {item.category}
+                        {item.customizationGroups?.length
+                          ? " · Customisable"
+                          : ""}
+                      </p>
 
-                  return (
-                    <article
-                      className="admin-create-order-menu-item"
-                      key={item.id}
+                      <strong>
+                        {formatPrice(item.price)}
+                      </strong>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleAddItem(item)}
                     >
-                      <div>
-                        <h3>{item.name}</h3>
-                        <p>{item.category}</p>
-
-                        <strong>
-                          {formatPrice(item.price)}
-                        </strong>
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={requiresGroupedAddons}
-                        onClick={() => handleAddItem(item)}
-                      >
-                        {requiresGroupedAddons
-                          ? "Grouped add-ons unsupported"
-                          : "Add Item"}
-                      </button>
-                    </article>
-                  );
-                })}
+                      {item.customizationGroups?.length
+                        ? "Add & Customise"
+                        : "Add Item"}
+                    </button>
+                  </article>
+                ))}
               </div>
             )}
           </section>
@@ -1050,6 +1164,59 @@ export default function AdminCreateOrderPage() {
                           Remove
                         </button>
                       </div>
+
+                      {line.menuItem.customizationGroups &&
+                        line.menuItem.customizationGroups.length > 0 && (
+                          <div className="admin-create-order-addons">
+                            {line.menuItem.customizationGroups.map((group) => (
+                              <div key={group.id} style={{ display: "grid", gap: "4px", marginBottom: "8px" }}>
+                                <strong>
+                                  {group.name}
+                                  {group.required ? " (Required)" : ""}
+                                </strong>
+                                {(group.options ?? [])
+                                  .filter((opt) => opt.isAvailable !== false)
+                                  .map((option) => {
+                                    const customId = `${group.id}::${option.id}`;
+                                    const checked = line.customizations.some(
+                                      (sel) => sel.id === customId,
+                                    );
+                                    return (
+                                      <label key={customId}>
+                                        <input
+                                          type={
+                                            group.selectionType === "single"
+                                              ? "radio"
+                                              : "checkbox"
+                                          }
+                                          name={
+                                            group.selectionType === "single"
+                                              ? `${line.key}-${group.id}`
+                                              : undefined
+                                          }
+                                          checked={checked}
+                                          onChange={() =>
+                                            toggleGroupOption(
+                                              line.key,
+                                              group.id,
+                                              group.name,
+                                              group.selectionType,
+                                              option,
+                                            )
+                                          }
+                                        />
+                                        {" "}
+                                        {option.name}{" "}
+                                        {option.price > 0
+                                          ? `(+${formatPrice(option.price)})`
+                                          : "(Included)"}
+                                      </label>
+                                    );
+                                  })}
+                              </div>
+                            ))}
+                          </div>
+                        )}
 
                       {line.menuItem.customizations &&
                         line.menuItem.customizations.length > 0 && (

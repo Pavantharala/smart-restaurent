@@ -306,6 +306,39 @@ export async function createFirestoreLuckyDrawEntry(
     }
     validateCampaignDates(config);
 
+    const roundStartedAt =
+      typeof config.roundStartedAt === "string"
+        ? config.roundStartedAt.trim()
+        : "";
+    const orderCreatedIso =
+      typeof order.createdAt === "string"
+        ? order.createdAt
+        : order.createdAt &&
+            typeof (order.createdAt as { toDate?: () => Date }).toDate ===
+              "function"
+          ? (order.createdAt as { toDate: () => Date }).toDate().toISOString()
+          : "";
+
+    if (roundStartedAt) {
+      if (!orderCreatedIso || orderCreatedIso < roundStartedAt) {
+        throw new Error(
+          "This order was placed before the previous Lucky Draw winner announcement. Only orders placed after the previous announcement can enroll in the new draw.",
+        );
+      }
+    }
+
+    const startDateStr =
+      typeof config.startDate === "string" ? config.startDate.trim() : "";
+    if (startDateStr && orderCreatedIso) {
+      const startMs = new Date(`${startDateStr}T00:00:00`).getTime();
+      const orderMs = new Date(orderCreatedIso).getTime();
+      if (Number.isFinite(startMs) && Number.isFinite(orderMs) && orderMs < startMs) {
+        throw new Error(
+          `This order was placed before the Lucky Draw campaign start date (${startDateStr}).`,
+        );
+      }
+    }
+
     const originalSubtotal = Number(order.subtotal);
 
 if (

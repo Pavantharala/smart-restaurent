@@ -99,7 +99,7 @@ export default function AdminTablesPage() {
   }, [printTarget]);
 
   const availableCount = tables.filter(
-    (table) => table.status === "available",
+    (table) => table.isEnabled !== false && table.status === "available",
   ).length;
 
   const occupiedCount = tables.filter(

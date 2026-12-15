@@ -19,6 +19,7 @@ import {
 } from "react-router-dom";
 
 import MenuCard from "../../components/customer/MenuCard";
+import PromoBannerCarousel from "../../components/customer/PromoBannerCarousel";
 import StoreClosedBanner from "../../components/customer/StoreClosedBanner";
 import { useSettings } from "../../context/SettingsContext";
 import { getStoreAvailabilityStatus } from "../../utils/storeHours";
@@ -374,6 +375,19 @@ export default function MenuPage() {
           roomServiceName={roomSession?.roomServiceName}
         />
       )}
+
+      {(settings.promoBannersEnabled ?? true) &&
+        (settings.promoBanners ?? []).some((b) => b.active) && (
+          <div className="menu-promo-strip">
+            <PromoBannerCarousel
+              banners={settings.promoBanners ?? []}
+              enabled={settings.promoBannersEnabled ?? true}
+              autoSlide={settings.promoBannerAutoSlide ?? true}
+              intervalSeconds={settings.promoBannerIntervalSeconds ?? 5}
+              compactMode
+            />
+          </div>
+        )}
 
       {/* SEARCH WITH LIVE SUGGESTIONS */}
       <div className="menu-search-area">

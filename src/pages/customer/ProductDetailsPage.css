@@ -7,7 +7,7 @@
   max-width: 1240px;
   margin: 0 auto;
   padding: 30px 28px 70px;
-  color: #24201c;
+  color: var(--ab-text, #201b17);
 }
 
 /* ============================================================
@@ -26,22 +26,22 @@
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  color: #665b50;
+  color: #4e4541;
   text-decoration: none;
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
   transition: color 0.2s ease;
 }
 
 .product-details-back-button:hover {
-  color: #9a623d;
+  color: #994700;
 }
 
 .product-details-topbar-label {
-  color: #9a7658;
+  color: #994700;
   font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.2em;
+  font-weight: 700;
+  letter-spacing: 0.16em;
 }
 
 /* ============================================================

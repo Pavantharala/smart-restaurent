@@ -323,7 +323,7 @@ const {
               setMessage("");
               setMessageType("");
             }}
-            placeholder="Example: ARDT26-1 or ARDD26-1"
+            placeholder="Example: ARDT1426-1 or ARDD1426-1"
             autoComplete="off"
             required
             disabled={alreadyEntered}

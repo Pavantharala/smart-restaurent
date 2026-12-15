@@ -55,8 +55,9 @@ interface PendingPaymentQueueItem {
   key: string;
   orderId: string;
   customerName: string;
-  targetType: "original" | "batch";
+  targetType: "original" | "batch" | "combined";
   batchId?: string;
+  batchCount?: number;
   method: "upi" | "counter" | "card";
   expectedAmount: number;
   customerReference?: string;
@@ -293,40 +294,63 @@ export default function AdminPaymentsPage() {
     for (const order of orders) {
       if (order.status === "cancelled") continue;
 
-      if (order.paymentStatus === "pending") {
+      const unpaidBatches = (order.additionalBatches ?? []).filter(
+        (b) => b.status !== "cancelled" && b.paymentStatus === "pending",
+      );
+      const origPending = order.paymentStatus === "pending";
+      const totalPendingDue =
+        Math.round(
+          ((origPending ? Number(order.totalAmount) || 0 : 0) +
+            unpaidBatches.reduce(
+              (s, b) => s + (Number(b.totalAmount) || 0),
+              0,
+            )) *
+            100,
+        ) / 100;
+
+      if (origPending || unpaidBatches.length > 0) {
+        const hasUpi =
+          (origPending && order.paymentMethod === "upi") ||
+          unpaidBatches.some((b) => b.paymentMethod === "upi");
+        const firstBatchRef = unpaidBatches
+          .map(
+            (b) =>
+              order.batchPaymentReferences?.[b.id]?.reference ??
+              b.paymentReference,
+          )
+          .find(Boolean);
+        const firstBatchStatus = unpaidBatches
+          .map(
+            (b) =>
+              order.batchPaymentReferences?.[b.id]?.verificationStatus ??
+              b.paymentVerificationStatus,
+          )
+          .find(Boolean);
+
         pendingQueue.push({
-          key: `orig-${order.id}`,
+          key: `combined-${order.id}`,
           orderId: order.id,
           customerName: order.customer.name || "Guest",
-          targetType: "original",
-          method: order.paymentMethod,
-          expectedAmount: order.totalAmount,
-          customerReference: order.paymentReference,
-          verificationStatus: order.paymentVerificationStatus,
+          targetType:
+            unpaidBatches.length > 0 && !origPending && unpaidBatches.length === 1
+              ? "batch"
+              : unpaidBatches.length > 0
+                ? "combined"
+                : "original",
+          ...(unpaidBatches.length === 1 && !origPending
+            ? { batchId: unpaidBatches[0].id }
+            : {}),
+          batchCount: unpaidBatches.length,
+          method: hasUpi
+            ? "upi"
+            : origPending
+              ? order.paymentMethod
+              : unpaidBatches[0].paymentMethod,
+          expectedAmount: totalPendingDue,
+          customerReference: order.paymentReference || firstBatchRef,
+          verificationStatus: order.paymentVerificationStatus || firstBatchStatus,
           createdAt: order.createdAt,
         });
-      }
-
-      for (const batch of order.additionalBatches ?? []) {
-        if (batch.status === "cancelled") continue;
-        if (batch.paymentStatus === "pending") {
-          pendingQueue.push({
-            key: `batch-${order.id}-${batch.id}`,
-            orderId: order.id,
-            customerName: order.customer.name || "Guest",
-            targetType: "batch",
-            batchId: batch.id,
-            method: batch.paymentMethod,
-            expectedAmount: batch.totalAmount,
-            customerReference:
-              order.batchPaymentReferences?.[batch.id]?.reference ??
-              batch.paymentReference,
-            verificationStatus:
-              order.batchPaymentReferences?.[batch.id]?.verificationStatus ??
-              batch.paymentVerificationStatus,
-            createdAt: batch.createdAt,
-          });
-        }
       }
 
       if (!isWithinMs(order.createdAt, activeWindow.startMs, activeWindow.endMs)) {
@@ -1294,9 +1318,13 @@ export default function AdminPaymentsPage() {
                         </strong>{" "}
                         · {item.customerName}
                         <div style={{ fontSize: "0.82rem", color: "#57534e" }}>
-                          {item.targetType === "batch"
-                            ? `Additional Batch ${item.batchId}`
-                            : "Original Order"}{" "}
+                          {item.targetType === "combined"
+                            ? `Combined Order (${item.batchCount ?? 0} added ${
+                                (item.batchCount ?? 0) === 1 ? "batch" : "batches"
+                              })`
+                            : item.targetType === "batch"
+                              ? `Additional Batch ${item.batchId}`
+                              : "Original Order"}{" "}
                           · Method: {item.method.toUpperCase()} · Expected:{" "}
                           <strong>{formatCurrency(item.expectedAmount)}</strong>
                         </div>
@@ -1308,7 +1336,8 @@ export default function AdminPaymentsPage() {
                       </div>
 
                       <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                        {item.targetType === "original" && (
+                        {(item.targetType === "original" ||
+                          item.targetType === "combined") && (
                           <button
                             type="button"
                             className="payments-btn danger"
@@ -1347,9 +1376,11 @@ export default function AdminPaymentsPage() {
                         customerReference={item.customerReference}
                         verificationStatus={item.verificationStatus}
                         buttonLabel={
-                          item.targetType === "batch"
-                            ? "Confirm Batch Payment"
-                            : "Confirm Order Payment"
+                          item.targetType === "combined"
+                            ? `Confirm Combined (${formatCurrency(item.expectedAmount)})`
+                            : item.targetType === "batch"
+                              ? "Confirm Batch Payment"
+                              : "Confirm Order Payment"
                         }
                         onConfirm={(details) =>
                           item.targetType === "batch" && item.batchId
@@ -1358,12 +1389,15 @@ export default function AdminPaymentsPage() {
                                 item.batchId,
                                 details,
                               )
-                            : confirmPayment(item.orderId, details)
+                            : confirmPayment(item.orderId, {
+                                ...details,
+                                amountReceived:
+                                  details?.amountReceived ?? item.expectedAmount,
+                                settleAllUnpaidBatches: true,
+                              })
                         }
-                        onConfirmSplit={
-                          item.targetType === "original"
-                            ? (split) => confirmSplitPayment(item.orderId, split)
-                            : undefined
+                        onConfirmSplit={(split) =>
+                          confirmSplitPayment(item.orderId, split)
                         }
                       />
                     )}

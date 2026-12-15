@@ -74,12 +74,18 @@ import type {
 import "./StaffPosPage.css";
 
 type TerminalTab = "terminal" | "bills" | "reports";
-type ServiceMode = "dine-in" | "pickup" | "waiting-lounge" | "quick-bill";
+type ServiceMode =
+  | "dine-in"
+  | "pickup"
+  | "room-service"
+  | "waiting-lounge"
+  | "quick-bill";
 type TableFilter =
   | "all"
   | "occupied"
   | "dine-in"
   | "pickup"
+  | "room-service"
   | "held"
   | "available"
   | "reserved"
@@ -260,6 +266,7 @@ function StaffPosTerminalInner({
 
   // Running order item inline editor
   const [selectedPickupOrderId, setSelectedPickupOrderId] = useState<string>("");
+  const [selectedRoomOrderId, setSelectedRoomOrderId] = useState<string>("");
   const [editingRunningKey, setEditingRunningKey] = useState<string | null>(null);
   const [runningEditQty, setRunningEditQty] = useState("1");
   const [runningEditPrice, setRunningEditPrice] = useState("0");
@@ -371,7 +378,14 @@ function StaffPosTerminalInner({
     : selectedTableId;
   const effectiveServiceMode: ServiceMode = linkedReservation
     ? "dine-in"
-    : serviceMode;
+    : serviceMode === "dine-in" && settings.dineInEnabled === false
+      ? "quick-bill"
+      : serviceMode === "pickup" && settings.takeawayEnabled === false
+        ? "quick-bill"
+        : serviceMode === "waiting-lounge" &&
+            settings.waitingLoungeEnabled === false
+          ? "quick-bill"
+          : serviceMode;
 
   const enabledTables = useMemo(
     () =>
@@ -425,12 +439,40 @@ function StaffPosTerminalInner({
       ? activePickupOrders.find((o) => o.id === selectedPickupOrderId)
       : undefined;
 
-  const activeRunningOrder = activeTableOrder ?? activePickupOrder;
+  const activeRoomOrders = useMemo(
+    () =>
+      orders
+        .filter(
+          (order) =>
+            order.type === "room-service" &&
+            order.status !== "completed" &&
+            order.status !== "cancelled",
+        )
+        .sort(
+          (a, b) =>
+            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+        ),
+    [orders],
+  );
+
+  const activeRoomOrder =
+    effectiveServiceMode === "room-service" && selectedRoomOrderId
+      ? activeRoomOrders.find((o) => o.id === selectedRoomOrderId)
+      : undefined;
+
+  const activeRunningOrder =
+    activeTableOrder ?? activePickupOrder ?? activeRoomOrder;
 
   const filteredTables = useMemo(() => {
     return enabledTables.filter((table) => {
       if (tableFilter === "all" || tableFilter === "dine-in") return true;
-      if (tableFilter === "pickup" || tableFilter === "held") return false;
+      if (
+        tableFilter === "pickup" ||
+        tableFilter === "room-service" ||
+        tableFilter === "held"
+      ) {
+        return false;
+      }
       if (tableFilter === "occupied") {
         return (
           table.status === "occupied" || activeOrderByTableId.has(table.id)
@@ -446,6 +488,7 @@ function StaffPosTerminalInner({
       tableFilter === "reserved" ||
       tableFilter === "cleaning" ||
       tableFilter === "dine-in" ||
+      tableFilter === "room-service" ||
       tableFilter === "held"
     ) {
       return [];
@@ -453,13 +496,28 @@ function StaffPosTerminalInner({
     return activePickupOrders;
   }, [activePickupOrders, tableFilter]);
 
+  const filteredRoomTiles = useMemo(() => {
+    if (
+      tableFilter === "available" ||
+      tableFilter === "reserved" ||
+      tableFilter === "cleaning" ||
+      tableFilter === "dine-in" ||
+      tableFilter === "pickup" ||
+      tableFilter === "held"
+    ) {
+      return [];
+    }
+    return activeRoomOrders;
+  }, [activeRoomOrders, tableFilter]);
+
   const filteredHeldTiles = useMemo(() => {
     if (
       tableFilter === "available" ||
       tableFilter === "reserved" ||
       tableFilter === "cleaning" ||
       tableFilter === "dine-in" ||
-      tableFilter === "pickup"
+      tableFilter === "pickup" ||
+      tableFilter === "room-service"
     ) {
       return [];
     }
@@ -842,6 +900,7 @@ function StaffPosTerminalInner({
     if (linkedReservation) return;
     setSelectedTableId(tableId);
     setSelectedPickupOrderId("");
+    setSelectedRoomOrderId("");
     setEditingRunningKey(null);
     setServiceMode("dine-in");
     setShowTablesGrid(false);
@@ -852,9 +911,22 @@ function StaffPosTerminalInner({
   function selectPickupFromFloor(orderId: string) {
     if (linkedReservation) return;
     setSelectedPickupOrderId(orderId);
+    setSelectedRoomOrderId("");
     setSelectedTableId("");
     setEditingRunningKey(null);
     setServiceMode("pickup");
+    setShowTablesGrid(false);
+    setErrorMessage("");
+    setStatusNotice("");
+  }
+
+  function selectRoomFromFloor(orderId: string) {
+    if (linkedReservation) return;
+    setSelectedRoomOrderId(orderId);
+    setSelectedPickupOrderId("");
+    setSelectedTableId("");
+    setEditingRunningKey(null);
+    setServiceMode("room-service");
     setShowTablesGrid(false);
     setErrorMessage("");
     setStatusNotice("");
@@ -1057,32 +1129,91 @@ function StaffPosTerminalInner({
         }
 
         // Load ZXing reader dynamically for universal QR + 1D barcode camera support across all browsers
-        let zxingDecodeCanvas: ((canvas: HTMLCanvasElement) => string) | null =
+        let zxingDecodeCanvas: ((canvas: HTMLCanvasElement, tryRotated: boolean) => string) | null =
           null;
 
         try {
           const zxing = await import("@zxing/library");
           if (stopped) return;
           const hints = new Map();
+          hints.set(zxing.DecodeHintType.TRY_HARDER, true);
           hints.set(zxing.DecodeHintType.POSSIBLE_FORMATS, [
             zxing.BarcodeFormat.QR_CODE,
-            zxing.BarcodeFormat.EAN_13,
-            zxing.BarcodeFormat.EAN_8,
             zxing.BarcodeFormat.CODE_128,
             zxing.BarcodeFormat.CODE_39,
+            zxing.BarcodeFormat.EAN_13,
+            zxing.BarcodeFormat.EAN_8,
             zxing.BarcodeFormat.UPC_A,
             zxing.BarcodeFormat.UPC_E,
           ]);
           const reader = new zxing.MultiFormatReader();
           reader.setHints(hints);
-          zxingDecodeCanvas = (canvas: HTMLCanvasElement) => {
+
+          const roiCanvas = document.createElement("canvas");
+          const roiCtx = roiCanvas.getContext("2d", { willReadFrequently: true });
+
+          const tryDecodeTarget = (targetCanvas: HTMLCanvasElement): string => {
             const luminanceSource = new zxing.HTMLCanvasElementLuminanceSource(
-              canvas,
+              targetCanvas,
             );
-            const bitmap = new zxing.BinaryBitmap(
-              new zxing.HybridBinarizer(luminanceSource),
-            );
-            return reader.decode(bitmap).getText()?.trim() ?? "";
+            try {
+              const hybridBitmap = new zxing.BinaryBitmap(
+                new zxing.HybridBinarizer(luminanceSource),
+              );
+              const hit = reader.decode(hybridBitmap).getText()?.trim() ?? "";
+              if (hit) return hit;
+            } catch {
+              // Retry with GlobalHistogramBinarizer for glare/low-contrast screens
+            }
+            try {
+              const globalBitmap = new zxing.BinaryBitmap(
+                new zxing.GlobalHistogramBinarizer(luminanceSource),
+              );
+              return reader.decode(globalBitmap).getText()?.trim() ?? "";
+            } catch {
+              return "";
+            }
+          };
+
+          zxingDecodeCanvas = (srcCanvas: HTMLCanvasElement, tryRotated: boolean) => {
+            const fullHit = tryDecodeTarget(srcCanvas);
+            if (fullHit) return fullHit;
+
+            if (!roiCtx) return "";
+            const roiW = Math.max(160, Math.round(srcCanvas.width * 0.8));
+            const roiH = Math.max(120, Math.round(srcCanvas.height * 0.56));
+            const sx = Math.floor((srcCanvas.width - roiW) / 2);
+            const sy = Math.floor((srcCanvas.height - roiH) / 2);
+
+            if (roiCanvas.width !== roiW || roiCanvas.height !== roiH) {
+              roiCanvas.width = roiW;
+              roiCanvas.height = roiH;
+            }
+            roiCtx.drawImage(srcCanvas, sx, sy, roiW, roiH, 0, 0, roiW, roiH);
+            const roiHit = tryDecodeTarget(roiCanvas);
+            if (roiHit) return roiHit;
+
+            if (tryRotated) {
+              roiCanvas.width = roiH;
+              roiCanvas.height = roiW;
+              roiCtx.save();
+              roiCtx.translate(roiH / 2, roiW / 2);
+              roiCtx.rotate(Math.PI / 2);
+              roiCtx.drawImage(
+                srcCanvas,
+                sx,
+                sy,
+                roiW,
+                roiH,
+                -roiW / 2,
+                -roiH / 2,
+                roiW,
+                roiH,
+              );
+              roiCtx.restore();
+              return tryDecodeTarget(roiCanvas);
+            }
+            return "";
           };
         } catch {
           // Native detector will still run if available
@@ -1101,6 +1232,7 @@ function StaffPosTerminalInner({
         const ctx = canvas.getContext("2d", { willReadFrequently: true });
         let lastCode = "";
         let lastTime = 0;
+        let frameCounter = 0;
 
         const scheduleNext = () => {
           if (!stopped) {
@@ -1117,6 +1249,7 @@ function StaffPosTerminalInner({
             return;
           }
 
+          frameCounter += 1;
           let detectedCode = "";
 
           if (nativeDetector) {
@@ -1130,7 +1263,7 @@ function StaffPosTerminalInner({
 
           if (!detectedCode && zxingDecodeCanvas && ctx) {
             try {
-              const targetW = Math.min(960, video.videoWidth);
+              const targetW = Math.min(1600, video.videoWidth);
               const targetH = Math.round(
                 (video.videoHeight / video.videoWidth) * targetW,
               );
@@ -1139,7 +1272,7 @@ function StaffPosTerminalInner({
                 canvas.height = targetH;
               }
               ctx.drawImage(video, 0, 0, targetW, targetH);
-              detectedCode = zxingDecodeCanvas(canvas);
+              detectedCode = zxingDecodeCanvas(canvas, frameCounter % 2 === 0);
             } catch {
               // No barcode/QR in current frame
             }
@@ -1434,6 +1567,14 @@ function StaffPosTerminalInner({
       setShowTablesGrid(true);
       return;
     }
+    if (effectiveServiceMode === "room-service" && !activeRoomOrder) {
+      setErrorMessage(
+        "Select a running Room Service order from the Floor Grid first (customers initiate Room orders by scanning the Room QR).",
+      );
+      setTableFilter("room-service");
+      setShowTablesGrid(true);
+      return;
+    }
     if (
       effectiveServiceMode === "waiting-lounge" &&
       (!Number.isInteger(partySize) || partySize < 1 || partySize > 20)
@@ -1463,6 +1604,14 @@ function StaffPosTerminalInner({
       setShowTablesGrid(true);
       return;
     }
+    if (effectiveServiceMode === "room-service" && !activeRoomOrder) {
+      setErrorMessage(
+        "Select a running Room Service order from the Floor Grid first (customers initiate Room orders by scanning the Room QR).",
+      );
+      setTableFilter("room-service");
+      setShowTablesGrid(true);
+      return;
+    }
     if (
       effectiveServiceMode === "waiting-lounge" &&
       (!Number.isInteger(partySize) || partySize < 1 || partySize > 20)
@@ -1487,15 +1636,21 @@ function StaffPosTerminalInner({
         specialInstructions: line.note,
       }));
 
-      // Occupied Dine-In table or selected running Pick Up order -> add KOT batch
+      // Occupied Dine-In table, running Pick Up order, or running Room Service order -> add KOT batch
       if (
-        (effectiveServiceMode === "dine-in" || effectiveServiceMode === "pickup") &&
+        (effectiveServiceMode === "dine-in" ||
+          effectiveServiceMode === "pickup" ||
+          effectiveServiceMode === "room-service") &&
         activeRunningOrder
       ) {
         const addedBatch = await addItemsToOrder(activeRunningOrder.id, {
           items: orderItemsPayload,
           paymentMethod: "counter",
-          serviceType: effectiveServiceMode === "dine-in" ? "dine-in" : "takeaway",
+          ...(effectiveServiceMode === "dine-in"
+            ? { serviceType: "dine-in" as const }
+            : effectiveServiceMode === "pickup"
+              ? { serviceType: "takeaway" as const }
+              : {}),
           sendToKitchenImmediately: true,
         });
 
@@ -1512,7 +1667,9 @@ function StaffPosTerminalInner({
         setStatusNotice(
           effectiveServiceMode === "dine-in"
             ? `KOT sent to Kitchen for Table ${selectedTable?.number ?? ""} (Order #${activeRunningOrder.id}).`
-            : `KOT sent to Kitchen for Pick Up Order #${activeRunningOrder.id}.`,
+            : effectiveServiceMode === "room-service"
+              ? `KOT sent to Kitchen for ${activeRunningOrder.roomServiceName || "Room Service"} (Order #${activeRunningOrder.id}).`
+              : `KOT sent to Kitchen for Pick Up Order #${activeRunningOrder.id}.`,
         );
         return;
       }
@@ -1665,7 +1822,11 @@ function StaffPosTerminalInner({
           const addedBatch = await addItemsToOrder(settleTargetOrder.id, {
             items: addOnsPayload,
             paymentMethod: "counter",
-            serviceType: "dine-in",
+            ...(settleTargetOrder.type === "dine-in"
+              ? { serviceType: "dine-in" as const }
+              : settleTargetOrder.type === "takeaway"
+                ? { serviceType: "takeaway" as const }
+                : {}),
             sendToKitchenImmediately: true,
           });
           if (!addedBatch) {
@@ -1676,7 +1837,13 @@ function StaffPosTerminalInner({
           attachedBatchSnapshot = addedBatch;
         }
 
-        if (settleTargetOrder.paymentStatus !== "paid") {
+        const pendingDueAfterAttach =
+          getOrderPendingDueTotal(settleTargetOrder) +
+          (attachingAddOns && attachedBatchSnapshot
+            ? attachedBatchSnapshot.totalAmount
+            : 0);
+
+        if (pendingDueAfterAttach > 0) {
           if (paymentMode === "split") {
             const ok = await confirmSplitPayment(settleTargetOrder.id, {
               cashAmount: paymentBreakdown.cashAmount,
@@ -1688,7 +1855,8 @@ function StaffPosTerminalInner({
             }
           } else {
             const ok = await confirmPayment(settleTargetOrder.id, {
-              amountReceived: settlementTargetTotal,
+              amountReceived: Math.max(settlementTargetTotal, pendingDueAfterAttach),
+              settleAllUnpaidBatches: true,
               transactionReference: upiReferenceInput.trim() || undefined,
               ...(selectedSettlementPlatform
                 ? {
@@ -1741,6 +1909,9 @@ function StaffPosTerminalInner({
         if (selectedPickupOrderId === settleTargetOrder.id) {
           setSelectedPickupOrderId("");
         }
+        if (selectedRoomOrderId === settleTargetOrder.id) {
+          setSelectedRoomOrderId("");
+        }
         setSettleModalOpen(false);
         setSettleTargetOrder(null);
         setSettleIncludesCartAddOns(false);
@@ -1754,7 +1925,11 @@ function StaffPosTerminalInner({
               } moved to Cleaning (auto-available in ${
                 Math.max(1, Number(settings.cleaningDurationMinutes) || 5)
               } mins)!`
-            : `Pick Up Order #${settleTargetOrder.id} settled & completed!`,
+            : settleTargetOrder.type === "room-service"
+              ? `Room Order #${settleTargetOrder.id} (${
+                  settleTargetOrder.roomServiceName || "Partner Room"
+                }) settled & Room QR unlocked!`
+              : `Pick Up Order #${settleTargetOrder.id} settled & completed!`,
         );
         return;
       }
@@ -2264,7 +2439,11 @@ function StaffPosTerminalInner({
                   <Grid size={15} />
                   {showTablesGrid
                     ? "Hide Tables & Held Grid"
-                    : `Tables / Held (${heldBills.length + activePickupOrders.length})`}
+                    : `Tables / Rooms / Held (${
+                        heldBills.length +
+                        activePickupOrders.length +
+                        activeRoomOrders.length
+                      })`}
                 </button>
               )}
 
@@ -2283,6 +2462,40 @@ function StaffPosTerminalInner({
                   {activeTableOrder
                     ? ` • Running Order (${formatCurrency(getOrderCombinedTotal(activeTableOrder))})`
                     : " • Ready for New KOT"}
+                </span>
+              )}
+
+              {activeRoomOrder && effectiveServiceMode === "room-service" && (
+                <span
+                  style={{
+                    padding: "6px 12px",
+                    borderRadius: "9px",
+                    background: "#eef2ff",
+                    color: "#3730a3",
+                    fontSize: "0.82rem",
+                    fontWeight: 800,
+                    display: "inline-flex",
+                    alignItems: "center",
+                    gap: "6px",
+                  }}
+                >
+                  {activeRoomOrder.roomServiceName || `Room #${activeRoomOrder.id}`} •{" "}
+                  {formatCurrency(getOrderCombinedTotal(activeRoomOrder))}
+                  <button
+                    type="button"
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      color: "inherit",
+                      cursor: "pointer",
+                      padding: 0,
+                      display: "grid",
+                    }}
+                    title="Clear Room Selection"
+                    onClick={() => setSelectedRoomOrderId("")}
+                  >
+                    <X size={14} />
+                  </button>
                 </span>
               )}
 
@@ -2353,14 +2566,24 @@ function StaffPosTerminalInner({
                   [
                     [
                       "all",
-                      `All (${enabledTables.length + activePickupOrders.length + heldBills.length})`,
+                      `All (${
+                        enabledTables.length +
+                        activePickupOrders.length +
+                        activeRoomOrders.length +
+                        heldBills.length
+                      })`,
                     ],
                     [
                       "occupied",
-                      `Running (${Array.from(activeOrderByTableId.values()).length + activePickupOrders.length})`,
+                      `Running (${
+                        Array.from(activeOrderByTableId.values()).length +
+                        activePickupOrders.length +
+                        activeRoomOrders.length
+                      })`,
                     ],
                     ["dine-in", `Dine-In (${enabledTables.length})`],
                     ["pickup", `Pick Up (${activePickupOrders.length})`],
+                    ["room-service", `Room Service (${activeRoomOrders.length})`],
                     ["held", `Held Bills (${heldBills.length})`],
                     ["available", "Available"],
                     ["reserved", "Reserved"],
@@ -2441,6 +2664,42 @@ function StaffPosTerminalInner({
                       <span>{pickupOrder.customer.name || "Pick Up Guest"}</span>
                       <strong style={{ fontSize: "0.95rem" }}>
                         {formatCurrency(getOrderCombinedTotal(pickupOrder))}
+                      </strong>
+                    </div>
+                  </button>
+                ))}
+
+                {filteredRoomTiles.map((roomOrder) => (
+                  <button
+                    key={roomOrder.id}
+                    type="button"
+                    className={`spos-table-card status-occupied${
+                      selectedRoomOrderId === roomOrder.id ? " is-selected" : ""
+                    }`}
+                    style={{
+                      borderColor:
+                        selectedRoomOrderId === roomOrder.id
+                          ? "#4338ca"
+                          : "#818cf8",
+                      background: "#eef2ff",
+                    }}
+                    onClick={() => selectRoomFromFloor(roomOrder.id)}
+                  >
+                    <div className="spos-table-card-head">
+                      <strong>
+                        {roomOrder.roomServiceName || `Room #${roomOrder.id.slice(-6)}`}
+                      </strong>
+                      <span className="spos-table-pill">
+                        {roomOrder.roomCallVerified ? roomOrder.status : "Verify Call"}
+                      </span>
+                    </div>
+
+                    <div className="spos-table-card-body">
+                      <span>
+                        #{roomOrder.id} · {roomOrder.customer.name || "Room Guest"}
+                      </span>
+                      <strong style={{ fontSize: "0.95rem" }}>
+                        {formatCurrency(getOrderCombinedTotal(roomOrder))}
                       </strong>
                     </div>
                   </button>
@@ -2661,60 +2920,72 @@ function StaffPosTerminalInner({
             {/* RIGHT ORDER / RUNNING KOT / BILLING DOCK */}
             <aside className="spos-dock">
               <div className="spos-service-tabs">
-                <button
-                  type="button"
-                  className={`spos-service-tab ${
-                    effectiveServiceMode === "dine-in" ? "active" : ""
-                  }`}
-                  disabled={Boolean(linkedReservation) || !settings.dineInEnabled}
-                  title={!settings.dineInEnabled ? "Dine-In disabled in Admin Settings" : undefined}
-                  onClick={() => {
-                    setServiceMode("dine-in");
-                    if (!effectiveTableId) {
-                      setShowTablesGrid(true);
-                    }
-                  }}
-                >
-                  Dine-In{!settings.dineInEnabled ? " (Off)" : ""}
-                </button>
-                <button
-                  type="button"
-                  className={`spos-service-tab ${
-                    effectiveServiceMode === "pickup" ? "active" : ""
-                  }`}
-                  disabled={Boolean(linkedReservation) || !settings.takeawayEnabled}
-                  title={!settings.takeawayEnabled ? "Takeaway disabled in Admin Settings" : undefined}
-                  onClick={() => setServiceMode("pickup")}
-                >
-                  Pick Up{!settings.takeawayEnabled ? " (Off)" : ""}
-                </button>
-                <button
-                  type="button"
-                  className={`spos-service-tab ${
-                    effectiveServiceMode === "waiting-lounge" ? "active" : ""
-                  }`}
-                  disabled={
-                    Boolean(linkedReservation) || !settings.waitingLoungeEnabled
-                  }
-                  title={
-                    !settings.waitingLoungeEnabled
-                      ? "Waiting Lounge disabled in Admin Settings"
-                      : undefined
-                  }
-                  onClick={() => setServiceMode("waiting-lounge")}
-                >
-                  Wait Lounge{!settings.waitingLoungeEnabled ? " (Off)" : ""}
-                </button>
-                <button
-                  type="button"
-                  className={`spos-service-tab ${
-                    effectiveServiceMode === "quick-bill" ? "active" : ""
-                  }`}
-                  disabled={Boolean(linkedReservation)}
-                  onClick={() => setServiceMode("quick-bill")}
-                >
-                  Quick Bill
-                </button>
+                {(Boolean(linkedReservation) || settings.dineInEnabled !== false) && (
+                  <button
+                    type="button"
+                    className={`spos-service-tab ${
+                      effectiveServiceMode === "dine-in" ? "active" : ""
+                    }`}
+                    onClick={() => {
+                      setServiceMode("dine-in");
+                      if (!effectiveTableId) {
+                        setShowTablesGrid(true);
+                      }
+                    }}
+                  >
+                    Dine-In
+                  </button>
+                )}
+                {!linkedReservation && settings.takeawayEnabled !== false && (
+                  <button
+                    type="button"
+                    className={`spos-service-tab ${
+                      effectiveServiceMode === "pickup" ? "active" : ""
+                    }`}
+                    onClick={() => setServiceMode("pickup")}
+                  >
+                    Pick Up
+                  </button>
+                )}
+                {!linkedReservation && settings.waitingLoungeEnabled !== false && (
+                  <button
+                    type="button"
+                    className={`spos-service-tab ${
+                      effectiveServiceMode === "waiting-lounge" ? "active" : ""
+                    }`}
+                    onClick={() => setServiceMode("waiting-lounge")}
+                  >
+                    Wait Lounge
+                  </button>
+                )}
+                {!linkedReservation && (
+                  <button
+                    type="button"
+                    className={`spos-service-tab ${
+                      effectiveServiceMode === "room-service" ? "active" : ""
+                    }`}
+                    onClick={() => {
+                      setServiceMode("room-service");
+                      if (!selectedRoomOrderId) {
+                        setTableFilter("room-service");
+                        setShowTablesGrid(true);
+                      }
+                    }}
+                  >
+                    Room ({activeRoomOrders.length})
+                  </button>
+                )}
+                {!linkedReservation && (
+                  <button
+                    type="button"
+                    className={`spos-service-tab ${
+                      effectiveServiceMode === "quick-bill" ? "active" : ""
+                    }`}
+                    onClick={() => setServiceMode("quick-bill")}
+                  >
+                    Quick Bill
+                  </button>
+                )}
               </div>
 
               <div className="spos-kot-banner">
@@ -2725,11 +2996,15 @@ function StaffPosTerminalInner({
                       : "No Table Selected"
                     : effectiveServiceMode === "waiting-lounge"
                       ? `Waiting Lounge (${partySize} guests)`
-                      : effectiveServiceMode === "pickup"
-                        ? activePickupOrder
-                          ? `Pick Up #${activePickupOrder.id.slice(-6)}`
-                          : "Pick Up Order"
-                        : "Counter Quick Bill"}
+                      : effectiveServiceMode === "room-service"
+                        ? activeRoomOrder
+                          ? activeRoomOrder.roomServiceName || `Room #${activeRoomOrder.id}`
+                          : "Select Room Order"
+                        : effectiveServiceMode === "pickup"
+                          ? activePickupOrder
+                            ? `Pick Up #${activePickupOrder.id.slice(-6)}`
+                            : "Pick Up Order"
+                          : "Counter Quick Bill"}
                 </span>
                 <span>
                   {activeRunningOrder
@@ -2762,7 +3037,9 @@ function StaffPosTerminalInner({
                     <span>
                       {activeRunningOrder.type === "dine-in"
                         ? `Running Table Bill (${activeRunningOrder.status.toUpperCase()})`
-                        : `Running Pick Up (${activeRunningOrder.status.toUpperCase()})`}
+                        : activeRunningOrder.type === "room-service"
+                          ? `Room Service (${activeRunningOrder.roomCallVerified ? activeRunningOrder.status.toUpperCase() : "CALL VERIFY"})`
+                          : `Running Pick Up (${activeRunningOrder.status.toUpperCase()})`}
                     </span>
                     <strong>
                       {formatCurrency(getOrderCombinedTotal(activeRunningOrder))}
@@ -3423,7 +3700,16 @@ function StaffPosTerminalInner({
                 </span>
               </div>
 
-              <div className="spos-dock-actions-three">
+              <div
+                className={
+                  effectiveServiceMode !== "quick-bill" &&
+                  !activeRunningOrder &&
+                  (effectiveServiceMode === "waiting-lounge" ||
+                    effectiveServiceMode === "dine-in")
+                    ? "spos-dock-actions"
+                    : "spos-dock-actions-three"
+                }
+              >
                 <button
                   type="button"
                   className="spos-btn-secondary"
@@ -3437,7 +3723,8 @@ function StaffPosTerminalInner({
 
                 {effectiveServiceMode !== "quick-bill" ? (
                   (effectiveServiceMode === "dine-in" ||
-                    effectiveServiceMode === "pickup") &&
+                    effectiveServiceMode === "pickup" ||
+                    effectiveServiceMode === "room-service") &&
                   activeRunningOrder ? (
                     <>
                       <button
@@ -3449,7 +3736,9 @@ function StaffPosTerminalInner({
                         <ShoppingCart size={15} />
                         {effectiveServiceMode === "dine-in"
                           ? "Add to Table"
-                          : "Add Items"}
+                          : effectiveServiceMode === "room-service"
+                            ? "Add to Room Order"
+                            : "Add Items"}
                       </button>
 
                       <button
@@ -3493,20 +3782,18 @@ function StaffPosTerminalInner({
                           : "Save KOT"}
                       </button>
 
-                      <button
-                        type="button"
-                        className="spos-btn-primary"
-                        disabled={
-                          isBusy ||
-                          cartLines.length === 0 ||
-                          effectiveServiceMode === "waiting-lounge" ||
-                          effectiveServiceMode === "dine-in"
-                        }
-                        onClick={() => openPaymentModal(null, false)}
-                      >
-                        <CheckCircle2 size={15} />
-                        Payment
-                      </button>
+                      {effectiveServiceMode !== "waiting-lounge" &&
+                        effectiveServiceMode !== "dine-in" && (
+                          <button
+                            type="button"
+                            className="spos-btn-primary"
+                            disabled={isBusy || cartLines.length === 0}
+                            onClick={() => openPaymentModal(null, false)}
+                          >
+                            <CheckCircle2 size={15} />
+                            Payment
+                          </button>
+                        )}
                     </>
                   )
                 ) : (
@@ -3554,14 +3841,20 @@ function StaffPosTerminalInner({
                 className={`spos-chip-btn ${billsScope === "today" ? "is-active" : ""}`}
                 onClick={() => setBillsScope("today")}
               >
-                Today&apos;s Bills
+                Today&apos;s Bills (
+                {
+                  unifiedBills.filter(
+                    (b) => getLocalDateKey(b.createdAt) === todayKey,
+                  ).length
+                }
+                )
               </button>
               <button
                 type="button"
                 className={`spos-chip-btn ${billsScope === "all" ? "is-active" : ""}`}
                 onClick={() => setBillsScope("all")}
               >
-                All Bills
+                All Bills ({unifiedBills.length})
               </button>
             </div>
 
@@ -4829,9 +5122,11 @@ function StaffPosTerminalInner({
                 Service:{" "}
                 {effectiveServiceMode === "dine-in"
                   ? `Dine-In · Table ${selectedTable?.number ?? effectiveTableId}`
-                  : effectiveServiceMode === "waiting-lounge"
-                    ? `Waiting Lounge (${partySize} guests)`
-                    : "Pick Up / Takeaway"}
+                  : effectiveServiceMode === "room-service"
+                    ? `Room Service · ${activeRoomOrder?.roomServiceName ?? "Partner Room"}`
+                    : effectiveServiceMode === "waiting-lounge"
+                      ? `Waiting Lounge (${partySize} guests)`
+                      : "Pick Up / Takeaway"}
                 {activeRunningOrder ? ` · Adding to #${activeRunningOrder.id}` : ""}
               </div>
 

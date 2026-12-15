@@ -50,7 +50,16 @@ service cloud.firestore {
     }
 
     function isStaffOrAdmin() {
-      return isStaff() || isAdmin();
+      return signedIn()
+        && exists(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        )
+        && get(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        ).data.role in ["staff", "admin"]
+        && get(
+          /databases/$(database)/documents/users/$(request.auth.uid)
+        ).data.get("active", true) != false;
     }
 
     function isOrderOwnerOrReservationOwner(orderData) {
@@ -233,111 +242,128 @@ service cloud.firestore {
         && request.resource.data.additionalItems.size() == 0
         && request.resource.data.additionalBatches.size() == 0;
 
-      allow update: if (
-        isStaffOrAdmin()
+      function validKitchenStep() {
+        return (
+          resource.data.status == "confirmed"
+          && request.resource.data.status == "accepted"
+        ) || (
+          resource.data.status == "accepted"
+          && request.resource.data.status == "preparing"
+        ) || (
+          resource.data.status == "preparing"
+          && request.resource.data.status == "ready"
+        ) || (
+          resource.data.status == "ready"
+          && request.resource.data.status == "served"
+        );
+      }
+
+      function unchangedOrderFinancials() {
+        return request.resource.data.paymentStatus == resource.data.paymentStatus
+          && request.resource.data.paymentMethod == resource.data.paymentMethod
+          && request.resource.data.type == resource.data.type
+          && request.resource.data.subtotal == resource.data.subtotal
+          && request.resource.data.taxAmount == resource.data.taxAmount
+          && request.resource.data.totalAmount == resource.data.totalAmount;
+      }
+
+      function validNewAdditionalBatch(batch) {
+        return batch.paymentMethod in ["upi", "counter"]
+          && batch.totalAmount is number
+          && batch.get("cancelledCreditApplied", 0) is number
+          && batch.get("cancelledCreditApplied", 0) >= 0
+          && batch.get("cancelledCreditApplied", 0) <= resource.data.get("eligibleRefundAmount", 0)
+          && request.resource.data.get("eligibleRefundAmount", 0)
+            == resource.data.get("eligibleRefundAmount", 0)
+              - batch.get("cancelledCreditApplied", 0)
+          && (
+            resource.data.type in ["dine-in", "waiting-lounge", "room-service", "takeaway"]
+            || batch.get("isReplacement", false) == true
+          )
+          && (
+            (
+              batch.totalAmount > 0
+              && batch.paymentStatus == "pending"
+              && (
+                batch.status == "payment-pending"
+                || (resource.data.type != "takeaway" && batch.status == "confirmed")
+              )
+            ) || (
+              batch.totalAmount == 0
+              && batch.get("cancelledCreditApplied", 0) > 0
+              && batch.paymentStatus == "paid"
+              && batch.status == "confirmed"
+            )
+          )
+          && batch.items is list
+          && batch.items.size() > 0;
+      }
+
+      allow update: if isStaffOrAdmin()
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.ownerUid == resource.data.ownerUid;
+
+      allow update: if isKitchen()
         && request.resource.data.id == resource.data.id
         && request.resource.data.ownerUid == resource.data.ownerUid
-      ) || (
-        isKitchen()
-        && request.resource.data.paymentStatus
-          == resource.data.paymentStatus
-        && request.resource.data.id == resource.data.id
-        && request.resource.data.ownerUid == resource.data.ownerUid
-        && request.resource.data.diff(resource.data)
-          .affectedKeys()
-          .hasOnly(["status", "updatedAt"])
+        && !(resource.data.status in ["completed", "cancelled"])
+        && request.resource.data.paymentStatus == resource.data.paymentStatus
+        && request.resource.data.paymentMethod == resource.data.paymentMethod
+        && request.resource.data.type == resource.data.type
         && (
           (
-            resource.data.status == "confirmed"
-            && request.resource.data.status == "accepted"
+            // Kitchen prep & overall status synchronization (plus priority) without changing totals
+            unchangedOrderFinancials()
+            && (
+              !("priority" in request.resource.data)
+              || request.resource.data.priority in ["normal", "priority", "rush"]
+            )
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              "status",
+              "items",
+              "additionalBatches",
+              "priority",
+              "priorityUpdatedAt",
+              "updatedAt"
+            ])
+            && (
+              request.resource.data.status == resource.data.status
+              || validKitchenStep()
+            )
+          ) || (
+            // Kitchen marks individual food items unavailable and updates totals/pending action count
+            request.resource.data.status == resource.data.status
+            && request.resource.data.subtotal is number
+            && request.resource.data.taxAmount is number
+            && request.resource.data.totalAmount is number
+            && request.resource.data.subtotal >= 0
+            && request.resource.data.taxAmount >= 0
+            && request.resource.data.totalAmount >= 0
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              "items",
+              "additionalBatches",
+              "itemCancellations",
+              "subtotal",
+              "taxAmount",
+              "totalAmount",
+              "originalSubtotal",
+              "originalTaxAmount",
+              "originalTotalAmount",
+              "collectedAmount",
+              "eligibleRefundAmount",
+              "pendingItemActionCount",
+              "updatedAt"
+            ])
           )
-          || (
-            resource.data.status == "accepted"
-            && request.resource.data.status == "preparing"
-          )
-          || (
-            resource.data.status == "preparing"
-            && request.resource.data.status == "ready"
-          )
-          || (
-            resource.data.status == "ready"
-            && request.resource.data.status == "served"
-          )
-        )
-      ) || (
-        // Kitchen can mark individual food items unavailable and update totals/pending action count
-        isKitchen()
-        && !(resource.data.status in ["completed", "cancelled"])
+        );
+
+      allow update: if resource.data.ownerUid == request.auth.uid
         && request.resource.data.id == resource.data.id
         && request.resource.data.ownerUid == resource.data.ownerUid
-        && request.resource.data.status == resource.data.status
-        && request.resource.data.paymentStatus == resource.data.paymentStatus
-        && request.resource.data.paymentMethod == resource.data.paymentMethod
-        && request.resource.data.type == resource.data.type
-        && request.resource.data.subtotal is number
-        && request.resource.data.taxAmount is number
-        && request.resource.data.totalAmount is number
-        && request.resource.data.subtotal >= 0
-        && request.resource.data.taxAmount >= 0
-        && request.resource.data.totalAmount >= 0
-        && request.resource.data.diff(resource.data)
-          .affectedKeys()
-          .hasOnly([
-            "items",
-            "additionalBatches",
-            "itemCancellations",
-            "subtotal",
-            "taxAmount",
-            "totalAmount",
-            "originalSubtotal",
-            "originalTaxAmount",
-            "originalTotalAmount",
-            "collectedAmount",
-            "eligibleRefundAmount",
-            "pendingItemActionCount",
-            "updatedAt"
-          ])
-      ) || (
-        // Kitchen can update item-level preparation status and order priority without modifying totals or payment status
-        isKitchen()
         && !(resource.data.status in ["completed", "cancelled"])
-        && request.resource.data.id == resource.data.id
-        && request.resource.data.ownerUid == resource.data.ownerUid
+        && accountNotDisabled()
+        && unchangedOrderFinancials()
         && request.resource.data.status == resource.data.status
-        && request.resource.data.paymentStatus == resource.data.paymentStatus
-        && request.resource.data.paymentMethod == resource.data.paymentMethod
-        && request.resource.data.type == resource.data.type
-        && request.resource.data.subtotal == resource.data.subtotal
-        && request.resource.data.taxAmount == resource.data.taxAmount
-        && request.resource.data.totalAmount == resource.data.totalAmount
-        && (
-          !("priority" in request.resource.data)
-          || request.resource.data.priority in ["normal", "priority", "rush"]
-        )
-        && request.resource.data.diff(resource.data)
-          .affectedKeys()
-          .hasOnly([
-            "items",
-            "additionalBatches",
-            "priority",
-            "priorityUpdatedAt",
-            "updatedAt"
-          ])
-      ) || (
-        // Customer submits a manual UPI transaction reference (UTR) for verification.
-        // Payment MUST remain pending until verified by Staff/Admin.
-        accountNotDisabled()
-        && resource.data.ownerUid == request.auth.uid
-        && !(resource.data.status in ["completed", "cancelled"])
-        && request.resource.data.id == resource.data.id
-        && request.resource.data.ownerUid == resource.data.ownerUid
-        && request.resource.data.type == resource.data.type
-        && request.resource.data.status == resource.data.status
-        && request.resource.data.paymentStatus == resource.data.paymentStatus
-        && request.resource.data.paymentMethod == resource.data.paymentMethod
-        && request.resource.data.subtotal == resource.data.subtotal
-        && request.resource.data.taxAmount == resource.data.taxAmount
-        && request.resource.data.totalAmount == resource.data.totalAmount
         && request.resource.data.items == resource.data.items
         && request.resource.data.additionalBatches == resource.data.additionalBatches
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
@@ -358,47 +384,34 @@ service cloud.firestore {
             && request.resource.data.paymentReference.size() >= 4
             && request.resource.data.paymentReference.size() <= 80
           )
-        )
-      ) || (
-        // Customer acknowledges/accepts an unavailable item cancellation on their own order
-        accountNotDisabled()
-        && resource.data.ownerUid == request.auth.uid
-        && resource.data.get("pendingItemActionCount", 0) > 0
-        && !(resource.data.status in ["completed", "cancelled"])
+        );
+
+      allow update: if resource.data.ownerUid == request.auth.uid
         && request.resource.data.id == resource.data.id
         && request.resource.data.ownerUid == resource.data.ownerUid
-        && request.resource.data.type == resource.data.type
+        && !(resource.data.status in ["completed", "cancelled"])
+        && resource.data.get("pendingItemActionCount", 0) > 0
+        && accountNotDisabled()
+        && unchangedOrderFinancials()
         && request.resource.data.status == resource.data.status
-        && request.resource.data.paymentStatus == resource.data.paymentStatus
-        && request.resource.data.paymentMethod == resource.data.paymentMethod
-        && request.resource.data.subtotal == resource.data.subtotal
-        && request.resource.data.taxAmount == resource.data.taxAmount
-        && request.resource.data.totalAmount == resource.data.totalAmount
         && request.resource.data.pendingItemActionCount is int
         && request.resource.data.pendingItemActionCount >= 0
         && request.resource.data.pendingItemActionCount <= resource.data.get("pendingItemActionCount", 0)
-        && request.resource.data.diff(resource.data)
-          .affectedKeys()
-          .hasOnly([
-            "items",
-            "additionalBatches",
-            "itemCancellations",
-            "pendingItemActionCount",
-            "updatedAt"
-          ])
-      ) || (
-        accountNotDisabled()
-        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          "items",
+          "additionalBatches",
+          "itemCancellations",
+          "pendingItemActionCount",
+          "updatedAt"
+        ]);
+
+      allow update: if resource.data.ownerUid == request.auth.uid
         && request.resource.data.id == resource.data.id
         && request.resource.data.ownerUid == resource.data.ownerUid
-        && request.resource.data.type == resource.data.type
         && !(resource.data.status in ["completed", "cancelled"])
+        && accountNotDisabled()
+        && unchangedOrderFinancials()
         && request.resource.data.status == resource.data.status
-        && request.resource.data.paymentStatus == resource.data.paymentStatus
-        && request.resource.data.paymentMethod == resource.data.paymentMethod
-        && request.resource.data.subtotal == resource.data.subtotal
-        && request.resource.data.taxAmount == resource.data.taxAmount
-        && request.resource.data.totalAmount == resource.data.totalAmount
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           "additionalItems",
           "additionalBatches",
@@ -412,32 +425,11 @@ service cloud.firestore {
         && request.resource.data.additionalItems.size() > resource.data.get("additionalItems", []).size()
         && request.resource.data.additionalBatches is list
         && request.resource.data.additionalBatches.size() == resource.data.get("additionalBatches", []).size() + 1
-        && (
-          resource.data.type in ["dine-in", "waiting-lounge", "room-service"]
-          || request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].get("isReplacement", false) == true
-        )
-        && request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].paymentMethod in ["upi", "counter"]
-        && request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].totalAmount is number
-        && request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].get("cancelledCreditApplied", 0) is number
-        && request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].get("cancelledCreditApplied", 0) >= 0
-        && request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].get("cancelledCreditApplied", 0) <= resource.data.get("eligibleRefundAmount", 0)
-        && request.resource.data.get("eligibleRefundAmount", 0) == resource.data.get("eligibleRefundAmount", 0) - request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].get("cancelledCreditApplied", 0)
-        && (
-          (
-            request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].totalAmount > 0
-            && request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].paymentStatus == "pending"
-            && request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].status == "payment-pending"
-          )
-          || (
-            request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].totalAmount == 0
-            && request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].get("cancelledCreditApplied", 0) > 0
-            && request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].paymentStatus == "paid"
-            && request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].status == "confirmed"
-          )
-        )
-        && request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].items is list
-        && request.resource.data.additionalBatches[request.resource.data.additionalBatches.size() - 1].items.size() > 0
-      );
+        && validNewAdditionalBatch(
+          request.resource.data.additionalBatches[
+            request.resource.data.additionalBatches.size() - 1
+          ]
+        );
 
       allow delete: if false;
     }
@@ -649,6 +641,15 @@ service cloud.firestore {
 
         && request.resource.data.enteredAt == request.time
 
+        && (
+          get(campaignPath).data.config.get("roundStartedAt", "") == ""
+          || (
+            get(orderPath).data.createdAt is string
+            && get(orderPath).data.createdAt
+              >= get(campaignPath).data.config.get("roundStartedAt", "")
+          )
+        )
+
         && exists(settingsPath)
         && get(settingsPath).data.settings.luckyDrawEnabled == true;
     }
@@ -686,8 +687,13 @@ service cloud.firestore {
           "startDate",
           "endDate",
           "winnerCount",
-          "eligibleOrderTypes"
+          "eligibleOrderTypes",
+          "roundStartedAt"
         ])
+        && (
+          !("roundStartedAt" in request.resource.data.config)
+          || request.resource.data.config.roundStartedAt is string
+        )
         && (
           !("winnerCount" in request.resource.data.config)
           || (
@@ -1146,8 +1152,15 @@ service cloud.firestore {
           "customerEmail",
           "adminReply",
           "adminRepliedAt",
-          "adminRepliedByEmail"
+          "adminRepliedByEmail",
+          "googleReviewVerified",
+          "googleReviewVerifiedAt",
+          "googleReviewVerifiedBy"
         ])
+        && (
+          !("googleReviewSubmitted" in request.resource.data)
+          || request.resource.data.googleReviewSubmitted is bool
+        )
         && request.resource.data.rating is int
         && request.resource.data.rating >= 1
         && request.resource.data.rating <= 5
@@ -1172,7 +1185,8 @@ service cloud.firestore {
           )
         );
 
-      allow update: if isAdmin()
+      allow update: if (
+        isAdmin()
         && request.resource.data.id == resource.data.id
         && request.resource.data.orderId == resource.data.orderId
         && request.resource.data.ownerUid == resource.data.ownerUid
@@ -1183,8 +1197,21 @@ service cloud.firestore {
           "adminReply",
           "adminRepliedAt",
           "adminRepliedByEmail",
+          "googleReviewVerified",
+          "googleReviewVerifiedAt",
+          "googleReviewVerifiedBy",
           "updatedAt"
-        ]);
+        ])
+      ) || (
+        accountNotDisabled()
+        && resource.data.ownerUid == request.auth.uid
+        && resource.data.scope == "restaurant"
+        && request.resource.data.googleReviewSubmitted == true
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          "googleReviewSubmitted",
+          "updatedAt"
+        ])
+      );
 
       allow delete: if isAdmin();
     }

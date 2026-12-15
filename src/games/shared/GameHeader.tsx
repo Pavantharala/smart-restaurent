@@ -1,3 +1,5 @@
+import { Gamepad2, Users } from "lucide-react";
+
 type GameHeaderProps = {
   title: string;
   description: string;
@@ -10,20 +12,23 @@ export default function GameHeader({
   category,
 }: GameHeaderProps) {
   return (
-    <header
-      style={{
-        marginBottom: "24px",
-      }}
-    >
+    <header className="gaming-header-card">
+      <span className="gaming-header-pill">
+        {category === "single-player" ? (
+          <>
+            <Gamepad2 size={13} />
+            Single Player
+          </>
+        ) : (
+          <>
+            <Users size={13} />
+            Multiplayer
+          </>
+        )}
+      </span>
+
       <h1>{title}</h1>
-
       <p>{description}</p>
-
-      <p>
-        {category === "single-player"
-          ? "Single Player"
-          : "Multiplayer"}
-      </p>
     </header>
   );
 }

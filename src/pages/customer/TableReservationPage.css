@@ -7,33 +7,26 @@
 /* ---------- Theme ---------- */
 
 .reservation-page {
-  --reservation-primary: #16834a;
-  --reservation-primary-dark: #106b3b;
-  --reservation-primary-light: #edf9f1;
-  --reservation-text: #17251d;
-  --reservation-muted: #718078;
-  --reservation-border: #e5ebe6;
+  --reservation-primary: #231a15;
+  --reservation-primary-dark: #392e2a;
+  --reservation-primary-light: #fdf1eb;
+  --reservation-text: #201b17;
+  --reservation-muted: #4e4541;
+  --reservation-border: #d1c4be;
   --reservation-surface: #ffffff;
-  --reservation-background: #f6f8f6;
+  --reservation-background: #fff8f5;
 
   min-height: 100vh;
-  padding: 42px 20px 64px;
+  padding: 38px 20px 64px;
   background:
     radial-gradient(
       ellipse at 8% 0%,
-      rgba(213, 241, 221, 0.65),
-      transparent 35%
+      rgba(253, 147, 76, 0.16),
+      transparent 38%
     ),
     var(--reservation-background);
   color: var(--reservation-text);
-  font-family:
-    Inter,
-    ui-sans-serif,
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    sans-serif;
+  font-family: "Poppins", system-ui, -apple-system, sans-serif;
 }
 
 .reservation-page *,

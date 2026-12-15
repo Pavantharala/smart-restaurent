@@ -224,6 +224,7 @@ export default function CheckoutPage() {
   const {
     createOrder,
     addItemsToOrder,
+    submitPaymentReference,
     orders,
   } = useOrder();
 
@@ -535,13 +536,6 @@ const selectablePaymentMethods = useMemo<PaymentMethod[]>(() => {
     !isAddToOrderMode ||
     Boolean(
       existingOrder &&
-      (
-        existingOrder.type === "dine-in" ||
-        existingOrder.type === "room-service" ||
-        existingOrder.type === "waiting-lounge" ||
-        isReplacementMode ||
-        (existingOrder.pendingItemActionCount ?? 0) > 0
-      ) &&
       existingOrder.status !== "completed" &&
       existingOrder.status !== "cancelled",
     );
@@ -748,6 +742,38 @@ const selectedTableId = isQrTableFlow
     ) / 100,
   );
 
+  const existingPendingBalance = useMemo(() => {
+    if (!isAddToOrderMode || !existingOrder) return 0;
+    const origDue =
+      existingOrder.paymentStatus === "pending"
+        ? Math.max(0, Number(existingOrder.totalAmount) || 0)
+        : 0;
+    const batchDue = (existingOrder.additionalBatches ?? [])
+      .filter((b) => b.status !== "cancelled" && b.paymentStatus !== "paid")
+      .reduce((sum, b) => sum + Math.max(0, Number(b.totalAmount) || 0), 0);
+    return Math.round((origDue + batchDue) * 100) / 100;
+  }, [isAddToOrderMode, existingOrder]);
+
+  const existingOrderCombinedTotal = useMemo(() => {
+    if (!isAddToOrderMode || !existingOrder) return 0;
+    const activeBatchTotal = (existingOrder.additionalBatches ?? [])
+      .filter((b) => b.status !== "cancelled")
+      .reduce((sum, b) => sum + Math.max(0, Number(b.totalAmount) || 0), 0);
+    return (
+      Math.round(
+        ((Number(existingOrder.totalAmount) || 0) + activeBatchTotal) * 100,
+      ) / 100
+    );
+  }, [isAddToOrderMode, existingOrder]);
+
+  const combinedPayableAmount = isAddToOrderMode
+    ? Math.round((existingPendingBalance + totalAmount) * 100) / 100
+    : totalAmount;
+
+  const combinedGrandTotalPreview = isAddToOrderMode
+    ? Math.round((existingOrderCombinedTotal + totalAmount) * 100) / 100
+    : totalAmount;
+
   // ==========================================================
   // UPI PAYMENT URI
   // ==========================================================
@@ -760,8 +786,8 @@ const selectedTableId = isQrTableFlow
 
     if (
       !validUpiId ||
-      !Number.isFinite(totalAmount) ||
-      totalAmount <= 0
+      !Number.isFinite(combinedPayableAmount) ||
+      combinedPayableAmount <= 0
     ) {
       return "";
     }
@@ -769,10 +795,10 @@ const selectedTableId = isQrTableFlow
     const parameters = new URLSearchParams({
       pa: settings.upiId.trim(),
       pn: settings.upiPayeeName.trim(),
-      am: totalAmount.toFixed(2),
+      am: combinedPayableAmount.toFixed(2),
       cu: "INR",
       tn: isAddToOrderMode
-        ? `Additional items ${addToOrderId}`
+        ? `Order ${addToOrderId}`
         : "Smart Cafe order",
     });
 
@@ -780,7 +806,7 @@ const selectedTableId = isQrTableFlow
   }, [
     settings.upiId,
     settings.upiPayeeName,
-    totalAmount,
+    combinedPayableAmount,
     isAddToOrderMode,
     addToOrderId,
   ]);
@@ -1022,6 +1048,22 @@ async function handleSubmit(
         );
         setIsSubmitting(false);
         return;
+      }
+
+      if (
+        effectivePaymentMethod === "upi" &&
+        upiTransactionReference.trim().length >= 4 &&
+        existingPendingBalance > 0
+      ) {
+        try {
+          await submitPaymentReference({
+            orderId: existingOrder.id,
+            reference: upiTransactionReference.trim(),
+            targetType: "combined",
+          });
+        } catch {
+          // Batch reference already stored on the new batch
+        }
       }
 
       clearCart();
@@ -2632,10 +2674,14 @@ async function handleSubmit(
                   </p>
 
                   <div className="checkout-upi-amount">
-                    <span>Amount to pay</span>
+                    <span>
+                      {isAddToOrderMode && existingPendingBalance > 0
+                        ? "Combined Amount to Pay (Existing Due + New Items)"
+                        : "Amount to pay"}
+                    </span>
 
                     <strong>
-                      {formatCurrency(totalAmount)}
+                      {formatCurrency(combinedPayableAmount)}
                     </strong>
                   </div>
 
@@ -2963,12 +3009,33 @@ async function handleSubmit(
           )}
 
           <div className="checkout-grand-total">
-            <span>Total payable</span>
+            <span>
+              {isAddToOrderMode ? "New Items Payable" : "Total payable"}
+            </span>
 
             <strong>
               {formatCurrency(totalAmount)}
             </strong>
           </div>
+
+          {isAddToOrderMode && existingOrder && (
+            <>
+              <div className="checkout-price-row" style={{ marginTop: "6px" }}>
+                <span>Existing Order Total (#{existingOrder.id})</span>
+                <strong>{formatCurrency(existingOrderCombinedTotal)}</strong>
+              </div>
+              <div className="checkout-grand-total" style={{ marginTop: "4px" }}>
+                <span>Combined Bill Total</span>
+                <strong>{formatCurrency(combinedGrandTotalPreview)}</strong>
+              </div>
+              {existingPendingBalance > 0 && (
+                <div className="checkout-price-row" style={{ marginTop: "4px", color: "#92400e" }}>
+                  <span>Combined Pending Balance Due</span>
+                  <strong>{formatCurrency(combinedPayableAmount)}</strong>
+                </div>
+              )}
+            </>
+          )}
 
           <p className="checkout-tax-caption">
             {isAddToOrderMode

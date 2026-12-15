@@ -9,19 +9,19 @@
   align-items: center;
   justify-content: center;
   padding: 40px 20px;
-  background: var(--page-bg, #f7f7f7);
+  background: var(--ab-surface, #fff8f5);
 }
 
 .lucky-draw-card {
   width: 100%;
-  max-width: 650px;
+  max-width: 680px;
   padding: 40px 28px;
   text-align: center;
-  background: var(--card-bg, #ffffff);
-  color: var(--text-color, #222222);
-  border: 1px solid var(--border-color, #e5e5e5);
-  border-radius: 20px;
-  box-shadow: 0 12px 35px rgba(0, 0, 0, 0.08);
+  background: var(--ab-surface-lowest, #ffffff);
+  color: var(--ab-text, #201b17);
+  border: 1px solid var(--ab-border, #d1c4be);
+  border-radius: 22px;
+  box-shadow: 0 14px 36px rgba(35, 26, 21, 0.08);
 }
 
 .lucky-draw-icon {
@@ -31,14 +31,15 @@
 
 .lucky-draw-eyebrow {
   margin: 0 0 8px;
-  color: var(--brand, #6b1028);
+  color: var(--ab-secondary, #994700);
   font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 2px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
 }
 
 .lucky-draw-card h1 {
   margin: 0 0 14px;
+  font-family: "Playfair Display", Georgia, serif;
   font-size: clamp(30px, 5vw, 44px);
 }
 
@@ -113,17 +114,19 @@
   width: 100%;
   min-height: 48px;
   padding: 12px 14px;
-  border: 1px solid var(--border-color, #cccccc);
-  border-radius: 8px;
-  background: var(--card-bg, #ffffff);
-  color: var(--text-color, #222222);
-  font: inherit;
+  border: 1px solid #d1c4be;
+  border-radius: 12px;
+  background: #fdf1eb;
+  color: #201b17;
+  font-family: "Spline Sans Mono", monospace;
+  font-size: 14px;
   box-sizing: border-box;
 }
 
 .lucky-draw-form input:focus {
-  outline: 2px solid var(--brand, #6b1028);
-  outline-offset: 2px;
+  background: #ffffff;
+  outline: 2px solid #994700;
+  outline-offset: 1px;
 }
 
 .lucky-draw-form input:disabled {
@@ -136,19 +139,19 @@
   min-height: 48px;
   padding: 12px 20px;
   border: none;
-  border-radius: 8px;
-  background: var(--brand, #6b1028);
+  border-radius: 999px;
+  background: #231a15;
   color: #ffffff;
   font: inherit;
-  font-weight: 700;
+  font-weight: 600;
   cursor: pointer;
   transition:
-    opacity 0.2s ease,
+    background 0.2s ease,
     transform 0.2s ease;
 }
 
 .lucky-draw-enter-button:hover:not(:disabled) {
-  opacity: 0.9;
+  background: #392e2a;
   transform: translateY(-1px);
 }
 
@@ -191,16 +194,17 @@
 
 .lucky-draw-link {
   display: inline-block;
-  padding: 12px 22px;
-  border-radius: 8px;
-  background: var(--brand, #6b1028);
-  color: #ffffff;
-  font-weight: 700;
+  padding: 12px 24px;
+  border-radius: 999px;
+  background: #fdf1eb;
+  border: 1px solid #d1c4be;
+  color: #231a15;
+  font-weight: 600;
   text-decoration: none;
 }
 
 .lucky-draw-link:hover {
-  opacity: 0.88;
+  background: #f7ece5;
 }
 
 /* Mobile layout */

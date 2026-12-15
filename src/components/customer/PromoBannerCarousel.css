@@ -1,0 +1,345 @@
+/* =========================================================
+   AROMA BAKERY - SLIDING PROMOTIONAL BANNER CAROUSEL
+   ========================================================= */
+
+.promo-carousel-section {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.promo-carousel-viewport {
+  position: relative;
+  overflow: hidden;
+  border-radius: 22px;
+  border: 1px solid #d1c4be;
+  box-shadow: 0 14px 32px rgba(35, 26, 21, 0.08);
+}
+
+.promo-carousel-track {
+  display: flex;
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.promo-carousel-slide {
+  min-width: 100%;
+  flex-shrink: 0;
+}
+
+.promo-banner-card {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 210px;
+  padding: 26px 54px 26px 28px;
+  overflow: hidden;
+}
+
+.promo-banner-card.style-compact-strip {
+  min-height: 112px;
+  padding: 16px 52px 16px 22px;
+  align-items: center;
+}
+
+.promo-banner-card.style-full-bleed {
+  min-height: 235px;
+  align-items: flex-end;
+}
+
+/* THEMES */
+
+.promo-banner-card.theme-espresso {
+  background: linear-gradient(135deg, #231a15 0%, #392e2a 100%);
+  color: #ffffff;
+}
+
+.promo-banner-card.theme-terracotta {
+  background: linear-gradient(135deg, #994700 0%, #c96a22 100%);
+  color: #ffffff;
+}
+
+.promo-banner-card.theme-amber {
+  background: linear-gradient(135deg, #fdf1eb 0%, #ffe6d5 100%);
+  color: #231a15;
+}
+
+.promo-banner-card.theme-emerald {
+  background: linear-gradient(135deg, #1b6b46 0%, #145337 100%);
+  color: #ffffff;
+}
+
+.promo-banner-card.theme-plum {
+  background: linear-gradient(135deg, #432b1c 0%, #643548 100%);
+  color: #ffffff;
+}
+
+/* FULL-BLEED BACKGROUND */
+
+.promo-banner-bleed-bg {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.promo-banner-bleed-bg img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.promo-banner-bleed-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(35, 26, 21, 0.88) 0%,
+    rgba(35, 26, 21, 0.65) 55%,
+    rgba(35, 26, 21, 0.35) 100%
+  );
+}
+
+/* COPY & CONTENT */
+
+.promo-banner-copy {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  max-width: 640px;
+}
+
+.promo-banner-card.style-compact-strip .promo-banner-copy {
+  max-width: 100%;
+  gap: 6px;
+}
+
+.promo-banner-top-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.promo-banner-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: #fd934c;
+  color: #321300;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.promo-banner-card.theme-terracotta .promo-banner-badge {
+  background: #ffede6;
+  color: #231a15;
+}
+
+.promo-banner-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px dashed rgba(255, 255, 255, 0.45);
+  font-family: "Spline Sans Mono", monospace;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.promo-banner-card.theme-amber .promo-banner-code {
+  background: #ffffff;
+  color: #994700;
+  border-color: #c96a22;
+}
+
+.promo-banner-title {
+  margin: 0;
+  font-family: "Playfair Display", Georgia, serif;
+  font-size: clamp(1.3rem, 2.5vw, 1.95rem);
+  font-weight: 700;
+  line-height: 1.18;
+  letter-spacing: -0.015em;
+}
+
+.promo-banner-card.style-compact-strip .promo-banner-title {
+  font-size: clamp(1.05rem, 1.8vw, 1.32rem);
+}
+
+.promo-banner-subtitle {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  opacity: 0.92;
+  max-width: 56ch;
+}
+
+.promo-banner-card.theme-amber .promo-banner-subtitle {
+  color: #4e4541;
+}
+
+.promo-banner-subtitle.is-compact {
+  font-size: 12.5px;
+}
+
+.promo-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+
+.promo-banner-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: #fd934c;
+  color: #321300;
+  text-decoration: none;
+  font-size: 13px;
+  font-weight: 700;
+  transition: transform 0.16s ease, filter 0.16s ease;
+}
+
+.promo-banner-card.theme-amber .promo-banner-cta {
+  background: #231a15;
+  color: #ffffff;
+}
+
+.promo-banner-card.theme-terracotta .promo-banner-cta {
+  background: #ffffff;
+  color: #231a15;
+}
+
+.promo-banner-cta:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.04);
+}
+
+/* SPLIT IMAGE */
+
+.promo-banner-media {
+  position: relative;
+  z-index: 2;
+  width: 240px;
+  flex-shrink: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.22);
+}
+
+.promo-banner-media img {
+  width: 100%;
+  height: 100%;
+  min-height: 150px;
+  max-height: 190px;
+  object-fit: cover;
+  display: block;
+}
+
+/* ARROWS & DOTS */
+
+.promo-carousel-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 5;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid rgba(209, 196, 190, 0.55);
+  background: rgba(255, 248, 245, 0.9);
+  color: #231a15;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 6px 14px rgba(35, 26, 21, 0.16);
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+.promo-carousel-arrow:hover {
+  background: #ffffff;
+  transform: translateY(-50%) scale(1.05);
+}
+
+.promo-carousel-arrow.prev {
+  left: 12px;
+}
+
+.promo-carousel-arrow.next {
+  right: 12px;
+}
+
+.promo-carousel-dots {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+}
+
+.promo-carousel-dot {
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: #d1c4be;
+  cursor: pointer;
+  transition: width 0.22s ease, background 0.22s ease;
+}
+
+.promo-carousel-dot.is-active {
+  width: 24px;
+  background: #231a15;
+}
+
+@media (max-width: 760px) {
+  .promo-banner-card {
+    flex-direction: column-reverse;
+    padding: 18px 18px 20px;
+    gap: 14px;
+    min-height: 180px;
+  }
+
+  .promo-banner-card.style-compact-strip {
+    padding: 14px 44px 14px 16px;
+  }
+
+  .promo-banner-media {
+    width: 100%;
+    height: 150px;
+  }
+
+  .promo-banner-media img {
+    min-height: 150px;
+  }
+
+  .promo-carousel-arrow {
+    width: 30px;
+    height: 30px;
+  }
+
+  .promo-carousel-arrow.prev {
+    left: 8px;
+  }
+
+  .promo-carousel-arrow.next {
+    right: 8px;
+  }
+}

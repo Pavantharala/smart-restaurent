@@ -192,9 +192,21 @@ export default function KitchenOrderCard({
     ),
   ].filter((item) => !isItemUnavailableOrCancelled(item));
 
+  const isOrderStageReadyOrServed =
+    order.status === "ready" ||
+    order.status === "served" ||
+    order.status === "completed";
+
   const readyOrDoneCount = activeKitchenFoodEntries.filter(
     (item) =>
-      item.prepStatus === "ready" || item.prepStatus === "completed",
+      item.prepStatus === "ready" ||
+      item.prepStatus === "served" ||
+      item.prepStatus === "completed" ||
+      (isOrderStageReadyOrServed &&
+        (!item.prepStatus ||
+          item.prepStatus === "queued" ||
+          item.prepStatus === "accepted" ||
+          item.prepStatus === "preparing")),
   ).length;
 
   return (
@@ -520,37 +532,6 @@ export default function KitchenOrderCard({
 
                     {canModifyItems && !isUnavailableOrCancelled && (
                       <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", justifyContent: "flex-end" }}>
-                        {currentPrep === "queued" && onUpdateItemPrepStatus && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void onUpdateItemPrepStatus({
-                                orderId: order.id,
-                                targetType: "original",
-                                itemIndex: originalIndex,
-                                prepStatus: "accepted",
-                              })
-                            }
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "4px",
-                              padding: "5px 10px",
-                              borderRadius: "8px",
-                              border: "1px solid #0284c7",
-                              background: "#e0f2fe",
-                              color: "#0369a1",
-                              font: "inherit",
-                              fontSize: "12px",
-                              fontWeight: 700,
-                              cursor: "pointer",
-                            }}
-                          >
-                            <Check size={13} />
-                            Accept
-                          </button>
-                        )}
-
                         {onMarkItemUnavailable &&
                           order.status !== "preparing" &&
                           order.status !== "ready" &&
@@ -752,38 +733,6 @@ export default function KitchenOrderCard({
 
                         {canModifyItems && !batchUnavailable && (
                           <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                            {batchItemPrep === "queued" && onUpdateItemPrepStatus && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  void onUpdateItemPrepStatus({
-                                    orderId: order.id,
-                                    targetType: "batch",
-                                    batchId: batch.id,
-                                    itemIndex,
-                                    prepStatus: "accepted",
-                                  })
-                                }
-                                style={{
-                                  display: "inline-flex",
-                                  alignItems: "center",
-                                  gap: "4px",
-                                  padding: "4px 9px",
-                                  borderRadius: "8px",
-                                  border: "1px solid #0284c7",
-                                  background: "#e0f2fe",
-                                  color: "#0369a1",
-                                  font: "inherit",
-                                  fontSize: "12px",
-                                  fontWeight: 700,
-                                  cursor: "pointer",
-                                }}
-                              >
-                                <Check size={13} />
-                                Accept
-                              </button>
-                            )}
-
                             {onMarkItemUnavailable &&
                               order.status !== "preparing" &&
                               order.status !== "ready" &&

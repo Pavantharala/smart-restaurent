@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
+import { AlertTriangle, ArrowLeft } from "lucide-react";
 import { useGaming } from "../../context/GamingContext";
 import { useOrder } from "../../context/OrderContext";
 import { multiplayerGames } from "../../games/gameRegistry";
@@ -11,6 +12,8 @@ import {
   TicTacToeGame,
 } from "../../games/multiplayer";
 import { GameHeader, GameTimer } from "../../games/shared";
+
+import "./GamingPage.css";
 
 
 export default function MultiplayerGamePage() {
@@ -66,36 +69,48 @@ export default function MultiplayerGamePage() {
 
   if (!gamingSession) {
     return (
-      <main style={{ padding: "24px" }}>
-        <h1>Gaming Session Not Found</h1>
-
-        <p>
-          The gaming session could not be found or may no longer be available.
-        </p>
+      <main className="gaming-play-page">
+        <div className="gaming-empty-card">
+          <h1>Gaming Session Not Found</h1>
+          <p className="gaming-empty-desc">
+            The gaming session could not be found or may no longer be available.
+          </p>
+          <Link to="/games" className="gaming-primary-link">
+            Return to Gaming Zone
+          </Link>
+        </div>
       </main>
     );
   }
 
   if (!order) {
     return (
-      <main style={{ padding: "24px" }}>
-        <h1>Order Not Found</h1>
-
-        <p>
-          The order connected to this gaming session could not be found.
-        </p>
+      <main className="gaming-play-page">
+        <div className="gaming-empty-card">
+          <h1>Order Not Found</h1>
+          <p className="gaming-empty-desc">
+            The order connected to this gaming session could not be found.
+          </p>
+          <Link to="/orders" className="gaming-primary-link">
+            View My Orders
+          </Link>
+        </div>
       </main>
     );
   }
 
   if (gamingSession.orderId !== order.id) {
     return (
-      <main style={{ padding: "24px" }}>
-        <h1>Invalid Gaming Session</h1>
-
-        <p>
-          This gaming session does not belong to the selected order.
-        </p>
+      <main className="gaming-play-page">
+        <div className="gaming-empty-card">
+          <h1>Invalid Gaming Session</h1>
+          <p className="gaming-empty-desc">
+            This gaming session does not belong to the selected order.
+          </p>
+          <Link to="/games" className="gaming-primary-link">
+            Return to Gaming Zone
+          </Link>
+        </div>
       </main>
     );
   }
@@ -106,25 +121,36 @@ export default function MultiplayerGamePage() {
     order.type !== "waiting-lounge"
   ) {
     return (
-      <main style={{ padding: "24px" }}>
-        <h1>Gaming Not Available</h1>
-
-        <p>
-          Gaming is available only for dine-in, room-service, and
-          waiting-lounge orders.
-        </p>
+      <main className="gaming-play-page">
+        <div className="gaming-empty-card">
+          <h1>Gaming Not Available</h1>
+          <p className="gaming-empty-desc">
+            Gaming is available only for dine-in, room-service, and
+            waiting-lounge orders.
+          </p>
+          <Link to="/orders" className="gaming-primary-link">
+            View My Orders
+          </Link>
+        </div>
       </main>
     );
   }
 
   if (!selectedGame) {
     return (
-      <main style={{ padding: "24px" }}>
-        <h1>Game Not Available</h1>
-
-        <p>
-          This multiplayer game could not be found in the game registry.
-        </p>
+      <main className="gaming-play-page">
+        <div className="gaming-empty-card">
+          <h1>Game Not Available</h1>
+          <p className="gaming-empty-desc">
+            This multiplayer game could not be found in the game registry.
+          </p>
+          <Link
+            to={`/games?session=${encodeURIComponent(gamingSession.id)}`}
+            className="gaming-primary-link"
+          >
+            Back to Games
+          </Link>
+        </div>
       </main>
     );
   }
@@ -158,48 +184,50 @@ export default function MultiplayerGamePage() {
   };
 
   return (
-    <main
-      style={{
-        minHeight: "100vh",
-        padding: "24px",
-      }}
-    >
-      <GameHeader
-        title={selectedGame.name}
-        description={selectedGame.description}
-        category="multiplayer"
-      />
+    <main className="gaming-play-page">
+      <div className="gaming-play-shell">
+        <div className="gaming-play-topbar">
+          <Link
+            to={`/games?session=${encodeURIComponent(gamingSession.id)}`}
+            className="gaming-secondary-btn"
+          >
+            <ArrowLeft size={15} />
+            All Games
+          </Link>
 
-      <GameTimer remainingSeconds={remainingSeconds} />
+          <GameTimer remainingSeconds={remainingSeconds} />
+        </div>
 
-      {isExpired ? (
-        <section style={{ marginTop: "24px" }}>
-          <h2>Gaming Session Ended</h2>
+        <GameHeader
+          title={selectedGame.name}
+          description={selectedGame.description}
+          category="multiplayer"
+        />
 
-          <p>
-            Your gaming session has ended.
-          </p>
-        </section>
-      ) : isClosing ? (
-        <section style={{ marginTop: "24px" }}>
-          <h2>Final Countdown</h2>
+        {isExpired ? (
+          <section className="gaming-alert danger" role="status">
+            <AlertTriangle size={20} style={{ flexShrink: 0 }} />
+            <div>
+              <strong>Gaming Session Ended:</strong> Your gaming session has ended.
+            </div>
+          </section>
+        ) : isClosing ? (
+          <section className="gaming-play-stage">
+            <div className="gaming-alert warning" style={{ marginBottom: "18px" }}>
+              <AlertTriangle size={20} style={{ flexShrink: 0 }} />
+              <div>
+                <strong>Final Countdown:</strong> Your gaming session is in its final closing period. You can finish your current round, but new gameplay should not be started.
+              </div>
+            </div>
 
-          <p>
-            Your gaming session is in its final closing period.
-          </p>
-
-          <p>
-            You can finish your current game, but new gameplay should not be
-            started.
-          </p>
-
-          {renderMultiplayerGame(false)}
-        </section>
-      ) : (
-        <section style={{ marginTop: "24px" }}>
-          {renderMultiplayerGame(isPlayable)}
-        </section>
-      )}
+            {renderMultiplayerGame(false)}
+          </section>
+        ) : (
+          <section className="gaming-play-stage">
+            {renderMultiplayerGame(isPlayable)}
+          </section>
+        )}
+      </div>
     </main>
   );
 }

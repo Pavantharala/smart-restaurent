@@ -198,7 +198,7 @@
 /* Completed connector */
 
 .order-tracker-step.completed .order-tracker-line {
-  background: #10b981;
+  background: #1b6b46;
 }
 
 /* ============================================================
@@ -212,14 +212,15 @@
   gap: 8px;
 
   margin-top: 8px;
-  padding: 11px 13px;
+  padding: 11px 14px;
 
-  border-radius: 10px;
+  border-radius: 12px;
 
-  background: #f9fafb;
+  background: #e6f4ec;
 
   font-size: 13px;
-  color: #4b5563;
+  font-weight: 500;
+  color: #1b6b46;
 }
 
 /* Small animated-looking status indicator */
@@ -232,7 +233,7 @@
 
   border-radius: 50%;
 
-  background: #10b981;
+  background: #1b6b46;
 }
 
 /* ============================================================

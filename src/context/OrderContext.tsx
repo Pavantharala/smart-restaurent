@@ -53,6 +53,12 @@ import type { MenuCategory, MenuItem } from "../types/Menu";
 
 import { canChangeOrderStatus } from "../utils/orderStatus";
 import { recalculateOrderFinancials } from "../utils/orderCancellation";
+import {
+  deriveNextOrderStatusFromItemPrep,
+  orderStatusToPrepStatus,
+  syncAdditionalBatchesPrepStatusToStage,
+  syncItemsPrepStatusToStage,
+} from "../utils/kitchenItems";
 import { recordStaffHistoryEvent } from "../utils/staffHistory";
 import { allocateSerialOrderId } from "../utils/orderId";
 import { getStoreAvailabilityStatus } from "../utils/storeHours";
@@ -229,12 +235,13 @@ export interface ManualPaymentConfirmationInput {
   notes?: string;
   salesChannel?: string;
   externalOrderRef?: string;
+  settleAllUnpaidBatches?: boolean;
 }
 
 export interface SubmitPaymentReferenceInput {
   orderId: string;
   reference: string;
-  targetType?: "original" | "batch";
+  targetType?: "original" | "batch" | "combined";
   batchId?: string;
 }
 
@@ -655,11 +662,43 @@ function validateCurrentMenuItems(
 
     const currentCustomizations =
       menuItem.customizations ?? [];
+    const currentGroups =
+      menuItem.customizationGroups ?? [];
+
+    // Build lookup supporting both legacy flat customizations and grouped customizations (groupId::optionId).
+    const flatById = new Map(
+      currentCustomizations.map((opt) => [opt.id, opt]),
+    );
+    const groupedById = new Map<
+      string,
+      {
+        id: string;
+        groupId: string;
+        groupName: string;
+        name: string;
+        price: number;
+        isAvailable: boolean;
+      }
+    >();
+
+    for (const group of currentGroups) {
+      for (const option of group.options ?? []) {
+        groupedById.set(`${group.id}::${option.id}`, {
+          id: `${group.id}::${option.id}`,
+          groupId: group.id,
+          groupName: group.name,
+          name: `${group.name}: ${option.name}`,
+          price: Number(option.price ?? 0),
+          isAvailable: option.isAvailable !== false,
+        });
+      }
+    }
 
     const selectedCustomizations =
       cartItem.customizations ?? [];
 
     const selectedIds = new Set<string>();
+    const groupCounts = new Map<string, number>();
 
     let customizationTotal = 0;
 
@@ -670,18 +709,29 @@ function validateCurrentMenuItems(
 
       selectedIds.add(selected.id);
 
-      const currentCustomization =
-        currentCustomizations.find(
-          (option) => option.id === selected.id,
-        );
+      const flatMatch = flatById.get(selected.id);
+      const groupedMatch = groupedById.get(selected.id);
 
-      if (!currentCustomization) {
+      if (!flatMatch && !groupedMatch) {
         return `A customization for "${menuItem.name}" is no longer available. Please remove the item and add it again.`;
       }
 
-      const currentCustomizationPrice = Number(
-        currentCustomization.price ?? 0,
-      );
+      if (groupedMatch) {
+        if (!groupedMatch.isAvailable) {
+          return `Selected option "${groupedMatch.name}" for "${menuItem.name}" is currently unavailable.`;
+        }
+        groupCounts.set(
+          groupedMatch.groupId,
+          (groupCounts.get(groupedMatch.groupId) ?? 0) + 1,
+        );
+      }
+
+      const currentCustomizationPrice = groupedMatch
+        ? groupedMatch.price
+        : Number(flatMatch?.price ?? 0);
+      const currentCustomizationName = groupedMatch
+        ? groupedMatch.name
+        : flatMatch!.name;
 
       const selectedCustomizationPrice = Number(
         selected.price ?? 0,
@@ -695,7 +745,7 @@ function validateCurrentMenuItems(
       }
 
       if (
-        selected.name !== currentCustomization.name ||
+        selected.name !== currentCustomizationName ||
         Math.abs(
           selectedCustomizationPrice -
             currentCustomizationPrice,
@@ -705,6 +755,19 @@ function validateCurrentMenuItems(
       }
 
       customizationTotal += currentCustomizationPrice;
+    }
+
+    if (!allowStaffPriceOverride) {
+      for (const group of currentGroups) {
+        const count = groupCounts.get(group.id) ?? 0;
+        const minSel = group.minSelections ?? (group.required ? 1 : 0);
+        if (count < minSel) {
+          return `Please select at least ${minSel} option(s) for ${group.name} on "${menuItem.name}".`;
+        }
+        if (group.maxSelections !== undefined && count > group.maxSelections) {
+          return `Too many options selected for ${group.name} on "${menuItem.name}".`;
+        }
+      }
     }
 
     const expectedUnitPrice =
@@ -856,15 +919,22 @@ async function persistFirestoreOrder(
     ownerUid,
     order.status,
     order.updatedAt,
+    db,
+    {
+      items: order.items,
+      additionalBatches: order.additionalBatches,
+    },
   );
 
-  // Update only the fields Kitchen is allowed to change.
+  // Update only the fields Kitchen is allowed to change (status + synced item/batch prep stages).
   setFirestoreOrders((previousOrders) =>
     previousOrders.map((existingOrder) =>
       existingOrder.id === order.id
         ? {
             ...existingOrder,
             status: order.status,
+            items: order.items,
+            additionalBatches: order.additionalBatches,
             updatedAt: order.updatedAt,
           }
         : existingOrder,
@@ -1338,8 +1408,8 @@ const paymentMethodEnabled =
     // CREATE ORDER AND CALCULATE TOTALS
     // --------------------------------------------------------
 
-    // Generate monthly serial order ID: AR<Month><Type><YY>-<Serial>
-    // e.g. Dec 2026: ARDD26-1 (Dine-In), ARDT26-1 (Takeaway), ARDW26-1 (Wait Lounge), ARDR26-1 (Reservation), ARDRM26-1 (Room Service)
+    // Generate daily serial order ID: AR<Month><Type><DD><YY>-<Serial>
+    // e.g. 14 Dec 2026: ARDD1426-1 (Dine-In), ARDT1426-1 (Takeaway), ARDW1426-1 (Wait Lounge), ARDR1426-1 (Reservation), ARDRM1426-1 (Room Service)
     const orderIdChannel = input.reservationId
       ? "reservation"
       : input.type === "room-service"
@@ -1757,13 +1827,14 @@ if (isStaffOrder) {
     }
 
     if (
-      !input.replacement &&
+      !isStaffOrAdmin &&
       currentOrder.type !== "dine-in" &&
       currentOrder.type !== "room-service" &&
-      currentOrder.type !== "waiting-lounge"
+      currentOrder.type !== "waiting-lounge" &&
+      currentOrder.type !== "takeaway"
     ) {
       throw new Error(
-        "Additional items can only be added to dine-in, room-service, or waiting-lounge orders.",
+        "Additional items cannot be added to this order type.",
       );
     }
 
@@ -1944,10 +2015,11 @@ if (isStaffOrder) {
           !input.replacement &&
           latestOrder.type !== "dine-in" &&
           latestOrder.type !== "room-service" &&
-          latestOrder.type !== "waiting-lounge"
+          latestOrder.type !== "waiting-lounge" &&
+          latestOrder.type !== "takeaway"
         ) {
           throw new Error(
-            "Additional items can only be added to dine-in, room-service, or waiting-lounge orders.",
+            "Additional items cannot be added to this order type.",
           );
         }
 
@@ -2412,12 +2484,29 @@ let updatedOrder: Order;
 const now = new Date().toISOString();
 
 try {
-  // Kitchen can update only the main order status.
+  // Kitchen updates the main order status and automatically advances active item prep stages.
   // Keep its restricted Firestore write path.
   if (role === "kitchen") {
+    const targetPrep = orderStatusToPrepStatus(nextStatus);
+    const syncedItems = syncItemsPrepStatusToStage(
+      currentOrder.items,
+      targetPrep,
+      now,
+      { kitchenOnly: true, getItemById },
+    );
+    const syncedBatches = syncAdditionalBatchesPrepStatusToStage(
+      currentOrder.additionalBatches,
+      currentOrder.type,
+      targetPrep,
+      now,
+      { kitchenOnly: true, advanceBatchStatus: true, getItemById },
+    );
+
     updatedOrder = {
       ...currentOrder,
       status: nextStatus,
+      items: syncedItems,
+      additionalBatches: syncedBatches,
       updatedAt: now,
     };
 
@@ -2493,23 +2582,49 @@ try {
 
         previousStatus = latestOrder.status;
 
+        const targetPrep = orderStatusToPrepStatus(nextStatus);
+        const includeCounterItems =
+          nextStatus === "served" || nextStatus === "completed";
+        const syncedItems =
+          nextStatus === "cancelled"
+            ? latestOrder.items
+            : syncItemsPrepStatusToStage(
+                latestOrder.items,
+                targetPrep,
+                now,
+                { kitchenOnly: !includeCounterItems, getItemById },
+              );
+
+        const nextBatches =
+          nextStatus === "cancelled"
+            ? (latestOrder.additionalBatches ?? []).map(
+                (batch) =>
+                  batch.status === "served" ||
+                  batch.status === "cancelled"
+                    ? batch
+                    : {
+                        ...batch,
+                        status: "cancelled" as const,
+                        updatedAt: now,
+                      },
+              )
+            : syncAdditionalBatchesPrepStatusToStage(
+                latestOrder.additionalBatches,
+                latestOrder.type,
+                targetPrep,
+                now,
+                {
+                  kitchenOnly: !includeCounterItems,
+                  advanceBatchStatus: true,
+                  getItemById,
+                },
+              );
+
         return {
           ...latestOrder,
           status: nextStatus,
-          additionalBatches:
-            nextStatus === "cancelled"
-              ? (latestOrder.additionalBatches ?? []).map(
-                  (batch) =>
-                    batch.status === "served" ||
-                    batch.status === "cancelled"
-                      ? batch
-                      : {
-                          ...batch,
-                          status: "cancelled" as const,
-                          updatedAt: now,
-                        },
-                )
-              : latestOrder.additionalBatches,
+          items: syncedItems,
+          additionalBatches: nextBatches,
           updatedAt: now,
         };
       },
@@ -2522,7 +2637,9 @@ try {
     "Smart Cafe: Order status update failed:",
     error,
   );
-  return false;
+  throw error instanceof Error
+    ? error
+    : new Error("Order status update failed.");
 }
 
 
@@ -2776,12 +2893,32 @@ try {
               );
             }
 
+            const targetBatchPrep: KitchenPrepStatus | null =
+              nextStatus === "accepted" ||
+              nextStatus === "preparing" ||
+              nextStatus === "ready" ||
+              nextStatus === "served"
+                ? nextStatus
+                : null;
+
             const updatedBatches = latestBatches.map(
               (batch) =>
                 batch.id === batchId
                   ? {
                       ...batch,
                       status: nextStatus,
+                      items:
+                        nextStatus === "cancelled"
+                          ? batch.items
+                          : syncItemsPrepStatusToStage(
+                              batch.items,
+                              targetBatchPrep,
+                              now,
+                              {
+                                kitchenOnly: nextStatus !== "served",
+                                getItemById,
+                              },
+                            ),
                       updatedAt: now,
                     }
                   : batch,
@@ -2914,6 +3051,44 @@ try {
           );
         }
 
+        if (targetType === "combined") {
+          const canSubmitOriginal =
+            latestOrder.paymentStatus === "pending" &&
+            latestOrder.paymentMethod === "upi";
+          const pendingBatches = (latestOrder.additionalBatches ?? []).filter(
+            (b) => b.status !== "cancelled" && b.paymentStatus === "pending",
+          );
+          if (!canSubmitOriginal && pendingBatches.length === 0) {
+            throw new Error(
+              "No pending UPI balance found for this order.",
+            );
+          }
+
+          const nextBatchRefs = { ...(latestOrder.batchPaymentReferences ?? {}) };
+          for (const b of pendingBatches) {
+            nextBatchRefs[b.id] = {
+              reference: trimmedRef,
+              verificationStatus: "submitted-pending-verification",
+              submittedAt: now,
+            };
+          }
+
+          return {
+            ...latestOrder,
+            ...(canSubmitOriginal
+              ? {
+                  paymentReference: trimmedRef,
+                  paymentVerificationStatus: "submitted-pending-verification",
+                  paymentSubmittedAt: now,
+                }
+              : {}),
+            ...(pendingBatches.length > 0
+              ? { batchPaymentReferences: nextBatchRefs }
+              : {}),
+            updatedAt: now,
+          };
+        }
+
         if (targetType === "batch") {
           if (!input.batchId) {
             throw new Error("Additional batch ID is required.");
@@ -3034,6 +3209,24 @@ try {
                     existing.status === "payment-pending"
                       ? ("confirmed" as OrderStatus)
                       : existing.status,
+                  ...(details?.settleAllUnpaidBatches
+                    ? {
+                        additionalBatches: (existing.additionalBatches ?? []).map(
+                          (b) =>
+                            b.status === "cancelled" || b.paymentStatus === "paid"
+                              ? b
+                              : {
+                                  ...b,
+                                  paymentStatus: "paid" as const,
+                                  status:
+                                    b.status === "payment-pending"
+                                      ? ("confirmed" as const)
+                                      : b.status,
+                                  updatedAt: now,
+                                },
+                        ),
+                      }
+                    : {}),
                   ...(details?.transactionReference?.trim()
                     ? { paymentReference: details.transactionReference.trim() }
                     : {}),
@@ -3059,11 +3252,19 @@ try {
         orderId,
         ownerUid,
         (latestOrder) => {
+          const unpaidBatches = (latestOrder.additionalBatches ?? []).filter(
+            (b) => b.status !== "cancelled" && b.paymentStatus === "pending",
+          );
+          const settleCombined = Boolean(details?.settleAllUnpaidBatches);
+          const originalIsPending = latestOrder.paymentStatus === "pending";
+
           if (
             latestOrder.status === "cancelled" ||
             latestOrder.status === "completed" ||
-            latestOrder.paymentStatus !== "pending" ||
-            (latestOrder.paymentMethod !== "upi" &&
+            (!originalIsPending && (!settleCombined || unpaidBatches.length === 0)) ||
+            (originalIsPending &&
+              !settleCombined &&
+              latestOrder.paymentMethod !== "upi" &&
               latestOrder.paymentMethod !== "counter")
           ) {
             throw new Error(
@@ -3072,6 +3273,7 @@ try {
           }
 
           if (
+            originalIsPending &&
             latestOrder.type === "takeaway" &&
             latestOrder.status === "payment-pending" &&
             !canChangeOrderStatus(latestOrder.status, "confirmed")
@@ -3079,24 +3281,35 @@ try {
             throw new Error("Invalid takeaway order status transition.");
           }
 
+          const origDue = originalIsPending
+            ? Math.max(0, Number(latestOrder.totalAmount) || 0)
+            : 0;
+          const batchesDue = unpaidBatches.reduce(
+            (sum, b) => sum + Math.max(0, Number(b.totalAmount) || 0),
+            0,
+          );
+          const combinedDue = Math.round((origDue + batchesDue) * 100) / 100;
+          const shouldMarkUnpaidBatchesPaid =
+            (settleCombined ||
+              (details?.amountReceived !== undefined &&
+                batchesDue > 0 &&
+                Math.abs(details.amountReceived - combinedDue) <= 0.05)) &&
+            unpaidBatches.length > 0;
+
+          const expectedAmount = shouldMarkUnpaidBatchesPaid
+            ? combinedDue
+            : origDue;
+
           const amountReceived =
             details?.amountReceived !== undefined
               ? Math.round(Number(details.amountReceived) * 100) / 100
-              : latestOrder.totalAmount;
+              : expectedAmount;
 
-          const coveredByReservationCredit =
-            latestOrder.totalAmount === 0 &&
-            Number(latestOrder.reservationCreditApplied ?? 0) > 0;
-
-          if (
-            !Number.isFinite(amountReceived) ||
-            (coveredByReservationCredit ? amountReceived < 0 : amountReceived <= 0)
-          ) {
-            throw new Error(
-              coveredByReservationCredit
-                ? "Received amount cannot be negative."
-                : "Received amount must be greater than ₹0.",
-            );
+          if (!Number.isFinite(amountReceived) || amountReceived < 0) {
+            throw new Error("Received amount cannot be negative.");
+          }
+          if (expectedAmount > 0 && amountReceived <= 0) {
+            throw new Error("Received amount must be greater than ₹0.");
           }
 
           const resolvedReference =
@@ -3114,41 +3327,75 @@ try {
             );
           }
 
-          const eligibleAdditionalSubtotal = (
-            latestOrder.additionalBatches ?? []
-          )
+          const updatedBatches = shouldMarkUnpaidBatchesPaid
+            ? (latestOrder.additionalBatches ?? []).map((batch) =>
+                batch.status === "cancelled" || batch.paymentStatus === "paid"
+                  ? batch
+                  : {
+                      ...batch,
+                      paymentStatus: "paid" as const,
+                      ...(resolvedReference
+                        ? { paymentReference: resolvedReference }
+                        : {}),
+                      paymentVerificationStatus: "verified" as const,
+                      verifiedByUid: verifierUid,
+                      verifiedByEmail: verifierEmail,
+                      verifiedAt: now,
+                      ...(details?.notes?.trim()
+                        ? { paymentNotes: details.notes.trim() }
+                        : {}),
+                      collectedAmount: batch.totalAmount,
+                      status:
+                        batch.status === "payment-pending"
+                          ? ("confirmed" as const)
+                          : batch.status,
+                      updatedAt: now,
+                    },
+              )
+            : (latestOrder.additionalBatches ?? []);
+
+          const eligibleAdditionalSubtotal = updatedBatches
             .filter(
               (batch) =>
                 batch.paymentStatus === "paid" && batch.status !== "cancelled",
             )
             .reduce((total, batch) => total + batch.subtotal, 0);
 
-          const record: PaymentRecord = {
-            id: paymentRecordId,
-            orderId,
-            ownerUid,
-            targetType: "original",
-            method: latestOrder.paymentMethod,
-            amountExpected: latestOrder.totalAmount,
-            amountReceived,
-            ...(resolvedReference
-              ? { transactionReference: resolvedReference }
-              : {}),
-            verificationStatus: "verified",
-            ...(latestOrder.paymentSubmittedAt
-              ? { submittedAt: latestOrder.paymentSubmittedAt }
-              : {}),
-            verifiedByUid: verifierUid,
-            verifiedByEmail: verifierEmail,
-            verifiedAt: now,
-            ...(details?.notes?.trim() ? { notes: details.notes.trim() } : {}),
-            createdAt: now,
-          };
-          createdRecord = record;
+          let nextRecords = [...(latestOrder.paymentRecords ?? [])];
+          if (amountReceived > 0) {
+            const record: PaymentRecord = {
+              id: paymentRecordId,
+              orderId,
+              ownerUid,
+              targetType: originalIsPending ? "original" : "batch",
+              method:
+                latestOrder.paymentMethod === "upi" ||
+                latestOrder.paymentMethod === "counter"
+                  ? latestOrder.paymentMethod
+                  : "counter",
+              amountExpected: expectedAmount,
+              amountReceived,
+              ...(resolvedReference
+                ? { transactionReference: resolvedReference }
+                : {}),
+              verificationStatus: "verified",
+              ...(latestOrder.paymentSubmittedAt
+                ? { submittedAt: latestOrder.paymentSubmittedAt }
+                : {}),
+              verifiedByUid: verifierUid,
+              verifiedByEmail: verifierEmail,
+              verifiedAt: now,
+              ...(details?.notes?.trim() ? { notes: details.notes.trim() } : {}),
+              createdAt: now,
+            };
+            createdRecord = record;
+            nextRecords = [...nextRecords, record];
+          }
 
           return {
             ...latestOrder,
             paymentStatus: "paid",
+            additionalBatches: updatedBatches,
             ...(resolvedReference
               ? { paymentReference: resolvedReference }
               : {}),
@@ -3165,8 +3412,18 @@ try {
             ...(details?.externalOrderRef?.trim()
               ? { externalOrderRef: details.externalOrderRef.trim() }
               : {}),
-            collectedAmount: amountReceived,
-            paymentRecords: [...(latestOrder.paymentRecords ?? []), record],
+            collectedAmount: shouldMarkUnpaidBatchesPaid
+              ? Math.round(
+                  ((!originalIsPending
+                    ? Number(
+                        latestOrder.collectedAmount ?? latestOrder.totalAmount,
+                      ) || 0
+                    : 0) +
+                    amountReceived) *
+                    100,
+                ) / 100
+              : amountReceived,
+            paymentRecords: nextRecords,
             luckyDrawEligibleSubtotal:
               latestOrder.subtotal + eligibleAdditionalSubtotal,
             ...(latestOrder.type === "takeaway" &&
@@ -3209,7 +3466,9 @@ try {
       return true;
     } catch (error) {
       console.error("Smart Cafe: Payment confirmation failed:", error);
-      return false;
+      throw error instanceof Error
+        ? error
+        : new Error("Payment confirmation failed.");
     }
   }
 
@@ -3284,38 +3543,65 @@ try {
       orderId,
       currentOrder.ownerUid,
       (latestOrder) => {
+        const unpaidBatches = (latestOrder.additionalBatches ?? []).filter(
+          (batch) =>
+            batch.status !== "cancelled" && batch.paymentStatus !== "paid",
+        );
+        const unpaidBatchTotal = unpaidBatches.reduce(
+          (sum, batch) => sum + (Number(batch.totalAmount) || 0),
+          0,
+        );
+        const originalIsPending = latestOrder.paymentStatus === "pending";
+
         if (
           latestOrder.status === "cancelled" ||
           latestOrder.status === "completed" ||
-          latestOrder.paymentStatus !== "pending"
+          (!originalIsPending && unpaidBatches.length === 0)
         ) {
           throw new Error(
             "Split payment confirmation is no longer valid for this order.",
           );
         }
 
-        const unpaidBatchTotal = (latestOrder.additionalBatches ?? [])
-          .filter(
-            (batch) =>
-              batch.status !== "cancelled" && batch.paymentStatus !== "paid",
-          )
-          .reduce((sum, batch) => sum + (Number(batch.totalAmount) || 0), 0);
-        const origDue = Math.round(latestOrder.totalAmount * 100) / 100;
+        const origDue = originalIsPending
+          ? Math.round(latestOrder.totalAmount * 100) / 100
+          : 0;
         const combinedDue =
           Math.round((origDue + unpaidBatchTotal) * 100) / 100;
-        const expected =
-          unpaidBatchTotal > 0 && Math.abs(combinedAmount - combinedDue) <= 0.05
-            ? combinedDue
-            : origDue;
+        const settlesUnpaidBatches =
+          unpaidBatchTotal > 0 &&
+          Math.abs(combinedAmount - combinedDue) <= 0.05;
+        const expected = settlesUnpaidBatches ? combinedDue : origDue;
+
         if (Math.abs(combinedAmount - expected) > 0.05) {
           throw new Error(
             `Split total (₹${combinedAmount.toFixed(2)}) must equal order total (₹${expected.toFixed(2)}).`,
           );
         }
 
-        const eligibleAdditionalSubtotal = (
-          latestOrder.additionalBatches ?? []
-        )
+        const updatedBatches = settlesUnpaidBatches
+          ? (latestOrder.additionalBatches ?? []).map((batch) =>
+              batch.status === "cancelled" || batch.paymentStatus === "paid"
+                ? batch
+                : {
+                    ...batch,
+                    paymentStatus: "paid" as const,
+                    ...(trimmedUpiRef ? { paymentReference: trimmedUpiRef } : {}),
+                    paymentVerificationStatus: "verified" as const,
+                    verifiedByUid: verifierUid,
+                    verifiedByEmail: verifierEmail,
+                    verifiedAt: now,
+                    collectedAmount: batch.totalAmount,
+                    status:
+                      batch.status === "payment-pending"
+                        ? ("confirmed" as const)
+                        : batch.status,
+                    updatedAt: now,
+                  },
+            )
+          : (latestOrder.additionalBatches ?? []);
+
+        const eligibleAdditionalSubtotal = updatedBatches
           .filter(
             (batch) =>
               batch.paymentStatus === "paid" && batch.status !== "cancelled",
@@ -3326,7 +3612,7 @@ try {
           id: createPaymentRecordId(),
           orderId,
           ownerUid: latestOrder.ownerUid,
-          targetType: "original",
+          targetType: originalIsPending ? "original" : "batch",
           method: "cash",
           amountExpected: expected,
           amountReceived: cashAmount,
@@ -3344,7 +3630,7 @@ try {
           id: createPaymentRecordId(),
           orderId,
           ownerUid: latestOrder.ownerUid,
-          targetType: "original",
+          targetType: originalIsPending ? "original" : "batch",
           method: "upi",
           amountExpected: expected,
           amountReceived: upiAmount,
@@ -3361,17 +3647,23 @@ try {
 
         createdRecords = [cashRecord, upiRecord];
 
+        const previousCollected = !originalIsPending
+          ? Number(latestOrder.collectedAmount ?? latestOrder.totalAmount) || 0
+          : 0;
+
         return {
           ...latestOrder,
           paymentStatus: "paid",
           isSplitPayment: true,
+          additionalBatches: updatedBatches,
           ...(trimmedUpiRef ? { paymentReference: trimmedUpiRef } : {}),
           paymentVerificationStatus: "verified",
           verifiedByUid: verifierUid,
           verifiedByEmail: verifierEmail,
           verifiedAt: now,
           ...(split.notes?.trim() ? { paymentNotes: split.notes.trim() } : {}),
-          collectedAmount: combinedAmount,
+          collectedAmount:
+            Math.round((previousCollected + combinedAmount) * 100) / 100,
           paymentRecords: [
             ...(latestOrder.paymentRecords ?? []),
             ...createdRecords,
@@ -3954,23 +4246,57 @@ try {
                   `Step-by-step workflow: cannot change item from "${currentPrep}" to "${input.prepStatus}".`,
                 );
               }
+              const nextBatchItems = batch.items.map((entry, idx) =>
+                idx === input.itemIndex
+                  ? {
+                      ...entry,
+                      prepStatus: input.prepStatus,
+                      prepUpdatedAt: now,
+                    }
+                  : entry,
+              );
+              const normalizedBatchStart: OrderStatus =
+                batch.status === "payment-pending" ? "confirmed" : batch.status;
+              const derivedBatchNext = deriveNextOrderStatusFromItemPrep(
+                normalizedBatchStart,
+                nextBatchItems,
+                undefined,
+                latestOrder.type,
+                getItemById,
+              );
+              let nextBatchStatus = batch.status;
+              if (
+                derivedBatchNext === "accepted" ||
+                derivedBatchNext === "preparing" ||
+                derivedBatchNext === "ready" ||
+                (derivedBatchNext === "served" && batch.paymentStatus === "paid")
+              ) {
+                nextBatchStatus = derivedBatchNext;
+              }
               return {
                 ...batch,
-                items: batch.items.map((entry, idx) =>
-                  idx === input.itemIndex
-                    ? {
-                        ...entry,
-                        prepStatus: input.prepStatus,
-                        prepUpdatedAt: now,
-                      }
-                    : entry,
-                ),
+                status: nextBatchStatus,
+                items: nextBatchItems,
                 updatedAt: now,
               };
             },
           );
+          const derivedOrderStatus = deriveNextOrderStatusFromItemPrep(
+            latestOrder.status,
+            latestOrder.items,
+            updatedBatches,
+            latestOrder.type,
+            getItemById,
+          );
+          const nextOrderStatus =
+            latestOrder.type === "takeaway" &&
+            latestOrder.paymentStatus !== "paid"
+              ? latestOrder.status
+              : derivedOrderStatus;
+
           return {
             ...latestOrder,
+            status: nextOrderStatus,
             additionalBatches: updatedBatches,
             updatedAt: now,
           };
@@ -3998,8 +4324,22 @@ try {
             : entry,
         );
 
+        const derivedOrderStatus = deriveNextOrderStatusFromItemPrep(
+          latestOrder.status,
+          updatedItems,
+          latestOrder.additionalBatches,
+          latestOrder.type,
+          getItemById,
+        );
+        const nextOrderStatus =
+          latestOrder.type === "takeaway" &&
+          latestOrder.paymentStatus !== "paid"
+            ? latestOrder.status
+            : derivedOrderStatus;
+
         return {
           ...latestOrder,
+          status: nextOrderStatus,
           items: updatedItems,
           updatedAt: now,
         };

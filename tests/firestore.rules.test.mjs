@@ -436,7 +436,7 @@ test("Admin can create the official winner once", async () => {
   );
 });
 
-test("Admin cannot replace or delete the official winner", async () => {
+test("Customer cannot replace or delete official winner; Admin can replace or clear it", async () => {
   await seedLuckyDrawData();
 
   const customerDb = testEnv
@@ -466,14 +466,104 @@ test("Admin cannot replace or delete the official winner", async () => {
     }),
   );
 
+  // Customers cannot tamper with or delete the official winner document.
+  await assertFails(
+    updateDoc(doc(customerDb, "luckyDrawWinners", "current"), {
+      orderId: "SC9999",
+    }),
+  );
+
+  await assertFails(
+    deleteDoc(doc(customerDb, "luckyDrawWinners", "current")),
+  );
+
+  // Partial updates without valid serverTimestamp drawnAt are blocked.
   await assertFails(
     updateDoc(doc(adminDb, "luckyDrawWinners", "current"), {
       orderId: "SC9999",
     }),
   );
 
-  await assertFails(
+  // Admin can clear the winner banner when starting a fresh round.
+  await assertSucceeds(
     deleteDoc(doc(adminDb, "luckyDrawWinners", "current")),
+  );
+});
+
+test("Customer can add additional items (Order More) to their own active dine-in order", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), "orders", "ARDD1426-10"), {
+      id: "ARDD1426-10",
+      ownerUid: "customer-user",
+      type: "dine-in",
+      status: "confirmed",
+      paymentStatus: "pending",
+      paymentMethod: "counter",
+      subtotal: 100,
+      taxAmount: 5,
+      totalAmount: 105,
+      items: [
+        {
+          menuItemId: "item-1",
+          name: "Filter Coffee",
+          unitPrice: 100,
+          quantity: 1,
+        },
+      ],
+      additionalItems: [],
+      additionalBatches: [],
+      createdAt: "2026-12-14T10:00:00.000Z",
+      updatedAt: "2026-12-14T10:00:00.000Z",
+    });
+  });
+
+  const customerDb = testEnv
+    .authenticatedContext("customer-user")
+    .firestore();
+
+  await assertSucceeds(
+    updateDoc(doc(customerDb, "orders", "ARDD1426-10"), {
+      items: [
+        {
+          menuItemId: "item-1",
+          name: "Filter Coffee",
+          unitPrice: 100,
+          quantity: 1,
+        },
+      ],
+      additionalItems: [
+        {
+          menuItemId: "item-2",
+          name: "Masala Bun",
+          unitPrice: 129,
+          quantity: 1,
+        },
+      ],
+      additionalBatches: [
+        {
+          id: "BATCH-1",
+          items: [
+            {
+              menuItemId: "item-2",
+              name: "Masala Bun",
+              unitPrice: 129,
+              quantity: 1,
+            },
+          ],
+          status: "confirmed",
+          paymentStatus: "pending",
+          paymentMethod: "counter",
+          subtotal: 129,
+          gstRate: 5,
+          taxAmount: 6.45,
+          totalAmount: 135.45,
+        },
+      ],
+      itemCancellations: [],
+      pendingItemActionCount: 0,
+      eligibleRefundAmount: 0,
+      updatedAt: "2026-12-14T10:05:00.000Z",
+    }),
   );
 });
 
@@ -498,6 +588,114 @@ test("Admin cannot announce an order without a Lucky Draw entry", async () => {
     setDoc(doc(adminDb, "luckyDrawWinners", "current"), {
       orderId: "SC9999",
       drawnAt: serverTimestamp(),
+    }),
+  );
+});
+
+test("Kitchen overall status update can sync items & batches prepStatus", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+
+    await setDoc(doc(db, "users", "kitchen-user"), {
+      uid: "kitchen-user",
+      role: "kitchen",
+      disabled: false,
+    });
+
+    await setDoc(doc(db, "orders", "ARDD1526-1"), {
+      id: "ARDD1526-1",
+      ownerUid: "customer-user",
+      type: "dine-in",
+      status: "confirmed",
+      paymentStatus: "pending",
+      paymentMethod: "counter",
+      subtotal: 438,
+      taxAmount: 22,
+      totalAmount: 460,
+      items: [
+        { menuItemId: "i1", name: "Chicken Manchuria", prepStatus: "queued" },
+        { menuItemId: "i2", name: "Chicken Nuggets", prepStatus: "queued" },
+      ],
+      additionalBatches: [],
+      updatedAt: "2026-12-15T10:00:00.000Z",
+    });
+  });
+
+  const kitchenDb = testEnv
+    .authenticatedContext("kitchen-user")
+    .firestore();
+
+  await assertSucceeds(
+    updateDoc(doc(kitchenDb, "orders", "ARDD1526-1"), {
+      status: "accepted",
+      items: [
+        { menuItemId: "i1", name: "Chicken Manchuria", prepStatus: "accepted" },
+        { menuItemId: "i2", name: "Chicken Nuggets", prepStatus: "accepted" },
+      ],
+      updatedAt: "2026-12-15T10:01:00.000Z",
+    }),
+  );
+
+  // Kitchen cannot tamper with order total or payment status during prep sync
+  await assertFails(
+    updateDoc(doc(kitchenDb, "orders", "ARDD1526-1"), {
+      status: "preparing",
+      totalAmount: 1,
+      updatedAt: "2026-12-15T10:02:00.000Z",
+    }),
+  );
+});
+
+test("Kitchen individual item prep update can advance overall order status by one valid step", async () => {
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+
+    await setDoc(doc(db, "users", "kitchen-user"), {
+      uid: "kitchen-user",
+      role: "kitchen",
+      disabled: false,
+    });
+
+    await setDoc(doc(db, "orders", "ARDD1526-2"), {
+      id: "ARDD1526-2",
+      ownerUid: "customer-user",
+      type: "dine-in",
+      status: "accepted",
+      paymentStatus: "pending",
+      paymentMethod: "counter",
+      subtotal: 259,
+      taxAmount: 13,
+      totalAmount: 272,
+      items: [
+        { menuItemId: "i1", name: "Chicken Manchuria", prepStatus: "accepted" },
+      ],
+      additionalBatches: [],
+      updatedAt: "2026-12-15T10:00:00.000Z",
+    });
+  });
+
+  const kitchenDb = testEnv
+    .authenticatedContext("kitchen-user")
+    .firestore();
+
+  await assertSucceeds(
+    updateDoc(doc(kitchenDb, "orders", "ARDD1526-2"), {
+      status: "preparing",
+      items: [
+        { menuItemId: "i1", name: "Chicken Manchuria", prepStatus: "preparing" },
+      ],
+      updatedAt: "2026-12-15T10:03:00.000Z",
+    }),
+  );
+
+  // Cannot skip directly from preparing -> served
+  await assertFails(
+    updateDoc(doc(kitchenDb, "orders", "ARDD1526-2"), {
+      status: "served",
+      items: [
+        { menuItemId: "i1", name: "Chicken Manchuria", prepStatus: "served" },
+      ],
+      updatedAt: "2026-12-15T10:04:00.000Z",
     }),
   );
 });

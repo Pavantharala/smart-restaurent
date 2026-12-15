@@ -6,6 +6,7 @@ import {
   onSnapshot,
   runTransaction,
   serverTimestamp,
+  writeBatch,
   type Firestore,
   type Unsubscribe,
 } from "firebase/firestore";
@@ -336,6 +337,42 @@ export async function initializeTablesIfEmpty(
 
     return true;
   });
+}
+
+// Backfill any newly added default tables (e.g. Table 8) that do not exist yet in Firestore.
+export async function syncMissingInitialTables(
+  defaultTables: CafeTable[],
+  existingTables: CafeTable[],
+  updatedBy: string,
+): Promise<void> {
+  if (!updatedBy.trim() || defaultTables.length === 0) return;
+
+  const existingIds = new Set(existingTables.map((t) => t.id));
+  const existingNumbers = new Set(existingTables.map((t) => t.number));
+  const missing = defaultTables.filter(
+    (t) =>
+      isValidTable(t) &&
+      !existingIds.has(t.id) &&
+      !existingNumbers.has(t.number),
+  );
+
+  if (missing.length === 0) return;
+
+  const batch = writeBatch(db);
+  for (const table of missing) {
+    const { publicData, privateData } = splitTableData(table);
+    batch.set(doc(db, TABLES_COLLECTION, table.id), {
+      ...publicData,
+      updatedBy,
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, PRIVATE_TABLES_COLLECTION, table.id), {
+      ...privateData,
+      updatedBy,
+      updatedAt: serverTimestamp(),
+    });
+  }
+  await batch.commit();
 }
 
 // Create a new public table and private ownership document atomically.

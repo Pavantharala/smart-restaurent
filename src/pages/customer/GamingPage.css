@@ -1,0 +1,568 @@
+/* =========================================================
+   AROMA BAKERY - CUSTOMER GAMING LOUNGE & GAMEPLAY STYLES
+   Aligned with CustomerLayout Aroma Bakery Design System
+   Mobile-First & Responsive PC Grid
+   ========================================================= */
+
+.gaming-page {
+  min-height: calc(100vh - 140px);
+  padding: 28px 20px 64px;
+  background: var(--ab-surface, #fff8f5);
+  color: var(--ab-text, #201b17);
+  font-family: var(--ab-font-sans, "Poppins", system-ui, sans-serif);
+}
+
+.gaming-shell {
+  max-width: 1120px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* HERO / SESSION BANNER */
+
+.gaming-hero-card {
+  border-radius: 22px;
+  background:
+    radial-gradient(
+      circle at 90% 15%,
+      rgba(253, 147, 76, 0.22),
+      transparent 42%
+    ),
+    linear-gradient(135deg, #231a15 0%, #392e2a 100%);
+  color: #ffffff;
+  padding: 24px 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  flex-wrap: wrap;
+  border: 1px solid rgba(253, 147, 76, 0.3);
+  box-shadow: 0 18px 40px rgba(35, 26, 21, 0.16);
+}
+
+.gaming-hero-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 15px;
+  max-width: 660px;
+}
+
+.gaming-hero-emblem {
+  width: 50px;
+  height: 50px;
+  border-radius: 14px;
+  background: #392e2a;
+  border: 1px solid rgba(253, 147, 76, 0.4);
+  color: #fd934c;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.gaming-hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #fd934c;
+  margin-bottom: 4px;
+}
+
+.gaming-hero-card h1 {
+  margin: 0;
+  color: #ffffff;
+  font-family: var(--ab-font-serif, "Playfair Display", Georgia, serif);
+  font-size: clamp(24px, 3.6vw, 34px);
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.gaming-hero-sub {
+  margin: 6px 0 0;
+  color: #ffede6;
+  font-size: 13.5px;
+  line-height: 1.55;
+  opacity: 0.9;
+}
+
+.gaming-session-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.gaming-session-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #ffede6;
+  font-family: var(--ab-font-mono, "Spline Sans Mono", monospace);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+/* COUNTDOWN TIMER PILL */
+
+.gaming-timer-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 14px 20px;
+  border-radius: 16px;
+  background: #fdf1eb;
+  color: #231a15;
+  border: 1px solid #d1c4be;
+  min-width: 170px;
+}
+
+.gaming-timer-card.is-closing {
+  background: #fff0e5;
+  border-color: #fd934c;
+  color: #994700;
+}
+
+.gaming-timer-card.is-expired {
+  background: #ffdad5;
+  border-color: #f5a39b;
+  color: #930009;
+}
+
+.gaming-timer-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.78;
+}
+
+.gaming-timer-value {
+  font-family: var(--ab-font-mono, "Spline Sans Mono", monospace);
+  font-size: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+/* ALERTS */
+
+.gaming-alert {
+  padding: 14px 18px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13.5px;
+}
+
+.gaming-alert.warning {
+  background: #fff0e5;
+  border: 1px solid #fd934c;
+  color: #321300;
+}
+
+.gaming-alert.danger {
+  background: #ffdad5;
+  border: 1px solid #f5a39b;
+  color: #930009;
+}
+
+/* CATEGORY HEADING & GAME GRID */
+
+.gaming-section {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.gaming-section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.gaming-section-head h2 {
+  margin: 0;
+  font-family: var(--ab-font-serif, "Playfair Display", Georgia, serif);
+  font-size: clamp(20px, 2.5vw, 25px);
+  font-weight: 700;
+  color: #201b17;
+}
+
+.gaming-section-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: #fdf1eb;
+  border: 1px solid #d1c4be;
+  color: #994700;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.gaming-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.gaming-card {
+  background: #ffffff;
+  border: 1px solid #d1c4be;
+  border-radius: 20px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  box-shadow: 0 8px 22px rgba(35, 26, 21, 0.05);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.gaming-card:hover {
+  transform: translateY(-2px);
+  border-color: #c96a22;
+  box-shadow: 0 14px 30px rgba(35, 26, 21, 0.1);
+}
+
+.gaming-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gaming-card-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: #fdf1eb;
+  border: 1px solid #eedfda;
+  color: #994700;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.gaming-card-mode {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #f7ece5;
+  color: #4e4541;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.gaming-card h3 {
+  margin: 10px 0 6px;
+  font-size: 17px;
+  font-weight: 700;
+  color: #201b17;
+}
+
+.gaming-card p {
+  margin: 0;
+  color: #4e4541;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.gaming-play-btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  border: none;
+  background: #231a15;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  cursor: pointer;
+  transition: background 0.16s ease, transform 0.16s ease;
+}
+
+.gaming-play-btn:hover:not(:disabled) {
+  background: #392e2a;
+  transform: translateY(-1px);
+}
+
+.gaming-play-btn:disabled {
+  background: #eedfda;
+  color: #807570;
+  cursor: not-allowed;
+}
+
+/* FOOTER ACTIONS */
+
+.gaming-footer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+}
+
+.gaming-secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid #d1c4be;
+  background: #ffffff;
+  color: #231a15;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.gaming-secondary-btn:hover {
+  background: #fdf1eb;
+}
+
+.gaming-primary-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 11px 22px;
+  border-radius: 999px;
+  border: 1px solid #231a15;
+  background: #231a15;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.15s ease;
+}
+
+.gaming-primary-link:hover {
+  background: #392e2a;
+}
+
+/* EMPTY / UNLOCKABLE LOBBY CARD */
+
+.gaming-empty-card {
+  max-width: 780px;
+  margin: 12px auto;
+  background: #ffffff;
+  border: 1px solid #d1c4be;
+  border-radius: 24px;
+  padding: 34px 28px;
+  text-align: center;
+  box-shadow: 0 18px 42px rgba(35, 26, 21, 0.08);
+}
+
+.gaming-empty-icon {
+  width: 58px;
+  height: 58px;
+  margin: 0 auto 14px;
+  border-radius: 18px;
+  background: #231a15;
+  color: #fd934c;
+  display: grid;
+  place-items: center;
+}
+
+.gaming-empty-eyebrow {
+  margin: 0 0 6px;
+  color: #994700;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.gaming-empty-card h1 {
+  margin: 0 0 10px;
+  font-family: var(--ab-font-serif, "Playfair Display", Georgia, serif);
+  font-size: clamp(26px, 4vw, 34px);
+  color: #201b17;
+}
+
+.gaming-empty-desc {
+  margin: 0 auto 22px;
+  max-width: 540px;
+  color: #4e4541;
+  font-size: 14px;
+  line-height: 1.65;
+}
+
+.gaming-preview-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+  margin-bottom: 26px;
+  text-align: left;
+}
+
+.gaming-preview-tile {
+  padding: 14px;
+  border-radius: 14px;
+  background: #fdf1eb;
+  border: 1px solid #eedfda;
+}
+
+.gaming-preview-tile strong {
+  display: block;
+  color: #231a15;
+  font-size: 14px;
+}
+
+.gaming-preview-tile small {
+  display: block;
+  margin-top: 3px;
+  color: #4e4541;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+/* INDIVIDUAL GAMEPLAY STAGE (SINGLE & MULTIPLAYER) */
+
+.gaming-play-page {
+  min-height: calc(100vh - 140px);
+  padding: 26px 20px 64px;
+  background: var(--ab-surface, #fff8f5);
+  color: var(--ab-text, #201b17);
+  font-family: var(--ab-font-sans, "Poppins", system-ui, sans-serif);
+}
+
+.gaming-play-shell {
+  max-width: 960px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.gaming-play-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.gaming-header-card {
+  background: #ffffff;
+  border: 1px solid #d1c4be;
+  border-radius: 20px;
+  padding: 20px 24px;
+  box-shadow: 0 8px 22px rgba(35, 26, 21, 0.05);
+}
+
+.gaming-header-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: 999px;
+  background: #fdf1eb;
+  border: 1px solid #eedfda;
+  color: #994700;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+
+.gaming-header-card h1 {
+  margin: 0;
+  font-family: var(--ab-font-serif, "Playfair Display", Georgia, serif);
+  font-size: clamp(24px, 3.2vw, 32px);
+  color: #201b17;
+}
+
+.gaming-header-card p {
+  margin: 6px 0 0;
+  color: #4e4541;
+  font-size: 14px;
+}
+
+.gaming-inline-timer {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: #231a15;
+  color: #ffffff;
+  font-family: var(--ab-font-mono, "Spline Sans Mono", monospace);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  align-self: flex-start;
+}
+
+.gaming-inline-timer.is-closing {
+  background: #994700;
+  color: #ffffff;
+}
+
+.gaming-play-stage {
+  background: #ffffff;
+  border: 1px solid #d1c4be;
+  border-radius: 22px;
+  padding: 22px;
+  box-shadow: 0 12px 28px rgba(35, 26, 21, 0.06);
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 900px) {
+  .gaming-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .gaming-page,
+  .gaming-play-page {
+    padding: 18px 14px 48px;
+  }
+
+  .gaming-hero-card {
+    padding: 20px 18px;
+  }
+
+  .gaming-timer-card {
+    width: 100%;
+    align-items: flex-start;
+  }
+
+  .gaming-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .gaming-empty-card {
+    padding: 24px 18px;
+  }
+
+  .gaming-play-stage {
+    padding: 16px 14px;
+  }
+}

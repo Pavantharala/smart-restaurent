@@ -3,6 +3,33 @@
 // SMART CAFE - SETTINGS TYPES
 // =========================================================
 
+export type PromoBannerTheme =
+  | "espresso"
+  | "terracotta"
+  | "amber"
+  | "emerald"
+  | "plum";
+
+export type PromoBannerLayoutStyle =
+  | "editorial-split"
+  | "full-bleed"
+  | "compact-strip";
+
+export interface PromoBanner {
+  id: string;
+  badge?: string;
+  title: string;
+  subtitle?: string;
+  promoCode?: string;
+  ctaLabel?: string;
+  ctaLink?: string;
+  imageUrl?: string;
+  theme?: PromoBannerTheme;
+  layoutStyle?: PromoBannerLayoutStyle;
+  active: boolean;
+  sortOrder?: number;
+}
+
 export interface CafeSettings {
   // Restaurant information
   restaurantName: string;
@@ -103,4 +130,15 @@ export interface CafeSettings {
 
   // Admin-managed Gallery showcase items, categories & display toggles
   galleryConfig?: import("./Gallery").GalleryConfig;
+
+  // Admin-managed Google Review integration
+  googleReviewEnabled?: boolean;
+  googleReviewUrl?: string;
+
+  // Admin-managed Sliding Promotional Banners
+  promoBannersEnabled?: boolean;
+  promoBannerAutoSlide?: boolean;
+  promoBannerIntervalSeconds?: number;
+  promoBannerDefaultStyle?: PromoBannerLayoutStyle;
+  promoBanners?: PromoBanner[];
 }

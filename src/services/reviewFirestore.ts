@@ -127,6 +127,9 @@ export async function submitVerifiedReview(
     comment,
     verifiedPurchase: true,
     moderationStatus: "published",
+    ...(input.scope === "restaurant" && input.googleReviewSubmitted
+      ? { googleReviewSubmitted: true }
+      : {}),
     createdAt: now,
     updatedAt: now,
   };
@@ -177,6 +180,34 @@ export async function saveAdminReviewReply(
     adminRepliedAt: now,
     adminRepliedByEmail: adminEmail,
     updatedAt: now,
+  });
+}
+
+export async function updateGoogleReviewVerification(
+  reviewId: string,
+  verified: boolean,
+  adminEmail: string,
+  firestore: Firestore = db,
+): Promise<void> {
+  const now = new Date().toISOString();
+  const reviewRef = doc(firestore, REVIEWS_COLLECTION, reviewId);
+  await updateDoc(reviewRef, {
+    googleReviewVerified: verified,
+    googleReviewVerifiedAt: verified ? now : "",
+    googleReviewVerifiedBy: verified ? adminEmail : "",
+    ...(verified ? { moderationStatus: "published" as const } : {}),
+    updatedAt: now,
+  });
+}
+
+export async function markCustomerGoogleReviewSubmitted(
+  reviewId: string,
+  firestore: Firestore = customerDb,
+): Promise<void> {
+  const reviewRef = doc(firestore, REVIEWS_COLLECTION, reviewId);
+  await updateDoc(reviewRef, {
+    googleReviewSubmitted: true,
+    updatedAt: new Date().toISOString(),
   });
 }
 

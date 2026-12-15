@@ -18,7 +18,12 @@ import {
   subscribeToPublicSettings,
 } from "../services/settingsFirestore";
 
-import type { CafeSettings } from "../types/Settings";
+import type {
+  CafeSettings,
+  PromoBanner,
+  PromoBannerLayoutStyle,
+  PromoBannerTheme,
+} from "../types/Settings";
 import {
   DEFAULT_GALLERY_CONFIG,
   type GalleryConfig,
@@ -116,6 +121,40 @@ const DEFAULT_SETTINGS: CafeSettings = {
     enableParcelCharge: false,
   },
   galleryConfig: DEFAULT_GALLERY_CONFIG,
+  googleReviewEnabled: true,
+  googleReviewUrl: "",
+  promoBannersEnabled: true,
+  promoBannerAutoSlide: true,
+  promoBannerIntervalSeconds: 5,
+  promoBannerDefaultStyle: "editorial-split",
+  promoBanners: [
+    {
+      id: "promo-fresh-bakes",
+      badge: "FRESH FROM OVEN",
+      title: "Warm Croissants, Artisan Sweets & Sizzling Starters",
+      subtitle:
+        "Order directly from your table or pre-pack gourmet bakery boxes for home.",
+      ctaLabel: "Explore Menu",
+      ctaLink: "/menu",
+      theme: "espresso",
+      layoutStyle: "editorial-split",
+      active: true,
+      sortOrder: 0,
+    },
+    {
+      id: "promo-weekend-reserve",
+      badge: "DINE & CELEBRATE",
+      title: "Reserve Your Cozy Corner & Play Cafe Games",
+      subtitle:
+        "Skip the wait, play mini-games while we bake, and enter our Lucky Draw on eligible bills.",
+      ctaLabel: "Book a Table",
+      ctaLink: "/reserve",
+      theme: "terracotta",
+      layoutStyle: "editorial-split",
+      active: true,
+      sortOrder: 1,
+    },
+  ],
 };
 
 // =========================================================
@@ -327,6 +366,92 @@ function normalizeGalleryConfig(raw: unknown): GalleryConfig {
       categories.length > 0 ? categories : DEFAULT_GALLERY_CONFIG.categories,
     items,
   };
+}
+
+const VALID_BANNER_THEMES: ReadonlySet<PromoBannerTheme> = new Set([
+  "espresso",
+  "terracotta",
+  "amber",
+  "emerald",
+  "plum",
+]);
+
+const VALID_BANNER_LAYOUTS: ReadonlySet<PromoBannerLayoutStyle> = new Set([
+  "editorial-split",
+  "full-bleed",
+  "compact-strip",
+]);
+
+function normalizePromoBannerLayout(
+  value: unknown,
+  fallback: PromoBannerLayoutStyle = "editorial-split",
+): PromoBannerLayoutStyle {
+  return typeof value === "string" &&
+    VALID_BANNER_LAYOUTS.has(value as PromoBannerLayoutStyle)
+    ? (value as PromoBannerLayoutStyle)
+    : fallback;
+}
+
+function normalizePromoBanners(raw: unknown): PromoBanner[] {
+  if (!Array.isArray(raw)) {
+    return DEFAULT_SETTINGS.promoBanners ?? [];
+  }
+
+  const normalized: PromoBanner[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const entry = raw[i];
+    if (!entry || typeof entry !== "object") continue;
+    const item = entry as Partial<PromoBanner>;
+    const title = typeof item.title === "string" ? item.title.trim().slice(0, 140) : "";
+    if (!title) continue;
+
+    const id =
+      typeof item.id === "string" && item.id.trim()
+        ? item.id.trim().slice(0, 64)
+        : `promo-${i + 1}`;
+    const rawTheme =
+      typeof item.theme === "string" &&
+      VALID_BANNER_THEMES.has(item.theme as PromoBannerTheme)
+        ? (item.theme as PromoBannerTheme)
+        : "espresso";
+    const ctaLinkRaw =
+      typeof item.ctaLink === "string" ? item.ctaLink.trim().slice(0, 300) : "";
+    const imageUrlRaw =
+      typeof item.imageUrl === "string" ? item.imageUrl.trim() : "";
+
+    normalized.push({
+      id,
+      badge:
+        typeof item.badge === "string"
+          ? item.badge.trim().slice(0, 48)
+          : undefined,
+      title,
+      subtitle:
+        typeof item.subtitle === "string"
+          ? item.subtitle.trim().slice(0, 220)
+          : undefined,
+      promoCode:
+        typeof item.promoCode === "string"
+          ? item.promoCode.trim().toUpperCase().slice(0, 28)
+          : undefined,
+      ctaLabel:
+        typeof item.ctaLabel === "string"
+          ? item.ctaLabel.trim().slice(0, 40)
+          : undefined,
+      ctaLink: ctaLinkRaw || undefined,
+      imageUrl: imageUrlRaw || undefined,
+      theme: rawTheme,
+      layoutStyle: normalizePromoBannerLayout(item.layoutStyle, "editorial-split"),
+      active: typeof item.active === "boolean" ? item.active : true,
+      sortOrder: Number.isFinite(Number(item.sortOrder))
+        ? Number(item.sortOrder)
+        : i,
+    });
+
+    if (normalized.length >= 12) break;
+  }
+
+  return normalized;
 }
 
 // =========================================================
@@ -681,6 +806,41 @@ function normalizeSettings(
         : DEFAULT_SETTINGS.settlementFeatures,
 
     galleryConfig: normalizeGalleryConfig(merged.galleryConfig),
+
+    googleReviewEnabled: safeBoolean(
+      merged.googleReviewEnabled,
+      DEFAULT_SETTINGS.googleReviewEnabled ?? true,
+    ),
+
+    googleReviewUrl: (() => {
+      const cleaned = safeText(merged.googleReviewUrl, "", 400);
+      if (!cleaned) return "";
+      return /^https?:\/\//i.test(cleaned) ? cleaned : `https://${cleaned}`;
+    })(),
+
+    promoBannersEnabled: safeBoolean(
+      merged.promoBannersEnabled,
+      DEFAULT_SETTINGS.promoBannersEnabled ?? true,
+    ),
+
+    promoBannerAutoSlide: safeBoolean(
+      merged.promoBannerAutoSlide,
+      DEFAULT_SETTINGS.promoBannerAutoSlide ?? true,
+    ),
+
+    promoBannerIntervalSeconds: safeNumber(
+      merged.promoBannerIntervalSeconds,
+      5,
+      2,
+      30,
+    ),
+
+    promoBannerDefaultStyle: normalizePromoBannerLayout(
+      merged.promoBannerDefaultStyle,
+      "editorial-split",
+    ),
+
+    promoBanners: normalizePromoBanners(merged.promoBanners),
   };
 }
 

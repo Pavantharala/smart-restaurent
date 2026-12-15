@@ -6,59 +6,76 @@
 
 .admin-lucky-draw {
   width: 100%;
-  max-width: 1400px;
+  max-width: 1240px;
   margin: 0 auto;
-  padding: 28px;
-  color: var(--text-primary, #202020);
+  padding: 20px 24px 36px;
+  color: var(--text-primary, #0f172a);
 }
 
 .lucky-admin-header,
 .lucky-section-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
 }
 
 .lucky-admin-header {
-  margin-bottom: 26px;
+  margin-bottom: 18px;
+  padding: 18px 22px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #ffffff 0%, #fffbeb 100%);
+  border: 1px solid #f3e8c8;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
 }
 
 .lucky-admin-header h1 {
-  margin: 4px 0 8px;
-  font-size: clamp(1.7rem, 3vw, 2.3rem);
+  margin: 2px 0 4px;
+  font-size: clamp(1.45rem, 2.5vw, 1.85rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
 }
 
 .lucky-admin-header p,
 .lucky-section-heading p {
   margin: 0;
-  color: var(--text-secondary, #6b7280);
-  line-height: 1.6;
+  color: var(--text-secondary, #64748b);
+  font-size: 0.88rem;
+  line-height: 1.5;
 }
 
 .lucky-admin-eyebrow {
-  color: #a56c15 !important;
-  font-size: 0.76rem;
+  color: #b45309 !important;
+  font-size: 0.72rem;
   font-weight: 800;
-  letter-spacing: 0.13em;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
 
 .lucky-admin-card {
-  margin-bottom: 24px;
-  padding: 24px;
-  border: 1px solid var(--border-color, #e5e7eb);
+  margin-bottom: 18px;
+  padding: 20px 22px;
+  border: 1px solid var(--border-color, #e2e8f0);
   border-radius: 16px;
-  background: var(--card-bg, #fff);
-  box-shadow: 0 5px 18px rgb(0 0 0 / 4%);
+  background: var(--card-bg, #ffffff);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+
+.lucky-admin-winner-panel {
+  border-color: #fde68a;
+  background: linear-gradient(180deg, #fffdf5 0%, #ffffff 100%);
 }
 
 .lucky-section-heading {
-  margin-bottom: 22px;
+  margin-bottom: 16px;
 }
 
 .lucky-section-heading h2 {
-  margin: 0 0 7px;
-  font-size: 1.25rem;
+  margin: 0 0 4px;
+  font-size: 1.12rem;
+  font-weight: 800;
+  color: #0f172a;
 }
 
 .lucky-admin-status,
@@ -387,40 +404,102 @@
   }
 }
 
-.lucky-winner-record p {
-  margin: 4px 0;
+.lucky-winner-record {
+  padding: 14px 16px;
+  border-radius: 12px;
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  display: grid;
+  gap: 8px;
+}
+
+.lucky-winner-label {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #92400e;
+}
+
+.lucky-winner-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lucky-winner-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1.5px solid #f59e0b;
+  color: #78350f;
+  font-weight: 700;
+  font-size: 0.86rem;
+  box-shadow: 0 1px 4px rgba(180, 83, 9, 0.1);
+}
+
+.lucky-winner-meta {
+  margin: 0;
+  font-size: 0.83rem;
+  color: #78350f;
 }
 
 .lucky-winner-announce-controls {
-  margin-top: 16px;
+  margin-top: 14px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
+}
+
+.lucky-winner-controls-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 12px;
 }
 
 .lucky-winner-picker {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  max-width: 420px;
-  font-size: 0.9rem;
-  font-weight: 650;
+  gap: 6px;
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: #334155;
 }
 
+.lucky-winner-picker input,
 .lucky-winner-picker select {
-  padding: 10px 12px;
-  border: 1px solid var(--border-color, #d1d5db);
+  padding: 9px 12px;
+  border: 1px solid var(--border-color, #cbd5e1);
   border-radius: 9px;
-  background: var(--input-bg, #fff);
-  color: inherit;
+  background: var(--input-bg, #ffffff);
+  color: #0f172a;
   font: inherit;
-  font-weight: 400;
+  font-weight: 500;
+}
+
+.lucky-previous-round-details {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 11px;
+  border: 1px dashed #cbd5e1;
+  background: #f8fafc;
+}
+
+.lucky-previous-round-details summary {
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: #475569;
 }
 
 .lucky-winner-action-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 10px;
   align-items: center;
 }
 

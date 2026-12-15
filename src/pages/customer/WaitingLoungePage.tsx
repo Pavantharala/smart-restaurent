@@ -121,6 +121,7 @@ export default function WaitingLoungePage() {
   // -------------------------------------------------------
 
   if (!queueEntry) {
+    const loungeDisabled = settings.waitingLoungeEnabled === false;
     return (
       <main className="waiting-lounge-page">
         <section className="waiting-lounge-empty">
@@ -131,10 +132,14 @@ export default function WaitingLoungePage() {
           <h1>Waiting Lounge</h1>
 
           <p>
-            You don&apos;t have an active Waiting Lounge queue token right now.
-            When tables are busy—or if you want to relax and play games before
-            being seated—choose <strong>Waiting Lounge</strong> at Checkout to
-            receive a live queue token and table updates here.
+            {loungeDisabled
+              ? "Waiting Lounge ordering is currently paused by the restaurant. Please choose Dine-In or Takeaway from the menu, or check with cafe staff."
+              : <>
+                  You don&apos;t have an active Waiting Lounge queue token right now.
+                  When tables are busy—or if you want to relax and play games before
+                  being seated—choose <strong>Waiting Lounge</strong> at Checkout to
+                  receive a live queue token and table updates here.
+                </>}
           </p>
 
           <div style={{ display: "flex", justifyContent: "center", flexWrap: "wrap", gap: "12px" }}>

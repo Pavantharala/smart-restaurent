@@ -5,16 +5,16 @@
 ============================================================ */
 
 .cart-page {
-  --cart-ink: #252019;
-  --cart-muted: #82796f;
-  --cart-accent: #956b42;
-  --cart-border: #e9e1d7;
+  --cart-ink: #201b17;
+  --cart-muted: #4e4541;
+  --cart-accent: #994700;
+  --cart-border: #d1c4be;
   --cart-surface: #ffffff;
 
   max-width: 1240px;
   min-height: 65vh;
   margin: 0 auto;
-  padding: 48px 24px 80px;
+  padding: 42px 24px 80px;
   color: var(--cart-ink);
 }
 
@@ -275,34 +275,35 @@
 .cart-page .cart-quantity-control {
   display: inline-flex;
   align-items: center;
-  gap: 15px;
-  padding: 5px 8px;
-  border: 1px solid #e7ded4;
-  border-radius: 9px;
-  background: #fff;
+  gap: 12px;
+  padding: 4px 8px;
+  border: 1px solid #d1c4be;
+  border-radius: 999px;
+  background: #fdf1eb;
 }
 
 .cart-page .cart-quantity-control button {
-  width: 25px;
-  height: 25px;
+  width: 28px;
+  height: 28px;
   display: grid;
   place-items: center;
   border: none;
-  border-radius: 6px;
-  background: #f6f1eb;
-  color: #40372e;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #231a15;
   cursor: pointer;
 }
 
 .cart-page .cart-quantity-control button:hover {
-  background: #e9ded1;
+  background: #eedfda;
 }
 
 .cart-page .cart-quantity-control span {
-  min-width: 17px;
+  min-width: 20px;
   text-align: center;
+  font-family: "Spline Sans Mono", monospace;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .cart-item-total-mobile,
@@ -443,26 +444,26 @@
 
 .cart-page .cart-checkout-button {
   width: 100%;
-  min-height: 49px;
+  min-height: 50px;
   display: flex;
   justify-content: center;
   align-items: center;
   gap: 10px;
   box-sizing: border-box;
-  padding: 13px 15px;
-  border-radius: 11px;
-  background: #252019;
-  color: #fff;
+  padding: 13px 18px;
+  border-radius: 999px;
+  background: #231a15;
+  color: #ffffff;
   text-decoration: none;
-  font-size: 13px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 600;
   transition:
     background 0.2s ease,
     transform 0.2s ease;
 }
 
 .cart-page .cart-checkout-button:hover {
-  background: #57412c;
+  background: #392e2a;
   transform: translateY(-2px);
 }
 

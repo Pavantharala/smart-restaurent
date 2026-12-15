@@ -6,11 +6,18 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
-import { ChevronDown } from "lucide-react";
+import {
+  ArrowRight,
+  BedDouble,
+  ChevronDown,
+  ShoppingBag,
+  UtensilsCrossed,
+} from "lucide-react";
 
 import { useSettings } from "../context/SettingsContext";
 import { useCart } from "../context/CartContext";
 import { useOrder } from "../context/OrderContext";
+import { useTable } from "../context/TableContext";
 import { useRoomQrSession } from "../utils/roomQrSession";
 import WelcomeSplash from "../components/customer/WelcomeSplash";
 
@@ -40,6 +47,7 @@ export default function CustomerLayout() {
   const { settings } = useSettings();
   const { itemCount } = useCart();
   const { orders } = useOrder();
+  const { selectedTable, getTableById } = useTable();
   const { pathname } = useLocation();
   const roomSession = useRoomQrSession();
   const [moreOpen, setMoreOpen] = useState(false);
@@ -49,7 +57,21 @@ export default function CustomerLayout() {
     pathname === "/gallery" ||
     pathname === "/reserve-table" ||
     pathname === "/reservations" ||
-    pathname === "/lucky-draw";
+    pathname === "/lucky-draw" ||
+    pathname === "/waiting-lounge" ||
+    pathname === "/games";
+
+  const latestActiveOrder = orders.find(
+    (order) =>
+      order.status !== "completed" && order.status !== "cancelled",
+  );
+
+  const activeTableObj = latestActiveOrder?.tableId
+    ? getTableById(latestActiveOrder.tableId)
+    : selectedTable;
+  const activeTableLabel = activeTableObj
+    ? `Table ${activeTableObj.number} · Dine-In`
+    : null;
 
   const orderNeedingItemAction = orders.find(
     (order) =>
@@ -99,26 +121,80 @@ export default function CustomerLayout() {
       <WelcomeSplash
         skip={pathname === "/login" || pathname === "/register"}
       />
-      <header className="customer-header">
-        <Link to="/" className="customer-brand">
-          <span className="customer-brand-icon">AB</span>
 
-          <div>
-            <strong>{restaurantName}</strong>
-            <small>Sweets &amp; Bakery | Fresh Kitchen</small>
+      {/* TOP UTILITY BAR (Table / Room QR + Active Order Link) */}
+      {(activeTableLabel || roomSession?.roomServiceName || latestActiveOrder) && (
+        <div className="customer-utility-bar">
+          <div className="customer-utility-left">
+            {roomSession?.roomServiceName ? (
+              <>
+                <BedDouble size={15} />
+                <span>{roomSession.roomServiceName} · Room Service</span>
+              </>
+            ) : activeTableLabel ? (
+              <>
+                <UtensilsCrossed size={15} />
+                <span>{activeTableLabel}</span>
+              </>
+            ) : (
+              <>
+                <UtensilsCrossed size={15} />
+                <span>{restaurantName} · Live Order</span>
+              </>
+            )}
           </div>
-        </Link>
+
+          {latestActiveOrder && (
+            <Link
+              to={`/orders/${encodeURIComponent(latestActiveOrder.id)}`}
+              className="customer-utility-order-link"
+            >
+              <span>#{latestActiveOrder.id}</span>
+              <ArrowRight size={14} />
+            </Link>
+          )}
+        </div>
+      )}
+
+      <header className="customer-header">
+        <div className="customer-header-top">
+          <Link to="/" className="customer-brand">
+            <span className="customer-brand-icon">AB</span>
+
+            <div>
+              <strong>{restaurantName}</strong>
+              <small>Sweets &amp; Bakery · Fresh Kitchen</small>
+            </div>
+          </Link>
+
+          <Link
+            to="/cart"
+            className="customer-header-bag"
+            aria-label={`View Cart (${itemCount} items)`}
+          >
+            <ShoppingBag size={17} />
+            <span className="customer-header-bag-count">{itemCount}</span>
+          </Link>
+        </div>
 
         <nav className="customer-nav" aria-label="Customer navigation">
-          <Link to="/" onClick={() => setMoreOpen(false)}>
+          <Link
+            to="/"
+            className={pathname === "/" ? "is-active" : undefined}
+            onClick={() => setMoreOpen(false)}
+          >
             Home
           </Link>
-          <Link to="/menu" onClick={() => setMoreOpen(false)}>
+          <Link
+            to="/menu"
+            className={pathname.startsWith("/menu") ? "is-active" : undefined}
+            onClick={() => setMoreOpen(false)}
+          >
             Menu
           </Link>
           <Link
             to="/cart"
-            className="customer-nav-cart"
+            className={`customer-nav-cart${pathname === "/cart" || pathname === "/checkout" ? " is-active" : ""}`}
             onClick={() => setMoreOpen(false)}
           >
             <span>Cart</span>
@@ -126,7 +202,15 @@ export default function CustomerLayout() {
               <span className="customer-nav-badge">{itemCount}</span>
             )}
           </Link>
-          <Link to="/orders" onClick={() => setMoreOpen(false)}>
+          <Link
+            to="/orders"
+            className={
+              pathname.startsWith("/orders") || pathname.startsWith("/order-success")
+                ? "is-active"
+                : undefined
+            }
+            onClick={() => setMoreOpen(false)}
+          >
             Orders
           </Link>
 
@@ -167,6 +251,13 @@ export default function CustomerLayout() {
                   onClick={() => setMoreOpen(false)}
                 >
                   My Reservations
+                </Link>
+                <Link
+                  to="/waiting-lounge"
+                  role="menuitem"
+                  onClick={() => setMoreOpen(false)}
+                >
+                  Waiting Lounge
                 </Link>
                 {settings.luckyDrawEnabled && (
                   <Link

@@ -6,18 +6,22 @@
 ========================================================== */
 
 .menu-v2 {
-  --menu-primary: #493322;
-  --menu-accent: #bd8b50;
-  --menu-text: #30251e;
-  --menu-muted: #82766d;
-  --menu-border: #eee6dd;
+  --menu-primary: #231a15;
+  --menu-accent: #994700;
+  --menu-text: #201b17;
+  --menu-muted: #4e4541;
+  --menu-border: #d1c4be;
   --menu-surface: #ffffff;
-  --menu-background: #faf8f5;
+  --menu-background: #fff8f5;
 
   max-width: 1320px;
   margin: 0 auto;
-  padding: 42px 28px 70px;
+  padding: 36px 28px 70px;
   color: var(--menu-text);
+}
+
+.menu-v2 .menu-promo-strip {
+  margin-bottom: 22px;
 }
 
 .menu-v2.has-sticky-cart {
@@ -101,20 +105,20 @@
   align-items: center;
   gap: 13px;
   max-width: 720px;
-  min-height: 58px;
-  margin-bottom: 30px;
+  min-height: 52px;
+  margin-bottom: 24px;
   padding: 0 19px;
   border: 1px solid var(--menu-border);
-  border-radius: 16px;
+  border-radius: 999px;
   background: var(--menu-surface);
   color: var(--menu-muted);
-  box-shadow: 0 5px 20px rgba(65, 45, 28, 0.035);
+  box-shadow: 0 5px 18px rgba(35, 26, 21, 0.04);
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .menu-v2 .menu-search-wrapper:focus-within {
   border-color: var(--menu-accent);
-  box-shadow: 0 0 0 4px rgba(189, 139, 80, 0.12);
+  box-shadow: 0 0 0 4px rgba(253, 147, 76, 0.2);
 }
 
 .menu-v2 .menu-search-wrapper input {
@@ -397,8 +401,10 @@
 
 .menu-v2 .menu-card-price {
   color: var(--menu-primary);
-  font-size: 19px;
-  font-weight: 850;
+  font-family: "Spline Sans Mono", monospace;
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .menu-v2 .menu-card-original-price {
@@ -410,23 +416,23 @@
 }
 
 .menu-v2 .add-to-cart-button.is-added {
-  background: #207443;
+  background: #1b6b46;
 }
 
 .menu-v2 .add-to-cart-button {
   min-height: 40px;
-  padding: 0 16px;
+  padding: 0 18px;
   border: 0;
-  border-radius: 11px;
+  border-radius: 999px;
   background: var(--menu-primary);
   color: white;
   font-size: 13px;
-  font-weight: 750;
+  font-weight: 600;
   transition: background 0.2s ease, transform 0.2s ease;
 }
 
 .menu-v2 .add-to-cart-button:hover:not(:disabled) {
-  background: #765234;
+  background: #392e2a;
   transform: translateY(-1px);
 }
 
@@ -880,40 +886,50 @@
   align-items: center;
   justify-content: space-between;
   gap: 18px;
-  width: min(520px, calc(100% - 32px));
-  padding: 15px 19px;
-  border: 1px solid #765234;
-  border-radius: 15px;
-  background: #30251e;
-  color: #fff;
-  box-shadow: 0 8px 28px rgba(25, 18, 12, 0.24);
+  width: min(520px, calc(100% - 28px));
+  padding: 13px 18px;
+  border: 1px solid rgba(253, 147, 76, 0.35);
+  border-radius: 999px;
+  background: #231a15;
+  color: #ffffff;
+  box-shadow: 0 14px 34px rgba(35, 26, 21, 0.28);
   text-decoration: none;
   transform: translateX(-50%);
   transition: background 0.2s ease, box-shadow 0.2s ease;
 }
 
 .menu-v2 .menu-sticky-cart:hover {
-  background: #493322;
-  box-shadow: 0 11px 32px rgba(25, 18, 12, 0.3);
+  background: #392e2a;
+  box-shadow: 0 16px 38px rgba(35, 26, 21, 0.34);
 }
 
 .menu-v2 .menu-sticky-cart-info,
 .menu-v2 .menu-sticky-cart-total {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
-.menu-v2 .menu-sticky-cart-info strong,
+.menu-v2 .menu-sticky-cart-info strong {
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
 .menu-v2 .menu-sticky-cart-total strong {
-  color: #fff;
-  font-size: 14px;
-  font-weight: 800;
+  color: #321300;
+  background: #fd934c;
+  padding: 6px 14px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
 }
 
 .menu-v2 .menu-sticky-cart-info span {
-  color: #e2d2c0;
-  font-size: 11px;
+  color: #fd934c;
+  font-family: "Spline Sans Mono", monospace;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .menu-v2 .menu-sticky-cart-total {
@@ -922,15 +938,13 @@
 }
 
 .menu-v2 .menu-sticky-cart-total span {
-  color: #e4bd78;
-  font-size: 12px;
-  font-weight: 750;
+  display: none;
 }
 
 @media (max-width: 480px) {
   .menu-v2 .menu-sticky-cart {
     bottom: max(12px, env(safe-area-inset-bottom));
-    padding: 13px 15px;
+    padding: 11px 16px;
   }
 }
 
@@ -944,63 +958,63 @@
 
 .menu-v2 .menu-swiggy-add-btn {
   width: 100%;
-  min-height: 44px;
+  min-height: 40px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 10px 18px;
-  border: 1.5px solid #6b1028;
-  border-radius: 12px;
-  background: #6b1028;
+  padding: 8px 18px;
+  border: 1.5px solid #231a15;
+  border-radius: 999px;
+  background: #231a15;
   color: #ffffff;
-  font-size: 14px;
-  font-weight: 800;
-  letter-spacing: 0.06em;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(107, 16, 40, 0.22);
+  box-shadow: 0 6px 14px rgba(35, 26, 21, 0.16);
   transition: transform 0.14s ease, background 0.14s ease, color 0.14s ease,
     box-shadow 0.14s ease;
 }
 
 .menu-v2 .menu-swiggy-add-btn:hover:not(:disabled) {
-  background: #4c0b1c;
-  border-color: #4c0b1c;
+  background: #392e2a;
+  border-color: #392e2a;
   transform: translateY(-1px);
-  box-shadow: 0 7px 16px rgba(107, 16, 40, 0.28);
+  box-shadow: 0 8px 18px rgba(35, 26, 21, 0.22);
 }
 
 .menu-v2 .menu-swiggy-add-btn.is-added {
-  background: #30251e;
-  border-color: #30251e;
+  background: #1b6b46;
+  border-color: #1b6b46;
   color: #ffffff;
 }
 
 .menu-v2 .menu-swiggy-add-btn:disabled {
-  border-color: #d6d3d1;
-  background: #f5f5f4;
-  color: #78716c;
+  border-color: #d1c4be;
+  background: #f7ece5;
+  color: #807570;
   box-shadow: none;
   cursor: not-allowed;
 }
 
 .menu-v2 .menu-swiggy-stepper {
   width: 100%;
-  min-height: 44px;
+  min-height: 40px;
   display: grid;
-  grid-template-columns: 44px 1fr 44px;
+  grid-template-columns: 40px 1fr 40px;
   align-items: center;
-  border: 1.5px solid #6b1028;
-  border-radius: 12px;
-  background: #6b1028;
+  border: 1.5px solid #231a15;
+  border-radius: 999px;
+  background: #231a15;
   color: #ffffff;
   overflow: hidden;
-  box-shadow: 0 4px 12px rgba(107, 16, 40, 0.24);
+  box-shadow: 0 6px 14px rgba(35, 26, 21, 0.18);
 }
 
 .menu-v2 .menu-swiggy-stepper-btn {
   height: 100%;
-  min-height: 42px;
+  min-height: 38px;
   border: none;
   background: transparent;
   color: #ffffff;
@@ -1012,7 +1026,7 @@
 }
 
 .menu-v2 .menu-swiggy-stepper-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(253, 147, 76, 0.22);
 }
 
 .menu-v2 .menu-swiggy-stepper-btn:disabled {
@@ -1022,8 +1036,9 @@
 
 .menu-v2 .menu-swiggy-stepper-count {
   text-align: center;
-  font-size: 15px;
-  font-weight: 800;
-  color: #ffffff;
+  font-family: "Spline Sans Mono", monospace;
+  font-size: 14px;
+  font-weight: 600;
+  color: #fd934c;
   user-select: none;
 }
